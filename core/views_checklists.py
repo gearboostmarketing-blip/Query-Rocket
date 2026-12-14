@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import checklists
-from .models import ChecklistEntry, ChecklistTemplateItem, Site, SiteChecklist
+from .models import TIERS, ChecklistEntry, ChecklistTemplateItem, Site, SiteChecklist
 from .views_settings import staff_required
 
 CATEGORY_LABELS = dict(ChecklistTemplateItem.CATEGORIES)
@@ -50,8 +50,25 @@ def site_checklist(request, site_id):
     return render(request, "core/checklist.html", {
         "site": site, "cl": cl, "month": month, "is_current": month == current, "history": history,
         "groups": _grouped(entries), "progress": checklists.progress(cl) if cl else None,
-        "people": _people(), "autopilot_on": bool(ap and ap.enabled),
+        "people": _people(), "autopilot_on": bool(ap and ap.enabled), "tiers": TIERS,
     })
+
+
+@login_required
+@staff_required
+@require_POST
+def site_set_tier(request, site_id):
+    """Set the client's SEO plan. This month's list follows straight away; ticked tasks stay as a record."""
+    site = get_object_or_404(Site, id=site_id)
+    tier = request.POST.get("tier", "")
+    if tier not in dict(TIERS):
+        raise Http404
+    if tier != site.seo_tier:
+        site.seo_tier = tier
+        site.save(update_fields=["seo_tier"])
+        checklists.sync_tier(site)
+        messages.success(request, f"{site.name} is on {dict(TIERS)[tier]}. This month's checklist now matches.")
+    return redirect("site_checklist", site_id=site.id)
 
 
 @login_required
@@ -105,7 +122,8 @@ def checklist_template(request):
                 return redirect("checklist_template")
             item.title = title[:200]
             item.help = request.POST.get("help", "").strip()[:400]
-            item.category = request.POST.get("category") if request.POST.get("category") in CATEGORY_LABELS else "crawl"
+            item.category = request.POST.get("category") if request.POST.get("category") in CATEGORY_LABELS else "technical"
+            item.tier = request.POST.get("tier") if request.POST.get("tier") in dict(TIERS) else "essentials"
             auto = request.POST.get("auto_check", "")
             item.auto_check = auto if auto in dict(ChecklistTemplateItem.AUTO_CHECKS) else ""
             uid = request.POST.get("default_assignee") or None
@@ -131,7 +149,10 @@ def checklist_template(request):
             ChecklistEntry.objects.filter(template=item, checklist__month=checklists.month_start(), done_at=None).delete()
             messages.success(request, f"Removed “{item.title}”. Past months keep their record.")
         return redirect("checklist_template")
+    items = list(ChecklistTemplateItem.objects.filter(active=True).select_related("default_assignee"))
+    by_tier = [{"key": k, "label": l, "items": [i for i in items if i.tier == k]} for k, l in TIERS]
     return render(request, "core/checklist_template.html", {
-        "items": ChecklistTemplateItem.objects.filter(active=True).select_related("default_assignee"),
-        "categories": ChecklistTemplateItem.CATEGORIES, "autos": ChecklistTemplateItem.AUTO_CHECKS, "people": _people(),
+        "by_tier": by_tier,
+        "categories": ChecklistTemplateItem.CATEGORIES[:8], "autos": ChecklistTemplateItem.AUTO_CHECKS, "people": _people(),
+        "tiers": TIERS,
     })

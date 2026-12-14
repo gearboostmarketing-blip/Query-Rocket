@@ -8,7 +8,18 @@ from datetime import date, timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import (ChecklistEntry, ChecklistTemplateItem, Fix, Issue, SiteChecklist)
+from .models import (TIER_RANK, ChecklistEntry, ChecklistTemplateItem, Fix, Issue, SiteChecklist)
+
+
+def tiers_for(tier):
+    """Tiers whose items a site on `tier` gets: Growth includes Essentials, Authority includes both."""
+    rank = TIER_RANK.get(tier or "essentials", 1)
+    return [t for t, r in TIER_RANK.items() if r <= rank]
+
+
+def _entry(cl, t, assignee_id=None):
+    return ChecklistEntry(checklist=cl, template=t, title=t.title, help=t.help, category=t.category, tier=t.tier,
+                          auto_check=t.auto_check, order=t.order, assignee_id=assignee_id or t.default_assignee_id)
 
 KEY_TYPES = ("home", "service", "location", "service_location")
 
@@ -25,26 +36,36 @@ def for_month(site, month=None, create=True):
     if cl or not create:
         return cl
     with transaction.atomic():
-        cl, made = SiteChecklist.objects.get_or_create(site=site, month=month)
+        cl, made = SiteChecklist.objects.get_or_create(site=site, month=month, defaults={"tier": site.seo_tier})
         if made:
             prev = SiteChecklist.objects.filter(site=site, month__lt=month).first()
             carried = {e.template_id: e.assignee_id for e in prev.entries.all()} if prev else {}
             ChecklistEntry.objects.bulk_create([
-                ChecklistEntry(checklist=cl, template=t, title=t.title, help=t.help, category=t.category,
-                               auto_check=t.auto_check, order=t.order,
-                               assignee_id=carried.get(t.id) or t.default_assignee_id)
-                for t in ChecklistTemplateItem.objects.filter(active=True)])
+                _entry(cl, t, carried.get(t.id))
+                for t in ChecklistTemplateItem.objects.filter(active=True, tier__in=tiers_for(site.seo_tier))])
+    return cl
+
+
+def sync_tier(site):
+    """After a site's tier changes, bring this month's list in line: add the new tier's tasks, drop open ones it no longer
+    includes. Ticked tasks stay as a record of work done."""
+    cl = for_month(site)
+    keep = set(tiers_for(site.seo_tier))
+    cl.entries.filter(done_at=None).exclude(tier__in=keep).delete()
+    have = set(cl.entries.values_list("template_id", flat=True))
+    ChecklistEntry.objects.bulk_create([
+        _entry(cl, t) for t in ChecklistTemplateItem.objects.filter(active=True, tier__in=keep).exclude(id__in=have)])
+    cl.tier = site.seo_tier
+    cl.save(update_fields=["tier"])
     return cl
 
 
 def add_template_item_to_current(item):
     """A new template line also joins this month's open lists, so you don't wait a month to use it."""
     month = month_start()
-    for cl in SiteChecklist.objects.filter(month=month):
-        if not cl.entries.filter(template=item).exists():
-            ChecklistEntry.objects.create(checklist=cl, template=item, title=item.title, help=item.help,
-                                          category=item.category, auto_check=item.auto_check, order=item.order,
-                                          assignee=item.default_assignee)
+    for cl in SiteChecklist.objects.filter(month=month).select_related("site"):
+        if item.tier in tiers_for(cl.site.seo_tier) and not cl.entries.filter(template=item).exists():
+            _entry(cl, item).save()
 
 
 # ---------------------------------------------------------------- automatic checks

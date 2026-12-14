@@ -16,6 +16,7 @@ urlpatterns = [
     path("sites/<int:site_id>/google-check/<str:what>/", views.site_google_check, name="site_google_check"),
     path("sites/<int:site_id>/fixes/add/", views_fixes.fix_manual, name="fix_manual"),
     path("sites/<int:site_id>/checklist/", views_checklists.site_checklist, name="site_checklist"),
+    path("sites/<int:site_id>/seo-tier/", views_checklists.site_set_tier, name="site_set_tier"),
     path("checklist/item/<int:entry_id>/", views_checklists.checklist_action, name="checklist_action"),
     path("checklists/", views_checklists.checklists_home, name="checklists_home"),
     path("checklists/edit/", views_checklists.checklist_template, name="checklist_template"),

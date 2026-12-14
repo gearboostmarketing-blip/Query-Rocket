@@ -38,6 +38,7 @@
       <span class="{% if not s.notice %}zero{% endif %}" title="Notices"><i class="dot notice"></i>{{ s.notice }}</span>
     </span>
     <span class="col-status chips">
+      <span class="badge-soft">{{ s.get_seo_tier_display }}</span>
       {% if s.waiting %}<span class="badge-soft accent">{{ s.waiting }} to review</span>{% endif %}
       {% if s.connector.is_connected %}<span class="badge-soft good">WordPress</span>{% else %}<span class="badge-soft">Not connected</span>{% endif %}
       {% if s.autopilot.enabled %}<span class="badge-soft accent">Autopilot</span>{% endif %}
