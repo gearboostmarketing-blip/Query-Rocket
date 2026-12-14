@@ -1662,7 +1662,7 @@ class NewFixTypeTests(Base):
             generate_fixes(self.site)
         f = Fix.objects.get(site=self.site, kind="redirected_link")
         self.assertEqual((f.page.url, f.target, f.new_value, f.status), (home.url, hop.url, f"{BASE}/brakes/", "proposed"))
-        self.assertEqual(f.risk, "auto")
+        self.assertEqual(f.risk, "approval")  # on the homepage, so it always waits for you
         self.assertFalse(Fix.objects.filter(site=self.site, kind__in=["title", "internal_link"]).exists())
 
     def test_missing_page_with_links_gets_a_redirect_proposal(self):
@@ -1690,6 +1690,8 @@ class NewFixTypeTests(Base):
 
         wp.version = "1.3.0"
         connector.test_connection(self.site)
+        self.site.crawl_via = "direct"  # the fake site has no /fetch route
+        self.site.save(update_fields=["crawl_via"])
         self.site.refresh_from_db()
         redirect = Fix.objects.create(site=self.site, page=missing, kind="redirect_301", old_value=missing.url,
                                       new_value=f"{BASE}/brakes/", validation=ok, status="approved", decided_by="you")
@@ -1786,7 +1788,8 @@ class ChecklistTests(Base):
         cl = checklists.for_month(self.site)
         e = cl.entries.filter(auto_check="").first()
         self.client.post(f"/checklist/item/{e.id}/", {"do": "assign", "assignee": self.me.id})
-        self.assertContains(self.client.get("/checklists/"), e.title)
+        from django.utils.html import escape
+        self.assertContains(self.client.get("/checklists/"), escape(e.title))
         self.client.post(f"/checklist/item/{e.id}/", {"do": "toggle"})
         e.refresh_from_db()
         self.assertEqual((bool(e.done_at), e.done_by, e.done_auto), (True, self.me, False))
