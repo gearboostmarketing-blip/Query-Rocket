@@ -44,9 +44,34 @@ def dashboard(request):
         "critical": sum(s.critical for s in sites),
         "connected": sum(1 for s in sites if getattr(getattr(s, "connector", None), "is_connected", False)),
     }
-    from .models import Client
+    from .models import Agency, Client
+    agencies = list(Agency.objects.all())
+    pick = request.GET.get("agency", "")
+    shown = [s for s in sites if not pick or (pick == "none" and not (s.client and s.client.agency_id))
+             or (pick.isdigit() and s.client and s.client.agency_id == int(pick))]
     return render(request, "core/dashboard.html", {"sites": sites, "form": form, "summary": summary, "clients": Client.objects.all(),
+                                                   "groups": _dashboard_groups(shown, agencies), "agencies": agencies,
+                                                   "agency_pick": pick, "has_unassigned": any(not (s.client and s.client.agency_id) for s in sites),
                                                    "ai_enabled": ai.ai_enabled()})
+
+
+def _dashboard_groups(sites, agencies):
+    """Sites arranged as agency → client → sites. Each client carries its sites' combined counts."""
+    by_client = {}
+    for s in sites:
+        by_client.setdefault(s.client_id, []).append(s)
+    clients = []
+    for cid, members in by_client.items():
+        c = members[0].client
+        main_id = c.main.id if c and c.main else None
+        members.sort(key=lambda x: (x.id != main_id, x.id))
+        clients.append({"client": c, "agency_id": c.agency_id if c else None, "sites": members, "multi": len(members) > 1,
+                        "critical": sum(m.critical for m in members), "waiting": sum(m.waiting for m in members),
+                        "name": c.name if c else members[0].name})
+    clients.sort(key=lambda x: x["name"].lower())
+    groups = [{"agency": a, "clients": [c for c in clients if c["agency_id"] == a.id]} for a in agencies]
+    groups.append({"agency": None, "clients": [c for c in clients if not c["agency_id"]]})
+    return [g for g in groups if g["clients"]]
 
 
 @login_required

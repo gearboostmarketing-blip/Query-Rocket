@@ -26,11 +26,34 @@
   <div class="stat"><span class="k">WordPress connected</span><span class="v">{{ summary.connected }}<span class="muted" style="font-size:15px;font-weight:400"> / {{ summary.sites }}</span></span></div>
 </div>
 
+{% if agencies %}
+<nav class="agency-tabs" aria-label="Agency">
+  <a href="?" class="{% if not agency_pick %}on{% endif %}">All</a>
+  {% for a in agencies %}<a href="?agency={{ a.id }}" class="{% if agency_pick == a.id|stringformat:'s' %}on{% endif %}">{{ a.name }}</a>{% endfor %}
+  {% if has_unassigned %}<a href="?agency=none" class="{% if agency_pick == 'none' %}on{% endif %}">No agency</a>{% endif %}
+  {% if request.user.is_staff %}<a href="{% url 'clients' %}">Manage clients</a>{% endif %}
+</nav>
+{% endif %}
+
 <div class="panel site-list">
   <div class="site-head"><span>Site</span><span class="num">Pages</span><span>Issues</span><span class="col-status">Status</span><span>Last crawl</span></div>
-  {% for s in sites %}
-  <a class="site-row" href="{% url 'site_detail' s.id %}">
-    <span class="who-site"><span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ s.name }}</span><span class="dom">{{ s.domain }}{% if s.client and s.client.name != s.name %} · {{ s.client.name }}{% endif %}</span></span></span>
+  {% for g in groups %}
+  {% if agencies %}<div class="agency-label">{% if g.agency %}{{ g.agency.name }}{% else %}No agency{% endif %}</div>{% endif %}
+  {% for c in g.clients %}
+  {% if c.multi %}
+  <div class="client-head">
+    <span class="name">{{ c.name }}</span>
+    <span class="muted">{{ c.sites|length }} sites{% if c.waiting %} · {{ c.waiting }} to review{% endif %}{% if c.critical %} · {{ c.critical }} critical{% endif %}</span>
+    <span class="chips" style="margin-left:auto">
+      <a class="badge-soft" href="{% url 'results' %}?site=c{{ c.client.id }}">Results</a>
+      <a class="badge-soft" href="{% url 'site_checklist' c.sites.0.id %}">Checklist</a>
+      <a class="badge-soft" href="{% url 'site_report' c.sites.0.id %}">Report</a>
+    </span>
+  </div>
+  {% endif %}
+  {% for s in c.sites %}
+  <a class="site-row{% if c.multi %} in-client{% endif %}" href="{% url 'site_detail' s.id %}">
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span style="min-width:0"><span class="name">{% if c.multi %}{{ s.domain }}{% else %}{{ s.name }}{% endif %}</span><span class="dom">{% if c.multi %}{% if forloop.first %}Main site{% else %}{{ s.name }}{% endif %}{% else %}{{ s.domain }}{% if s.client and s.client.name != s.name %} · {{ s.client.name }}{% endif %}{% endif %}</span></span></span>
     <span class="col-pages num">{{ s.page_total|intcomma }}</span>
     <span class="sev-counts">
       <span class="{% if not s.critical %}zero{% endif %}" title="Critical"><i class="dot critical"></i>{{ s.critical }}</span>
@@ -38,13 +61,17 @@
       <span class="{% if not s.notice %}zero{% endif %}" title="Notices"><i class="dot notice"></i>{{ s.notice }}</span>
     </span>
     <span class="col-status chips">
-      <span class="badge-soft">{{ s.get_seo_tier_display }}</span>
+      {% if not c.multi or forloop.first %}<span class="badge-soft">{{ s.get_seo_tier_display }}</span>{% endif %}
       {% if s.waiting %}<span class="badge-soft accent">{{ s.waiting }} to review</span>{% endif %}
       {% if s.connector.is_connected %}<span class="badge-soft good">WordPress</span>{% else %}<span class="badge-soft">Not connected</span>{% endif %}
       {% if s.autopilot.enabled %}<span class="badge-soft accent">Autopilot</span>{% endif %}
     </span>
     <span class="col-when muted small">{% if s.active_crawl %}<span class="running-pill">Crawling</span>{% elif s.last_crawled_at %}{{ s.last_crawled_at|naturaltime }}{% else %}Never{% endif %}</span>
   </a>
+  {% endfor %}
+  {% endfor %}
+  {% empty %}
+  <p class="muted" style="padding:16px;margin:0">No sites under this agency yet.</p>
   {% endfor %}
 </div>
 {% else %}
@@ -56,7 +83,7 @@
 
 <div class="panel" id="add-site" style="margin-top:16px;scroll-margin-top:24px">
   <div class="panel-head"><h2>{% if sites %}Add another site{% else %}Add your first site{% endif %}</h2></div>
-  <form method="post" class="inline-form" novalidate>{% csrf_token %}
+  <form method="post" class="inline-form add-site-form" novalidate>{% csrf_token %}
     {% for f in form %}
     <div class="field">
       <label for="{{ f.id_for_label }}">{{ f.label }}</label>
@@ -65,7 +92,7 @@
     </div>
     {% endfor %}
     <datalist id="client-names">{% for c in clients %}<option value="{{ c.name }}">{% endfor %}</datalist>
-    <button class="btn btn-primary" type="submit">Add and crawl</button>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Add and crawl</button></div>
   </form>
   <p class="muted small" style="margin:12px 0 0">The first crawl starts right away. Most small business sites finish in a few minutes.</p>
 </div>

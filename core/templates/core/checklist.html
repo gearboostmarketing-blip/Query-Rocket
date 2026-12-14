@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>{{ month|date:"F Y" }}</h1>
-    <p class="sub">{% if is_current %}{{ site.get_seo_tier_display }}{% else %}{{ cl.get_tier_display|default:"" }}{% endif %} plan. Monthly SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
+    <p class="sub">{% if client_sites %}{{ site.client.name }}: one checklist for {% for s in client_sites %}{{ s.domain }}{% if not forloop.last %} and {% endif %}{% endfor %}. {% endif %}{% if is_current %}{{ site.get_seo_tier_display }}{% else %}{{ cl.get_tier_display|default:"" }}{% endif %} plan. Monthly SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
   </div>
   <div class="actions">
     {% if is_current and request.user.is_staff %}
@@ -46,7 +46,7 @@
         </button>
       </form>
       <div class="ci-body">
-        <div class="ci-title">{% if e.href %}<a href="{{ e.href }}" {% if e.external %}target="_blank" rel="noopener"{% endif %}>{{ e.title }}{% if e.external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% else %}{{ e.title }}{% endif %}</div>
+        <div class="ci-title">{% if e.site_label %}<span class="badge-soft" style="margin-right:6px">{{ e.site_label }}</span>{% endif %}{% if e.href %}<a href="{{ e.href }}" {% if e.external %}target="_blank" rel="noopener"{% endif %}>{{ e.title }}{% if e.external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% else %}{{ e.title }}{% endif %}</div>
         <div class="ci-meta">
           {% if e.done_at %}
             <span>{% if e.done_auto %}Ticked by Query Rocket{% else %}Done by {{ e.done_by.first_name|default:e.done_by.username|default:"someone" }}{% endif %} {{ e.done_at|naturaltime }}</span>

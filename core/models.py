@@ -4,10 +4,27 @@ from django.db import models
 from django.utils import timezone
 
 
+class Agency(models.Model):
+    """Who the work is for: GearBoost's own clients, or a partner agency's (white label). Clients sit under one."""
+    name = models.CharField(max_length=200, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "agencies"
+
+    def __str__(self):
+        return self.name
+
+
 class Client(models.Model):
     """A business with one or more sites (for example a main site and a separate shop on a subdomain).
-    Its sites are crawled and fixed one by one; their search and analytics numbers can be viewed together."""
+    Each site is crawled, fixed and connected to WordPress on its own. The client is what the business sees:
+    one SEO plan, one monthly checklist and one monthly report covering all its sites, kept on its main site."""
     name = models.CharField(max_length=200, unique=True)
+    agency = models.ForeignKey(Agency, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
+    # Holds the client's checklist, report, report emails, map pack and AI visibility. Defaults to the first site added.
+    main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -15,6 +32,22 @@ class Client(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def main(self):
+        sites = list(self.sites.all())
+        if self.main_site_id and any(s.id == self.main_site_id for s in sites):
+            return next(s for s in sites if s.id == self.main_site_id)
+        return min(sites, key=lambda s: s.id) if sites else None
+
+    @classmethod
+    def unique_name(cls, name, exclude_id=None):
+        """`name`, or `name (2)`, `name (3)`... if another client already has it."""
+        base = " ".join((name or "Client").split())[:190] or "Client"
+        out, n = base, 2
+        while cls.objects.filter(name=out).exclude(id=exclude_id).exists():
+            out, n = f"{base} ({n})", n + 1
+        return out
 
 
 class Site(models.Model):
@@ -73,6 +106,25 @@ class Site(models.Model):
     @property
     def domain(self):
         return urlparse(self.url).netloc.lower().removeprefix("www.")
+
+    @property
+    def client_sites(self):
+        """This site and the other sites of the same client (just this site when it has no client)."""
+        return list(self.client.sites.order_by("id")) if self.client_id else [self]
+
+    @property
+    def client_main(self):
+        """The site that holds the client's checklist and report (this site when it's the client's only site)."""
+        main = self.client.main if self.client_id else None
+        return main or self
+
+    @property
+    def is_client_main(self):
+        return self.client_main.id == self.id
+
+    @property
+    def multi_site(self):
+        return bool(self.client_id) and self.client.sites.count() > 1
 
     @property
     def active_crawl(self):

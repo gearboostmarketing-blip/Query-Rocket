@@ -14,6 +14,9 @@
   </div>
   {% if keywords and site.place_id %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="scan"><button class="btn btn-primary" type="submit" {% if running %}disabled{% endif %}>{% if running %}Scanning…{% else %}Scan all keywords now{% endif %}</button></form>{% endif %}
 </div>
+{% if not site.is_client_main %}
+<div class="notice-bar"><span class="dot notice" style="margin-top:7px"></span><div>{{ site.client.name }} has more than one site. Its Google Business listing is one business, so track it once, on the main site: <a href="{% url 'site_local' site.client_main.id %}">{{ site.client_main.domain }}</a>.</div></div>
+{% endif %}
 
 {% if not configured %}
 <div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add a Google Maps API key in {% if request.user.is_superuser %}<a href="{% url 'master_setup' %}#maps">Master setup</a>{% else %}Master setup (ask an owner){% endif %} (Google Cloud, with <b>Places API (New)</b> turned on). The grid uses Google's free ID-only search, so scans cost nothing.</div></div>

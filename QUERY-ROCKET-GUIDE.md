@@ -585,14 +585,27 @@ On the site page, the purple **What Query Rocket understood** card shows the bus
 2. Pick the site's Search Console property and GA4 property. Click **Save and sync**.
 3. Within a few minutes, **Search performance** shows clicks, impressions, position, organic sessions, and key events, plus **Closest wins**: searches the site ranks 5 to 20 for.
 
+#### Agencies, clients and sites
+
+Query Rocket keeps three levels, all worked from one dashboard:
+
+- **Agency**: who the work is for. GearBoost Marketing for your own clients, and a partner agency (like Cache Copy & SEO) for white-label work. Both are created when you update; add more on the **Clients** page.
+- **Client**: the business. It has one SEO plan, one monthly checklist and one monthly report, all kept on its **main site**.
+- **Site**: one WordPress install. Each site is crawled, fixed, connected to its own plugin and put on autopilot on its own.
+
+Every site already in Query Rocket becomes its own client when you update. Open **Clients** in the sidebar to put each client under its agency.
+
 #### A client with more than one site (a main site and a shop)
 
-Some clients run two WordPress sites, like `godscountrymaples.com` and `shop.godscountrymaples.com`. Add each one as its own site, so each is crawled, fixed, and connected to WordPress on its own, then group them:
+Some clients run two WordPress sites, like `godscountrymaples.com` and `shop.godscountrymaples.com`:
 
-1. When adding the second site, type the same name in **Group with client**. For a site that's already added, open its **Google data** page and set **Client** at the bottom.
-2. Both sites can use the same Google properties. A Search Console domain property (`sc-domain:godscountrymaples.com`) covers the shop too, and one GA4 property can track both. Query Rocket splits the numbers by address, so each site only gets its own pages and nothing is counted twice.
-3. In **Results**, pick the client in the **Site** menu (under *Clients, all their sites together*) to see their search and analytics numbers combined, with a Site column on the Pages and Searches tables. CSV exports follow the same choice.
-4. A fix that links one site to the other (a giveaway page linking to a shop product) is checked against the other site's last crawl, so a dead shop page is caught before it goes live.
+1. **Add the second site.** On the dashboard, type the client's name in **Client** when adding it (for a site that's already added, set **Client** at the bottom of its **Google data** page). On the **Clients** page, pick the **Main site**.
+2. **Install the plugin on both sites.** Each has its own connection key on its **WordPress** page, because fixes are written to one install at a time.
+3. **Google.** Both sites can use the same properties. A Search Console domain property (`sc-domain:godscountrymaples.com`) covers the shop too, and one GA4 property can track both. Query Rocket splits the numbers by address, so each site gets only its own pages and nothing is counted twice.
+4. **One plan, checklist and report.** Change the SEO plan on either site or on the Clients page and both follow. The checklist lives on the main site and shows both sites' tasks, each tagged with its address. Business-wide tasks (local, off-page, content, reporting) appear once. The monthly report combines both sites' numbers and fixes and goes to the main site's report emails.
+5. **Map pack and AI visibility.** These track the business listing, so set them up once, on the main site.
+6. **Results.** In the **Site** menu, pick the client to see both sites together, or an agency to see all its clients. CSV exports follow the same choice.
+7. **Links between the two sites.** A fix that links one site to the other is checked against the other site's last crawl, so a dead shop page is caught before it goes live.
 
 ### 5. Connect WordPress
 

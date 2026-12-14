@@ -1,4 +1,4 @@
-{% autoescape off %}{{ d.business }}: your website in {{ month|date:"F Y" }}
+{% autoescape off %}{{ d.business }}: your website{% if d.sites|length > 1 %}s{% endif %} in {{ month|date:"F Y" }}
 GearBoost Marketing
 
 {{ r.summary }}

@@ -761,3 +761,31 @@ tr.edit-row > td { background: var(--accent-soft); padding: 16px; }
 .setup-summary > summary::-webkit-details-marker { display: none; }
 select[data-model-pick] { width: 100%; }
 .model-other { margin-top: 6px; }
+
+/* Clients page */
+.client-rows { display: grid; gap: 0; }
+.client-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.1fr) auto; gap: 12px; align-items: end; padding: 14px 0; border-top: 1px solid var(--border); }
+.client-row:first-child { border-top: 0; padding-top: 4px; }
+.client-row .field { margin: 0; }
+.client-row .client-sites a { display: inline-block; padding: 8px 0; }
+.client-note { grid-column: 1 / -1; margin: -2px 0 0; }
+@media (max-width: 860px) { .client-row { grid-template-columns: 1fr 1fr; } .client-actions { grid-column: 1 / -1; } }
+
+/* Dashboard: agency and client grouping */
+.agency-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.agency-tabs a { padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); text-decoration: none; }
+.agency-tabs a.on { color: var(--text); border-color: var(--text); }
+.agency-label { padding: 10px 16px 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--border); background: var(--bg-soft, transparent); }
+.site-head + .agency-label { border-top: 0; }
+.client-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px 4px; border-top: 1px solid var(--border); }
+.client-head .name { font-weight: 600; }
+.client-head .muted { font-size: 12.5px; }
+.client-head + .site-row { border-top: 0; }
+.site-row.in-client { padding-left: 34px; min-height: 50px; }
+.agency-name-form { display: flex; align-items: center; gap: 8px; margin: 0; }
+.agency-name-form input { font-weight: 600; min-width: 240px; }
+.agency-add-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; max-width: 640px; }
+.agency-add-form .field { margin: 0; }
+.add-site-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.add-site-form .form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+@media (max-width: 760px) { .add-site-form { grid-template-columns: 1fr; } }

@@ -89,9 +89,8 @@ def site_google(request, site_id):
     if request.method == "POST" and request.POST.get("action") == "client":
         set_client(site, request.POST.get("client", ""))
         others = [s.domain for s in site.client.sites.exclude(id=site.id)] if site.client else []
-        messages.success(request, (f"{site.domain} is now part of {site.client.name}"
-                                   + (f", with {', '.join(others)}." if others else ". Add its other sites to the same client.")
-                                   if site.client else f"{site.domain} isn't grouped with a client anymore."))
+        messages.success(request, f"{site.domain} is now part of {site.client.name}, with {', '.join(others)}."
+                         if others else f"{site.domain} is its own client, {site.client.name}.")
         return redirect("site_google", site_id=site.id)
 
     if request.method == "POST":
@@ -123,13 +122,27 @@ def site_google(request, site_id):
 
 
 def set_client(site, name):
-    """Put a site under a client by name (created if new), or take it out with an empty name.
-    A client left with no sites is removed."""
+    """Move a site to a client by name (created if new). An empty name gives the site a client of its own.
+    A client left with no sites is removed. The site takes its new client's SEO plan."""
+    from . import checklists
     old = site.client
     name = " ".join((name or "").split())[:200]
-    site.client = Client.objects.get_or_create(name=name)[0] if name else None
-    site.save(update_fields=["client"])
-    if old and old != site.client and not old.sites.exists():
+    target = Client.objects.filter(name=name).first() if name else None
+    if target is None:
+        if not name and old and old.sites.count() == 1:
+            return  # already on its own
+        target = Client.objects.create(name=Client.unique_name(name or site.name), agency=old.agency if old else None,
+                                       main_site=site)
+    if old and old.id == target.id:
+        return
+    main = target.main
+    site.client = target
+    tier_changed = bool(main and main.id != site.id and main.seo_tier != site.seo_tier)
+    if tier_changed:
+        site.seo_tier = main.seo_tier
+    site.save(update_fields=["client", "seo_tier"])
+    checklists.sync_tier(site)  # follow the client's plan; business-wide tasks stay with the main site
+    if old and not old.sites.exists():
         old.delete()
 
 

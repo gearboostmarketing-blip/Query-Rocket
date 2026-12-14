@@ -30,6 +30,8 @@ def _month_param(request):
 def site_report(request, site_id):
     site = get_object_or_404(Site, id=site_id)
     month = _month_param(request)
+    if not site.is_client_main:  # one report per client, on its main site
+        return redirect(f"/sites/{site.client_main.id}/report/?m={month:%Y-%-m}")
     rep = MonthlyReport.objects.filter(site=site, month=month).first()
     html = reports.render_email(rep)[0] if rep and rep.data else ""
     history = list(MonthlyReport.objects.filter(site=site).exclude(month=month).values_list("month", "status")[:12])
@@ -42,7 +44,7 @@ def site_report(request, site_id):
 @login_required
 @require_POST
 def site_report_action(request, site_id):
-    site = get_object_or_404(Site, id=site_id)
+    site = get_object_or_404(Site, id=site_id).client_main
     month = _month_param(request)
     do = request.POST.get("do")
     back = redirect(f"/sites/{site.id}/report/?m={month:%Y-%-m}")
@@ -88,7 +90,11 @@ def site_report_action(request, site_id):
 def reports_home(request):
     month = _month_param(request)
     rows = []
-    for site in Site.objects.order_by("name"):
+    for site in Site.objects.select_related("client").order_by("name"):
+        if not site.is_client_main:
+            continue  # covered by the client's report
         rep = MonthlyReport.objects.filter(site=site, month=month).first()
-        rows.append({"site": site, "rep": rep, "has_emails": bool(reports.recipients(site))})
+        n = len(site.client_sites)
+        rows.append({"site": site, "rep": rep, "has_emails": bool(reports.recipients(site)), "n_sites": n,
+                     "name": site.client.name if site.client_id else site.name})
     return render(request, "core/reports_home.html", {"rows": rows, "month": month})

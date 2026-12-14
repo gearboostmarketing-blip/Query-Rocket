@@ -10,6 +10,9 @@
   </div>
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="scan"><button class="btn btn-primary" type="submit" {% if running or not engines or not prompts %}disabled{% endif %}>{% if running %}Scanning…{% else %}Scan now{% endif %}</button></form>
 </div>
+{% if not site.is_client_main %}
+<div class="notice-bar"><span class="dot notice" style="margin-top:7px"></span><div>{{ site.client.name }} has more than one site. Its Google Business listing is one business, so track it once, on the main site: <a href="{% url 'site_ai' site.client_main.id %}">{{ site.client_main.domain }}</a>.</div></div>
+{% endif %}
 
 {% if not engines %}
 <div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add at least one engine key in {% if request.user.is_superuser %}<a href="{% url 'master_setup' %}#engines">Master setup</a>{% else %}Master setup (ask an owner){% endif %}: OpenAI (ChatGPT), Perplexity, or Gemini. Claude uses your existing Anthropic key.</div></div>

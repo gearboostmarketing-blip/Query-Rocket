@@ -35,12 +35,12 @@ def previous_month(d=None):
     return (d.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
-def _search(site, start, end):
-    agg = PageDaily.objects.filter(site=site, date__gte=start, date__lte=end).aggregate(c=Sum("clicks"), i=Sum("impressions"))
-    rows = PageDaily.objects.filter(site=site, date__gte=start, date__lte=end, impressions__gt=0).values_list("position", "impressions")
+def _search(sites, start, end):
+    agg = PageDaily.objects.filter(site__in=sites, date__gte=start, date__lte=end).aggregate(c=Sum("clicks"), i=Sum("impressions"))
+    rows = PageDaily.objects.filter(site__in=sites, date__gte=start, date__lte=end, impressions__gt=0).values_list("position", "impressions")
     imp = sum(i for _, i in rows)
     pos = round(sum(p * i for p, i in rows) / imp, 1) if imp else None
-    ga = AnalyticsDaily.objects.filter(site=site, date__gte=start, date__lte=end).aggregate(s=Sum("sessions"), k=Sum("key_events"))
+    ga = AnalyticsDaily.objects.filter(site__in=sites, date__gte=start, date__lte=end).aggregate(s=Sum("sessions"), k=Sum("key_events"))
     return {"clicks": agg["c"] or 0, "impressions": agg["i"] or 0, "position": pos,
             "sessions": ga["s"] or 0, "key_events": round(ga["k"] or 0)}
 
@@ -54,10 +54,13 @@ def _change(now, before, lower_is_better=False):
 
 
 def build(site, month):
-    """Gather last month's story for one site. Returns the data dict (also used to draft the summary)."""
+    """Gather last month's story for a client: the site and, for a client with several sites, all of them together.
+    Returns the data dict (also used to draft the summary)."""
+    sites = site.client_sites
+    multi = len(sites) > 1
     start, end = month_bounds(month)
     pstart, pend = month_bounds((start - timedelta(days=1)).replace(day=1))
-    now, before = _search(site, start, end), _search(site, pstart, pend)
+    now, before = _search(sites, start, end), _search(sites, pstart, pend)
     search = {k: {"now": now[k], "before": before[k]} for k in now}
     for k in ("clicks", "impressions", "sessions", "key_events"):
         search[k]["change"] = _change(now[k], before[k])
@@ -67,30 +70,33 @@ def build(site, month):
         pos_change = {"diff": diff, "good": diff > 0 if diff else None}
     search["position"]["change"] = pos_change
 
-    top_pages = list(PageDaily.objects.filter(site=site, date__gte=start, date__lte=end).values("url")
+    top_pages = list(PageDaily.objects.filter(site__in=sites, date__gte=start, date__lte=end).values("url")
                      .annotate(c=Sum("clicks")).filter(c__gt=0).order_by("-c")[:5])
-    top_searches = list(QueryStat.objects.filter(site=site, clicks__gt=0).order_by("-clicks")
+    top_searches = list(QueryStat.objects.filter(site__in=sites, clicks__gt=0).order_by("-clicks")
                         .values("query", "clicks", "position")[:5])
 
     tz = timezone.get_current_timezone()
     a = timezone.make_aware(timezone.datetime(start.year, start.month, start.day), tz)
     b = timezone.make_aware(timezone.datetime(end.year, end.month, end.day, 23, 59, 59), tz)
-    fixes = Fix.objects.filter(site=site, status__in=[Fix.APPLIED, Fix.VERIFIED], applied_at__gte=a, applied_at__lte=b) \
-        .select_related("page").order_by("applied_at")
-    fix_lines = [{"what": PLAIN_KIND.get(f.kind, f.get_kind_display()), "page": f.page.path if f.page else ""} for f in fixes[:12]]
+    fixes = Fix.objects.filter(site__in=sites, status__in=[Fix.APPLIED, Fix.VERIFIED], applied_at__gte=a, applied_at__lte=b) \
+        .select_related("page", "site").order_by("applied_at")
+    where = lambda f: ((f.site.domain if multi else "") + (f.page.path if f.page else "")) if (f.page or multi) else ""
+    fix_lines = [{"what": PLAIN_KIND.get(f.kind, f.get_kind_display()), "page": where(f)} for f in fixes[:12]]
     fix_counts = {}
     for f in fixes:
         fix_counts[PLAIN_KIND.get(f.kind, f.get_kind_display())] = fix_counts.get(PLAIN_KIND.get(f.kind, f.get_kind_display()), 0) + 1
 
-    work = list(ChecklistEntry.objects.filter(checklist__site=site, checklist__month=start).exclude(done_at=None)
+    work = list(ChecklistEntry.objects.filter(checklist__site__in=sites, checklist__month=start).exclude(done_at=None)
                 .order_by("order").values_list("title", flat=True))
-    total_tasks = ChecklistEntry.objects.filter(checklist__site=site, checklist__month=start).count()
+    work = list(dict.fromkeys(work))  # the same task done on two sites reads as one line
+    total_tasks = ChecklistEntry.objects.filter(checklist__site__in=sites, checklist__month=start).count()
 
-    pages = site.pages.filter(status_code=200)
+    from .models import Page
+    pages = Page.objects.filter(site__in=sites, status_code=200)
     inspected = pages.exclude(index_checked_at=None)
     home = pages.filter(url=site.url).first()
-    health = {"critical": site.issues.filter(severity=Issue.CRITICAL).count(),
-              "warning": site.issues.filter(severity=Issue.WARNING).count(),
+    health = {"critical": Issue.objects.filter(site__in=sites, severity=Issue.CRITICAL).count(),
+              "warning": Issue.objects.filter(site__in=sites, severity=Issue.WARNING).count(),
               "indexed": inspected.filter(index_verdict="PASS").count(), "inspected": inspected.count(),
               "speed": home.psi_score if home else None}
 
@@ -115,14 +121,23 @@ def build(site, month):
         ai_vis = None
 
     return {
-        "month": start.isoformat(), "tier": site.seo_tier, "business": (site.profile or {}).get("business_name") or site.name,
-        "domain": site.domain, "search": search,
-        "top_pages": [{"path": p["url"].split(site.domain, 1)[-1] or "/", "clicks": p["c"]} for p in top_pages],
+        "month": start.isoformat(), "tier": site.seo_tier,
+        "business": (site.profile or {}).get("business_name") or (site.client.name if multi else site.name),
+        "domain": " + ".join(s.domain for s in sites), "sites": [s.domain for s in sites], "search": search,
+        "top_pages": [{"path": _page_label(p["url"], sites, multi), "clicks": p["c"]} for p in top_pages],
         "top_searches": [{"query": q["query"], "clicks": q["clicks"], "position": round(q["position"], 1)} for q in top_searches],
         "fixes": fix_lines, "fix_counts": fix_counts, "fix_total": fixes.count(),
         "work": work, "tasks_done": len(work), "tasks_total": total_tasks,
         "health": health, "local": local, "ai": ai_vis,
     }
+
+
+def _page_label(url, sites, multi):
+    """A page as the report shows it: its path, with the site's address in front when a client has several sites."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    path = u.path or "/"
+    return (u.netloc.lower().removeprefix("www.") + path) if multi else path
 
 
 def draft_summary(site, data):
@@ -158,7 +173,7 @@ def draft_next_steps(site, data):
     strike = rankings.striking(site, limit=3)
     if strike and site.seo_tier != "essentials":
         steps.append("Push searches close to page one: " + ", ".join(f"“{r['query']}”" for r in strike) + ".")
-    waiting = site.fixes.filter(status=Fix.PROPOSED).count()
+    waiting = Fix.objects.filter(site__in=site.client_sites, status=Fix.PROPOSED).count()
     if waiting:
         steps.append(f"Review and apply {waiting} more improvement{'s' if waiting != 1 else ''} we've prepared.")
     if not steps:
@@ -167,6 +182,8 @@ def draft_next_steps(site, data):
 
 
 def build_report(site, month=None, rebuild=False):
+    """The client's report lives on its main site and covers all its sites."""
+    site = site.client_main
     month = month or previous_month()
     rep, made = MonthlyReport.objects.get_or_create(site=site, month=month)
     if rep.status == MonthlyReport.SENT and not rebuild:

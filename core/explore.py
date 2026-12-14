@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from django.db.models import F, FloatField, Sum
 from django.db.models.functions import Cast
 
-from .models import AIScan, AnalyticsDaily, Client, Fix, MapScan, Page, PageDaily, QueryStat, Site
+from .models import AIScan, Agency, AnalyticsDaily, Client, Fix, MapScan, Page, PageDaily, QueryStat, Site
 
 REPORTS = [("overview", "Overview"), ("pages", "Pages"), ("queries", "Searches"), ("fixes", "Fixes"),
            ("map", "Map pack"), ("ai", "AI visibility")]
@@ -28,6 +28,7 @@ CSV_LIMIT = 100000
 class Params:
     site: Site = None
     client: Client = None   # all of a client's sites together (used when no single site is picked)
+    agency: Agency = None   # all sites of all the agency's clients
     start: date = None
     end: date = None
     prev_start: date = None
@@ -72,6 +73,8 @@ def parse(get):
         p.site = Site.objects.filter(id=scope).first()
     elif scope.startswith("c") and scope[1:].isdigit():
         p.client = Client.objects.filter(id=scope[1:]).first()
+    elif scope.startswith("a") and scope[1:].isdigit():
+        p.agency = Agency.objects.filter(id=scope[1:]).first()
     p.report = get.get("report") if get.get("report") in dict(REPORTS) else "overview"
     p.range_key = get.get("range") if get.get("range") in dict(RANGES) else "28"
     latest = date.today() - timedelta(days=SEARCH_LAG)
@@ -107,6 +110,8 @@ def _sites(p):
         return [p.site]
     if p.client:
         return list(p.client.sites.all())
+    if p.agency:
+        return list(Site.objects.filter(client__agency=p.agency))
     return list(Site.objects.all())
 
 
@@ -116,16 +121,20 @@ def _scope(p, qs):
         return qs.filter(site=p.site)
     if p.client:
         return qs.filter(site__client=p.client)
+    if p.agency:
+        return qs.filter(site__client__agency=p.agency)
     return qs
 
 
 def scope_value(p):
-    """The value of the site picker for these params: a site id, "c<client id>", or "" for all sites."""
-    return str(p.site.id) if p.site else (f"c{p.client.id}" if p.client else "")
+    """The value of the site picker for these params: a site id, "c<client id>", "a<agency id>", or "" for all sites."""
+    if p.site:
+        return str(p.site.id)
+    return f"c{p.client.id}" if p.client else (f"a{p.agency.id}" if p.agency else "")
 
 
 def scope_label(p):
-    return p.site.domain if p.site else (p.client.name if p.client else "all-sites")
+    return p.site.domain if p.site else (p.client.name if p.client else (p.agency.name if p.agency else "all-sites"))
 
 
 def _path(url):

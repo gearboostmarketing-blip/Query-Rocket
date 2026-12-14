@@ -30,7 +30,12 @@ def _grouped(entries):
 
 @login_required
 def site_checklist(request, site_id):
+    """One checklist per client. A client with several sites shows all their tasks here, on its main site,
+    each tagged with its site; business-wide tasks (local, off-page, content, reporting) appear once."""
     site = get_object_or_404(Site, id=site_id)
+    if not site.is_client_main:
+        main = site.client_main
+        return redirect(f"/sites/{main.id}/checklist/" + (f"?m={request.GET['m']}" if request.GET.get("m") else ""))
     current = checklists.month_start()
     month = current
     raw = request.GET.get("m", "")
@@ -40,19 +45,30 @@ def site_checklist(request, site_id):
             month = date(y, m, 1)
         except ValueError:
             month = current
-    cl = checklists.for_month(site, month, create=month == current)
-    status = checklists.refresh(site, cl) if cl else {}
-    entries = list(cl.entries.select_related("assignee", "done_by")) if cl else []
-    for e in entries:
-        e.auto_status = status.get(e.id)
-        e.href = checklists.link_for(site, e.link) if e.link else ""
-        e.external = e.href.startswith("http")
+    sites = site.client_sites
+    multi = len(sites) > 1
+    lists, entries = [], []
+    for s in sites:
+        cl_s = checklists.for_month(s, month, create=month == current)
+        if not cl_s:
+            continue
+        lists.append(cl_s)
+        status = checklists.refresh(s, cl_s)
+        for e in cl_s.entries.select_related("assignee", "done_by"):
+            e.auto_status = status.get(e.id)
+            e.href = checklists.link_for(s, e.link) if e.link else ""
+            e.external = e.href.startswith("http")
+            e.site_label = s.domain if multi else ""
+            entries.append(e)
+    entries.sort(key=lambda e: (e.order, e.site_label != site.domain, e.site_label, e.id))
+    cl = next((c for c in lists if c.site_id == site.id), lists[0] if lists else None)
     history = list(SiteChecklist.objects.filter(site=site).exclude(month=current).values_list("month", flat=True)[:12])
     ap = getattr(site, "autopilot", None)
     return render(request, "core/checklist.html", {
         "site": site, "cl": cl, "month": month, "is_current": month == current, "history": history,
-        "groups": _grouped(entries), "progress": checklists.progress(cl) if cl else None,
+        "groups": _grouped(entries), "progress": checklists.combined_progress(lists) if lists else None,
         "people": _people(), "autopilot_on": bool(ap and ap.enabled), "tiers": TIERS,
+        "client_sites": sites if multi else [],
     })
 
 
@@ -66,11 +82,16 @@ def site_set_tier(request, site_id):
     if tier not in dict(TIERS):
         raise Http404
     if tier != site.seo_tier:
-        site.seo_tier = tier
-        site.save(update_fields=["seo_tier"])
-        checklists.sync_tier(site)
-        messages.success(request, f"{site.name} is on {dict(TIERS)[tier]}. This month's checklist now matches.")
-    return redirect("site_checklist", site_id=site.id)
+        from .views_clients import set_client_tier
+        if site.client_id:
+            set_client_tier(site.client, tier)  # one plan per client: all its sites follow
+        else:
+            site.seo_tier = tier
+            site.save(update_fields=["seo_tier"])
+            checklists.sync_tier(site)
+        who = site.client.name if site.client_id else site.name
+        messages.success(request, f"{who} is on {dict(TIERS)[tier]}. This month's checklist now matches.")
+    return redirect("site_checklist", site_id=site.client_main.id)
 
 
 @login_required
@@ -95,17 +116,22 @@ def checklist_action(request, entry_id):
     back = request.POST.get("next", "")
     if back.startswith("/") and not back.startswith("//"):
         return redirect(back)
-    return redirect("site_checklist", site_id=e.checklist.site_id)
+    return redirect("site_checklist", site_id=e.checklist.site.client_main.id)
 
 
 @login_required
 def checklists_home(request):
     month = checklists.month_start()
     rows = []
-    for site in Site.objects.order_by("name"):
+    for site in Site.objects.select_related("client").order_by("name"):
         cl = checklists.for_month(site, month)
         checklists.refresh(site, cl)
-        rows.append({"site": site, "progress": checklists.progress(cl)})
+        if not site.is_client_main:
+            continue  # its tasks show on the client's main site
+        sites = site.client_sites
+        lists = [checklists.for_month(s, month) for s in sites]
+        rows.append({"site": site, "progress": checklists.combined_progress(lists), "n_sites": len(sites),
+                     "name": site.client.name if site.client_id else site.name})
     mine = list(ChecklistEntry.objects.filter(checklist__month=month, assignee=request.user, done_at=None)
                 .select_related("checklist__site").order_by("checklist__site__name", "order"))
     for e in mine:

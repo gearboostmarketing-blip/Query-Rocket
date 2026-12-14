@@ -2296,10 +2296,17 @@ class MultiDomainTests(Base):
         self.assertEqual(r.status_code, 302)
         self.site.refresh_from_db()
         self.assertEqual(self.site.client.name, "Joe's Garages")
+        # Moving it under another client removes the emptied one; moving it out (empty name) gives it its own again.
+        self.client.post(f"/sites/{self.site.id}/google/", {"action": "client", "client": "God's Country Maples"})
+        self.assertFalse(Client.objects.filter(name="Joe's Garages").exists(), "an empty client is cleaned up")
         self.client.post(f"/sites/{self.site.id}/google/", {"action": "client", "client": ""})
         self.site.refresh_from_db()
-        self.assertIsNone(self.site.client)
-        self.assertFalse(Client.objects.filter(name="Joe's Garages").exists(), "an empty client is cleaned up")
+        self.assertEqual(self.site.client.name, "Joe's Auto")
+        self.assertEqual(self.gcm.sites.count(), 3, "main, shop and the blog stay together")
+        # A new site with no client named gets a client of its own.
+        with mock.patch("core.views.start_crawl"):
+            self.client.post("/", {"name": "Fulton Mower", "url": "https://fultonmower.test/", "max_pages": 50})
+        self.assertEqual(Site.objects.get(name="Fulton Mower").client.name, "Fulton Mower")
 
     def test_links_to_the_client_s_other_site_are_checked_against_its_crawl(self):
         from core.models import Page
@@ -2311,3 +2318,122 @@ class MultiDomainTests(Base):
         self.assertIn("shop.godscountrymaples.test", ok[0]["check"])
         gone = validate_link("https://shop.godscountrymaples.test/product/gone/", ctx)
         self.assertFalse(gone[0]["ok"])
+
+
+class AgencyClientTests(Base):
+    """Agencies (GearBoost, a white-label partner) hold clients; a client's plan, checklist and report are one."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Agency, ChecklistTemplateItem, Client
+        self.partner = Agency.objects.get_or_create(name="Cache Copy & SEO")[0]   # the migration creates both
+        self.gearboost = Agency.objects.get_or_create(name="GearBoost Marketing")[0]
+        self.gcm = Client.objects.create(name="God's Country Maples", agency=self.partner)
+        self.main = Site.objects.create(name="God's Country Maples", url="https://godscountrymaples.test/", client=self.gcm,
+                                        report_emails="owner@gcm.test")
+        self.shop = Site.objects.create(name="GCM Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.gcm.main_site = self.main
+        self.gcm.save()
+        joe = Client.objects.create(name="Joe's Auto", agency=self.gearboost, main_site=self.site)
+        self.site.client = joe
+        self.site.save()
+        ChecklistTemplateItem.objects.all().delete()
+        ChecklistTemplateItem.objects.create(title="Check redirects", category="technical", order=10)
+        ChecklistTemplateItem.objects.create(title="Post to Google Business Profile", category="local", order=20)
+        ChecklistTemplateItem.objects.create(title="Build two citations", category="offpage", tier="growth", order=30)
+        self.user = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+
+    def test_business_wide_tasks_are_on_the_main_site_only_and_one_checklist_shows_both(self):
+        from core import checklists
+        main_titles = set(checklists.for_month(self.main).entries.values_list("title", flat=True))
+        shop_titles = set(checklists.for_month(self.shop).entries.values_list("title", flat=True))
+        self.assertEqual(main_titles, {"Check redirects", "Post to Google Business Profile"})
+        self.assertEqual(shop_titles, {"Check redirects"})
+        r = self.client.get(f"/sites/{self.shop.id}/checklist/")
+        self.assertRedirects(r, f"/sites/{self.main.id}/checklist/", fetch_redirect_response=False)
+        page = self.client.get(f"/sites/{self.main.id}/checklist/").content.decode()
+        self.assertEqual(page.count("Check redirects</div>"), 2, "the per-site task shows once for each site")
+        self.assertEqual(page.count("Post to Google Business Profile</div>"), 1)
+        self.assertIn("shop.godscountrymaples.test", page)
+        home = self.client.get("/checklists/").content.decode()
+        home = home[home.index('class="panel site-list"'):]  # the sidebar lists every site anyway
+        self.assertIn("2 sites", home)
+        self.assertNotIn(">GCM Shop<", home)
+
+    def test_one_plan_per_client(self):
+        from core import checklists
+        checklists.for_month(self.main), checklists.for_month(self.shop)
+        self.client.post(f"/sites/{self.shop.id}/seo-tier/", {"tier": "growth"})
+        self.main.refresh_from_db(); self.shop.refresh_from_db()
+        self.assertEqual((self.main.seo_tier, self.shop.seo_tier), ("growth", "growth"))
+        self.assertIn("Build two citations", checklists.for_month(self.main).entries.values_list("title", flat=True))
+        self.assertNotIn("Build two citations", checklists.for_month(self.shop).entries.values_list("title", flat=True))
+
+    def test_one_report_covers_every_site(self):
+        from core import reports
+        from core.models import AnalyticsDaily, MonthlyReport
+        month = reports.previous_month()
+        PageDaily.objects.create(site=self.main, url="https://godscountrymaples.test/giveaway/", date=month, clicks=4, impressions=40, position=3)
+        PageDaily.objects.create(site=self.shop, url="https://shop.godscountrymaples.test/product/syrup/", date=month, clicks=9, impressions=90, position=2)
+        AnalyticsDaily.objects.create(site=self.shop, path="/", date=month, sessions=7)
+        rep = reports.build_report(self.shop, month)
+        self.assertEqual(rep.site, self.main, "the client's report lives on its main site")
+        self.assertEqual((rep.data["search"]["clicks"]["now"], rep.data["search"]["sessions"]["now"]), (13, 7))
+        self.assertEqual(rep.data["top_pages"][0]["path"], "shop.godscountrymaples.test/product/syrup/")
+        self.assertEqual(rep.data["business"], "God's Country Maples")
+        self.assertEqual(MonthlyReport.objects.count(), 1)
+        r = self.client.get(f"/sites/{self.shop.id}/report/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(f"/sites/{self.main.id}/report/", r["Location"])
+        html, text = reports.render_email(rep)
+        self.assertIn("websites in", text)
+        home = self.client.get("/reports/").content.decode()
+        self.assertIn("2 sites", home)
+
+    def test_dashboard_groups_by_agency_and_client(self):
+        page = self.client.get("/").content.decode()
+        page = page[page.index('class="panel site-list"'):]
+        self.assertLess(page.index("Cache Copy &amp; SEO"), page.index("God&#x27;s Country Maples"))
+        self.assertIn("2 sites", page)
+        only = self.client.get(f"/?agency={self.gearboost.id}").content.decode()
+        only = only[only.index('class="panel site-list"'):]
+        self.assertIn("joesauto.test", only)
+        self.assertNotIn("shop.godscountrymaples.test", only)
+
+    def test_clients_page_manages_agencies_main_site_and_plan(self):
+        from core.models import Agency
+        self.client.post("/clients/", {"do": "add_agency", "name": "Another Partner"})
+        self.assertTrue(Agency.objects.filter(name="Another Partner").exists())
+        r = self.client.post("/clients/", {"do": "client", "client": self.gcm.id, "name": "God's Country Maples",
+                                           "agency": self.gearboost.id, "main_site": self.shop.id, "tier": "authority"})
+        self.assertEqual(r.status_code, 302)
+        self.gcm.refresh_from_db(); self.shop.refresh_from_db()
+        self.assertEqual((self.gcm.agency, self.gcm.main, self.shop.seo_tier), (self.gearboost, self.shop, "authority"))
+        self.assertTrue(self.shop.is_client_main)
+        self.client.post("/clients/", {"do": "delete_agency", "agency": self.gearboost.id})
+        self.assertTrue(Agency.objects.filter(id=self.gearboost.id).exists(), "an agency with clients isn't removed")
+        self.assertContains(self.client.get("/clients/"), "Cache Copy &amp; SEO")
+
+    def test_results_for_a_whole_agency(self):
+        from django.http import QueryDict
+        from core import explore
+        end = date.today() - timedelta(days=explore.SEARCH_LAG)
+        PageDaily.objects.create(site=self.main, url="https://godscountrymaples.test/", date=end, clicks=4, impressions=40, position=3)
+        PageDaily.objects.create(site=self.shop, url="https://shop.godscountrymaples.test/", date=end, clicks=6, impressions=60, position=2)
+        PageDaily.objects.create(site=self.site, url=f"{BASE}/", date=end, clicks=100, impressions=1000, position=1)
+        p = explore.parse(QueryDict(f"site=a{self.partner.id}&range=7"))
+        kpis = {k["key"]: k["value"] for k in explore.overview(p)["kpis"]}
+        self.assertEqual(kpis["clicks"], 10)
+        page = self.client.get(f"/results/?site=a{self.partner.id}")
+        self.assertContains(page, f'value="a{self.partner.id}" selected')
+
+    def test_migration_gives_every_site_a_client(self):
+        from importlib import import_module
+        from django.apps import apps as live_apps
+        from core.models import Client
+        lone = Site.objects.create(name="Lone Site", url="https://lone.test/")
+        import_module("core.migrations.0021_clients_and_agencies").every_site_gets_a_client(live_apps, None)
+        lone.refresh_from_db()
+        self.assertEqual((lone.client.name, lone.client.main), ("Lone Site", lone))
+        self.assertTrue(Client.objects.filter(name="Lone Site").count() == 1)

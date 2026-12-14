@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Checklists</h1>
-    <p class="sub">{{ month|date:"F Y" }}. One technical SEO checklist per site, started fresh on the 1st.</p>
+    <p class="sub">{{ month|date:"F Y" }}. One SEO checklist per client, covering all its sites, started fresh on the 1st.</p>
   </div>
   {% if request.user.is_staff %}<div class="actions"><a class="btn btn-quiet" href="{% url 'checklist_template' %}">Edit the checklist</a></div>{% endif %}
 </div>
@@ -30,10 +30,10 @@
 {% endif %}
 
 <div class="panel site-list">
-  <div class="site-head" style="grid-template-columns:minmax(0,1fr) 220px 90px"><span>Site</span><span>Progress</span><span class="num">Done</span></div>
+  <div class="site-head" style="grid-template-columns:minmax(0,1fr) 220px 90px"><span>Client</span><span>Progress</span><span class="num">Done</span></div>
   {% for r in rows %}
   <a class="site-row" href="{% url 'site_checklist' r.site.id %}" style="grid-template-columns:minmax(0,1fr) 220px 90px">
-    <span class="who-site"><span class="initial" aria-hidden="true">{{ r.site.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ r.site.name }}</span><span class="dom">{{ r.site.get_seo_tier_display }} · {{ r.site.domain }}</span></span></span>
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ r.site.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ r.name }}</span><span class="dom">{{ r.site.get_seo_tier_display }} · {% if r.n_sites > 1 %}{{ r.n_sites }} sites{% else %}{{ r.site.domain }}{% endif %}</span></span></span>
     <span class="health-bar" style="height:5px"><span style="width:{{ r.progress.pct }}%;background:{% if r.progress.pct == 100 %}var(--good){% else %}var(--accent){% endif %}"></span></span>
     <span class="num muted small" style="text-align:right">{{ r.progress.done }} of {{ r.progress.total }}</span>
   </a>

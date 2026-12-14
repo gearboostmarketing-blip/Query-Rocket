@@ -23,6 +23,15 @@ def _entry(cl, t, assignee_id=None):
 
 KEY_TYPES = ("home", "service", "location", "service_location")
 
+# Tasks about the business rather than one website. A client with several sites does these once, on its main site.
+BUSINESS_WIDE = ("local", "offpage", "content", "reporting")
+
+
+def template_items(site, tiers):
+    """Template lines a site's monthly list takes: its tier's, minus business-wide ones on a client's other sites."""
+    qs = ChecklistTemplateItem.objects.filter(active=True, tier__in=tiers)
+    return qs if site.is_client_main else qs.exclude(category__in=BUSINESS_WIDE)
+
 
 def month_start(d=None):
     d = d or timezone.localdate()
@@ -42,7 +51,7 @@ def for_month(site, month=None, create=True):
             carried = {e.template_id: e.assignee_id for e in prev.entries.all()} if prev else {}
             ChecklistEntry.objects.bulk_create([
                 _entry(cl, t, carried.get(t.id))
-                for t in ChecklistTemplateItem.objects.filter(active=True, tier__in=tiers_for(site.seo_tier))])
+                for t in template_items(site, tiers_for(site.seo_tier))])
     return cl
 
 
@@ -52,9 +61,10 @@ def sync_tier(site):
     cl = for_month(site)
     keep = set(tiers_for(site.seo_tier))
     cl.entries.filter(done_at=None).exclude(tier__in=keep).delete()
+    if not site.is_client_main:
+        cl.entries.filter(done_at=None, category__in=BUSINESS_WIDE).delete()
     have = set(cl.entries.values_list("template_id", flat=True))
-    ChecklistEntry.objects.bulk_create([
-        _entry(cl, t) for t in ChecklistTemplateItem.objects.filter(active=True, tier__in=keep).exclude(id__in=have)])
+    ChecklistEntry.objects.bulk_create([_entry(cl, t) for t in template_items(site, keep).exclude(id__in=have)])
     cl.tier = site.seo_tier
     cl.save(update_fields=["tier"])
     return cl
@@ -64,6 +74,8 @@ def add_template_item_to_current(item):
     """A new template line also joins this month's open lists, so you don't wait a month to use it."""
     month = month_start()
     for cl in SiteChecklist.objects.filter(month=month).select_related("site"):
+        if item.category in BUSINESS_WIDE and not cl.site.is_client_main:
+            continue
         if item.tier in tiers_for(cl.site.seo_tier) and not cl.entries.filter(template=item).exists():
             _entry(cl, item).save()
 
@@ -195,6 +207,10 @@ def refresh(site, cl):
 
 
 def progress(cl):
-    total = cl.entries.count()
-    done = cl.entries.exclude(done_at=None).count()
+    return combined_progress([cl])
+
+
+def combined_progress(lists):
+    total = sum(cl.entries.count() for cl in lists if cl)
+    done = sum(cl.entries.exclude(done_at=None).count() for cl in lists if cl)
     return {"total": total, "done": done, "pct": round(100 * done / total) if total else 0}
