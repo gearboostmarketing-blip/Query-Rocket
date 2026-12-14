@@ -16,6 +16,9 @@ class Site(models.Model):
         (CRAWL_DIRECT, "Directly from Query Rocket"),
     ]
     crawl_via = models.CharField(max_length=10, choices=CRAWL_CHOICES, default=CRAWL_AUTO)
+    # The client's SEO plan: decides which monthly checklist tasks GearBoost does for them.
+    seo_tier = models.CharField(max_length=12, default="essentials",
+                                choices=[("essentials", "Essentials"), ("growth", "Growth"), ("authority", "Authority")])
     created_at = models.DateTimeField(auto_now_add=True)
     last_crawled_at = models.DateTimeField(null=True, blank=True)
 
@@ -637,10 +640,18 @@ class BlockedIP(models.Model):
 
 # ---------------------------------------------------------------- monthly checklists
 
+TIERS = [("essentials", "Essentials"), ("growth", "Growth"), ("authority", "Authority")]
+TIER_RANK = {"essentials": 1, "growth": 2, "authority": 3}
+
+
 class ChecklistTemplateItem(models.Model):
-    """One line of the agency's monthly technical SEO checklist. Each site's monthly list is copied from these."""
-    CATEGORIES = [("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
-                  ("speed", "Speed and mobile"), ("schema", "Structured data"), ("local", "Local"), ("health", "Site health")]
+    """One line of the agency's monthly SEO checklist. Each site's monthly list is copied from the lines its tier includes."""
+    CATEGORIES = [("technical", "Technical health"), ("speed", "Site speed"), ("rankings", "On-page and rankings"),
+                  ("offpage", "Off-page"), ("local", "Local SEO"), ("content", "Content ideas"),
+                  ("agentic", "AI and agent readiness"), ("reporting", "Reporting"),
+                  # older sections, kept so earlier months still read right
+                  ("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
+                  ("schema", "Structured data"), ("health", "Site health")]
     AUTO_CHECKS = [
         ("", "None, tick by hand"),
         ("crawled", "Crawled this month"),
@@ -660,7 +671,8 @@ class ChecklistTemplateItem(models.Model):
     ]
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
-    category = models.CharField(max_length=20, choices=CATEGORIES, default="crawl")
+    category = models.CharField(max_length=20, choices=CATEGORIES, default="technical")
+    tier = models.CharField(max_length=12, choices=TIERS, default="essentials")  # the lowest tier that includes it
     auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
     default_assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     order = models.PositiveSmallIntegerField(default=100)
@@ -675,6 +687,7 @@ class ChecklistTemplateItem(models.Model):
 
 class SiteChecklist(models.Model):
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="checklists")
+    tier = models.CharField(max_length=12, choices=TIERS, blank=True)  # the site's tier when the month started
     month = models.DateField()  # first day of the month
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -688,7 +701,8 @@ class ChecklistEntry(models.Model):
     template = models.ForeignKey(ChecklistTemplateItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
-    category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="crawl")
+    category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="technical")
+    tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
     auto_check = models.CharField(max_length=30, blank=True)
     order = models.PositiveSmallIntegerField(default=100)
     assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="checklist_entries")

@@ -5,9 +5,15 @@
 <div class="page-head">
   <div>
     <h1>{{ month|date:"F Y" }}</h1>
-    <p class="sub">Monthly technical SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
+    <p class="sub">{% if is_current %}{{ site.get_seo_tier_display }}{% else %}{{ cl.get_tier_display|default:"" }}{% endif %} plan. Monthly SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
   </div>
   <div class="actions">
+    {% if is_current and request.user.is_staff %}
+    <form method="post" action="{% url 'site_set_tier' site.id %}" class="tier-pick">{% csrf_token %}
+      <label for="tier" class="sr-only">SEO plan</label>
+      <select id="tier" name="tier" data-autosubmit-full>{% for k, l in tiers %}<option value="{{ k }}" {% if site.seo_tier == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </form>
+    {% endif %}
     {% if history %}
     <select aria-label="Month" data-month-pick>
       <option value="">This month</option>
@@ -68,6 +74,7 @@
 {% block scripts %}
 <script>
 (function () {
+  document.querySelectorAll("[data-autosubmit-full]").forEach(function (el) { el.addEventListener("change", function () { el.form.submit(); }); });
   var pick = document.querySelector("[data-month-pick]");
   if (pick) pick.addEventListener("change", function () { location.href = "?" + (pick.value ? "m=" + pick.value : ""); });
 })();

@@ -511,6 +511,8 @@ a.stat:hover { background: var(--bg-hover); }
 .ci-title { color: var(--text-strong); }
 .is-done .ci-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .ci-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.tier-pick { margin: 0; }
+.tier-pick select { width: auto; font-weight: 500; }
 .ci-who select { width: auto; height: 28px; font-size: 12.5px; border-color: transparent; background-color: transparent; color: var(--muted); padding: 0 24px 0 8px; }
 .ci-who select:hover, .ci-who select:focus { border-color: var(--border-strong); color: var(--text); }
 .checklist-group .panel-head { margin-bottom: 8px; }

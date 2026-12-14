@@ -1758,30 +1758,48 @@ class ChecklistTests(Base):
         self.me = User.objects.create_user("chet", password="pw-12345-long", is_staff=True, first_name="Chet")
         self.client.login(username="chet", password="pw-12345-long")
 
-    def test_month_list_is_built_from_the_starter_template(self):
+    def test_month_list_follows_the_sites_tier(self):
+        from core import checklists
+        from core.models import ChecklistTemplateItem
+        active = ChecklistTemplateItem.objects.filter(active=True)
+        cl = checklists.for_month(self.site)  # new sites start on Essentials
+        self.assertEqual(cl.entries.count(), active.filter(tier="essentials").count())
+        self.assertEqual(set(cl.entries.values_list("tier", flat=True)), {"essentials"})
+        self.assertEqual(checklists.for_month(self.site).id, cl.id)  # one per site per month
+        self.assertTrue(active.filter(tier="growth").exists() and active.filter(tier="authority").exists())
+
+    def test_changing_tier_updates_this_months_list(self):
         from core import checklists
         from core.models import ChecklistTemplateItem
         cl = checklists.for_month(self.site)
+        done = cl.entries.first()
+        self.client.post(f"/checklist/item/{done.id}/", {"do": "toggle"})
+        self.client.post(f"/sites/{self.site.id}/seo-tier/", {"tier": "authority"})
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.seo_tier, "authority")
         self.assertEqual(cl.entries.count(), ChecklistTemplateItem.objects.filter(active=True).count())
-        self.assertGreaterEqual(cl.entries.count(), 20)
-        self.assertEqual(checklists.for_month(self.site).id, cl.id)  # one per site per month
+        self.client.post(f"/sites/{self.site.id}/seo-tier/", {"tier": "growth"})
+        self.assertFalse(cl.entries.filter(tier="authority").exists())
+        self.assertTrue(cl.entries.filter(id=done.id, done_at__isnull=False).exists())  # ticked work stays
 
     def test_auto_checks_only_tick_with_autopilot_on(self):
         from core import checklists
         cl = checklists.for_month(self.site)
         status = checklists.refresh(self.site, cl)
-        crawled = cl.entries.get(auto_check="crawled")
-        self.assertTrue(status[crawled.id][0])           # Query Rocket can see it's done...
-        crawled.refresh_from_db()
-        self.assertIsNone(crawled.done_at)               # ...but without autopilot it waits for a person
+        broken = cl.entries.get(auto_check="broken_links")
+        self.assertFalse(status[broken.id][0])            # the fake site has a broken link
+        passing = [e for e in cl.entries.exclude(auto_check="") if status[e.id][0]]
+        self.assertTrue(passing)
+        p = passing[0]
+        p.refresh_from_db()
+        self.assertIsNone(p.done_at)                      # without autopilot it waits for a person
         Autopilot.objects.create(site=self.site, enabled=True)
         self.site.refresh_from_db()
         checklists.refresh(self.site, cl)
-        crawled.refresh_from_db()
-        self.assertTrue(crawled.done_at and crawled.done_auto)
-        broken = cl.entries.get(auto_check="broken_links")
+        p.refresh_from_db()
+        self.assertTrue(p.done_at and p.done_auto)
         broken.refresh_from_db()
-        self.assertIsNone(broken.done_at)                # the fake site has a broken link
+        self.assertIsNone(broken.done_at)
 
     def test_tick_assign_and_my_items(self):
         from core import checklists
@@ -1801,12 +1819,15 @@ class ChecklistTests(Base):
         from core import checklists
         from core.models import ChecklistEntry, SiteChecklist
         old = SiteChecklist.objects.create(site=self.site, month=date(2020, 1, 1))
-        t = checklists.ChecklistTemplateItem.objects.first()
+        t = checklists.ChecklistTemplateItem.objects.filter(active=True, tier="essentials").first()
         ChecklistEntry.objects.create(checklist=old, template=t, title=t.title, assignee=self.me)
         cl = checklists.for_month(self.site)
         self.assertEqual(cl.entries.get(template=t).assignee, self.me)
-        self.client.post("/checklists/edit/", {"do": "add", "title": "Check new blog posts have a focus keyword", "category": "onpage"})
+        self.client.post("/checklists/edit/", {"do": "add", "title": "Check new blog posts have a focus keyword",
+                                               "category": "rankings", "tier": "essentials"})
         self.assertTrue(cl.entries.filter(title="Check new blog posts have a focus keyword").exists())
+        self.client.post("/checklists/edit/", {"do": "add", "title": "Authority-only task", "category": "local", "tier": "authority"})
+        self.assertFalse(cl.entries.filter(title="Authority-only task").exists())  # this site is on Essentials
 
     def test_template_editing_is_staff_only(self):
         User.objects.create_user("tristan", password="pw-12345-long")
