@@ -154,14 +154,35 @@ def queue_apply(fix):
     return True
 
 
+PLUGIN_13 = "1.3.0"
+
+
+def _plugin_at_least(site, version):
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(site.connector.plugin_version or "0") >= Version(version)
+    except InvalidVersion:
+        return False
+
+
 def apply(fix):
     page = fix.page
+    if fix.kind in Fix.NEEDS_PLUGIN_13 and not _plugin_at_least(fix.site, PLUGIN_13):
+        raise ConnectorError(f"{fix.get_kind_display()} fixes need the Query Rocket plugin {PLUGIN_13} or newer on this site. "
+                             f"It has {fix.site.connector.plugin_version or 'an older version'}. Update the plugin, then approve again.")
+    payload = {"fix_id": str(fix.id), "kind": fix.kind, "url": page.url, "value": fix.new_value, "target": fix.target}
+    if fix.kind == Fix.REDIRECT:
+        # The old address is a missing page, so there's nothing in WordPress to read first.
+        data = call(fix.site, "POST", "/apply", payload)
+        fix.change_id = str(data.get("change_id", ""))
+        fix.status, fix.applied_at, fix.error = Fix.APPLIED, timezone.now(), ""
+        fix.save(update_fields=["change_id", "status", "applied_at", "error"])
+        return data
     # Re-read the live raw fields first so we never overwrite a human's edit.
     info = call(fix.site, "POST", "/pages", {"urls": [page.url]})["pages"][0]
     if not info.get("supported"):
         raise ConnectorError("WordPress couldn't match this URL to a post, page, or category.")
-    payload = {"fix_id": str(fix.id), "kind": fix.kind, "url": page.url, "value": fix.new_value, "target": fix.target}
-    if fix.kind in (Fix.ALT, Fix.LINK) and builder_enabled(fix.site):
+    if fix.kind in (Fix.ALT, Fix.LINK, Fix.REDIRECTED_LINK) and builder_enabled(fix.site):
         payload["allow_builder"] = True
     if fix.kind in EXPECTED_FIELD:
         # Compare against what Query Rocket read when it proposed the fix, not what's there now:
@@ -184,6 +205,13 @@ def verify(fix):
         info = call(fix.site, "POST", "/pages", {"urls": [fix.page.url]})["pages"][0]
         return fix.new_value.lower() in (info.get("focus_keyword") or "").lower()
     from .plugin_fetch import live_transport
+    if fix.kind == Fix.REDIRECT:
+        # Ask for the old address without following redirects: it should answer 301 to the chosen page.
+        with httpx.Client(timeout=60, transport=live_transport(fix.site) or TRANSPORT or SafeTransport(), follow_redirects=False,
+                          headers={"User-Agent": settings.CRAWL_USER_AGENT, "Cache-Control": "no-cache"}) as h:
+            r = h.get(fix.page.url)
+        loc = r.headers.get("location", "")
+        return r.status_code in (301, 308) and bool(loc) and normalize_url(loc, fix.page.url) == normalize_url(fix.new_value)
     url = fix.page.url + ("&" if "?" in fix.page.url else "?") + f"qr_verify={int(time.time())}"
     # Load the page the same way crawls do, so a firewall that blocks the hub doesn't make every fix look failed.
     with httpx.Client(timeout=60, transport=live_transport(fix.site) or TRANSPORT or SafeTransport(), follow_redirects=True,
@@ -220,10 +248,17 @@ def verify(fix):
     if fix.kind == Fix.NOINDEX:
         tag = soup.find("meta", attrs={"name": re.compile("^(robots|googlebot)$", re.I)})
         return "noindex" in (r.headers.get("x-robots-tag", "") + " " + ((tag.get("content") if tag else "") or "")).lower()
-    if fix.kind == Fix.LINK:
+    if fix.kind in (Fix.LINK, Fix.REDIRECTED_LINK):
         hrefs = {normalize_url(a["href"], fix.page.url) for a in soup.find_all("a", href=True)}
         gone = normalize_url(fix.target) not in hrefs
         return gone and (fix.new_value == "REMOVE" or normalize_url(fix.new_value) in hrefs)
+    if fix.kind == Fix.INTERNAL_LINK:
+        want = normalize_url(fix.target)
+        return any(normalize_url(a["href"], fix.page.url) == want and norm(fix.new_value) in norm(a.get_text(" "))
+                   for a in soup.find_all("a", href=True))
+    if fix.kind == Fix.CANONICAL:
+        tag = soup.find("link", rel=lambda v: v and "canonical" in (v if isinstance(v, list) else [v]))
+        return bool(tag and tag.get("href")) and normalize_url(tag["href"], fix.page.url) == normalize_url(fix.new_value)
     return False
 
 

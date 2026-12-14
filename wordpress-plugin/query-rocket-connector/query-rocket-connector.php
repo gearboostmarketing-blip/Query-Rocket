@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.2.0');
+define('QR_VERSION', '1.3.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -81,9 +81,9 @@ function qr_seo_plugin() {
 
 function qr_keys($field) {
     $map = array(
-        'rankmath' => array('title' => 'rank_math_title', 'description' => 'rank_math_description', 'focus' => 'rank_math_focus_keyword'),
-        'yoast'    => array('title' => '_yoast_wpseo_title', 'description' => '_yoast_wpseo_metadesc', 'focus' => '_yoast_wpseo_focuskw'),
-        'none'     => array('title' => '_qr_title', 'description' => '_qr_description', 'focus' => '_qr_focus_keyword'),
+        'rankmath' => array('title' => 'rank_math_title', 'description' => 'rank_math_description', 'focus' => 'rank_math_focus_keyword', 'canonical' => 'rank_math_canonical_url'),
+        'yoast'    => array('title' => '_yoast_wpseo_title', 'description' => '_yoast_wpseo_metadesc', 'focus' => '_yoast_wpseo_focuskw', 'canonical' => '_yoast_wpseo_canonical'),
+        'none'     => array('title' => '_qr_title', 'description' => '_qr_description', 'focus' => '_qr_focus_keyword', 'canonical' => '_qr_canonical'),
     );
     return $map[qr_seo_plugin()][$field];
 }
@@ -350,6 +350,101 @@ function qr_replace_link($post_id, $old_url, $new_url) {
 }
 
 
+/* ------------------------------------------------------------------ internal links (1.3) */
+
+/**
+ * Turn the first plain-text occurrence of $phrase in a post's content into a link to $url.
+ * Never inside an existing link, a heading, a script/style block, an HTML comment or a shortcode,
+ * and the words themselves are never changed. Returns the old content (for rollback) or a WP_Error.
+ */
+function qr_insert_link($post_id, $phrase, $url) {
+    $post = get_post($post_id);
+    if (!$post) {
+        return new WP_Error('qr_missing', 'Post not found.', array('status' => 404));
+    }
+    $words = preg_split('/\s+/', trim($phrase));
+    if (count($words) < 1 || strlen($phrase) > 120) {
+        return new WP_Error('qr_bad_phrase', 'That link text is empty or too long.', array('status' => 422));
+    }
+    $pattern = '/(?<![\p{L}\p{N}])' . implode('(?:\s|&nbsp;)+', array_map(function ($w) { return preg_quote($w, '/'); }, $words)) . '(?![\p{L}\p{N}])/iu';
+    $parts = preg_split('/(<!--.*?-->|<[^>]+>)/s', $post->post_content, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $block = 0;   // inside <a>, <h1-6>, <script>, <style>, <button>, <code>
+    $done = false;
+    foreach ($parts as $i => $part) {
+        if ($part === '') {
+            continue;
+        }
+        if ($part[0] === '<') {
+            if (preg_match('#^<(a|h[1-6]|script|style|button|code|pre|figcaption)\b#i', $part)) {
+                $block++;
+            } elseif (preg_match('#^</(a|h[1-6]|script|style|button|code|pre|figcaption)\s*>#i', $part)) {
+                $block = max(0, $block - 1);
+            }
+            continue;
+        }
+        if ($done || $block > 0) {
+            continue;
+        }
+        if (!preg_match($pattern, $part, $m, PREG_OFFSET_CAPTURE)) {
+            continue;
+        }
+        $pos = $m[0][1];
+        $before = substr($part, 0, $pos);
+        if (strrpos($before, '[') !== false && strrpos($before, '[') > (int) strrpos($before, ']')) {
+            continue;   // inside a shortcode's brackets
+        }
+        $parts[$i] = $before . '<a href="' . esc_url($url) . '">' . $m[0][0] . '</a>' . substr($part, $pos + strlen($m[0][0]));
+        $done = true;
+    }
+    if (!$done) {
+        $hint = qr_builder_data($post_id) ? ' This page is built with Oxygen, so its text lives in the builder data. Add the link in Oxygen.' : '';
+        return new WP_Error('qr_not_found', 'Those words aren\'t in this page\'s editable text (outside links and headings).' . $hint, array('status' => 422));
+    }
+    $old = $post->post_content;
+    $r = wp_update_post(array('ID' => $post_id, 'post_content' => wp_slash(implode('', $parts))), true);
+    return is_wp_error($r) ? $r : $old;
+}
+
+/* ------------------------------------------------------------------ 301 redirects for missing pages (1.3) */
+
+function qr_redirects() {
+    $r = get_option('qr_redirects', array());
+    return is_array($r) ? $r : array();
+}
+
+function qr_redirect_key($url) {
+    $path = (string) wp_parse_url($url, PHP_URL_PATH);
+    return '/' . trim(strtolower(rawurldecode($path)), '/');
+}
+
+// Only ever fires on a 404, so a real page always wins over a Query Rocket redirect.
+add_action('template_redirect', function () {
+    if (!is_404()) {
+        return;
+    }
+    $map = qr_redirects();
+    if (!$map) {
+        return;
+    }
+    $key = qr_redirect_key((isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : ''));
+    if (isset($map[$key]) && qr_fetch_url_allowed($map[$key])) {
+        wp_redirect($map[$key], 301, 'Query Rocket');
+        exit;
+    }
+}, 1);
+
+// With no SEO plugin, WordPress prints the canonical itself; let a Query Rocket fix set it.
+add_filter('get_canonical_url', function ($url, $post) {
+    if (qr_seo_plugin() === 'none' && $post) {
+        $c = get_post_meta($post->ID, '_qr_canonical', true);
+        if ($c) {
+            return $c;
+        }
+    }
+    return $url;
+}, 99, 2);
+
+
 /* ------------------------------------------------------------------ page builder data (Oxygen 6 / Breakdance) */
 /*
  * Off unless BOTH switches are on: "Allow page builder edits" in Settings > Query Rocket here, and the matching
@@ -605,6 +700,8 @@ function qr_rest_status() {
         'ok' => true, 'plugin_version' => QR_VERSION, 'wp_version' => get_bloginfo('version'),
         'seo_plugin' => qr_seo_plugin(), 'home' => home_url('/'), 'time' => time(),
         'builder_allowed' => qr_builder_allowed(), 'can_fetch' => true, 'can_noindex' => true,
+        'kinds' => array('title', 'meta_description', 'focus_keyword', 'image_alt', 'schema_local_business', 'noindex',
+                         'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical'),
         'builder' => defined('OXYGEN_VERSION') || defined('__BREAKDANCE_VERSION') || defined('__JENGA_VERSION__') || function_exists('oxygen_vsb_register_condition') ? 'oxygen' : '',
     );
 }
@@ -642,15 +739,41 @@ function qr_rest_apply(WP_REST_Request $request) {
     if ($done) {
         return array('ok' => true, 'change_id' => (int) $done->id, 'already_applied' => true);
     }
+    if ($kind === 'redirect_301') {
+        $dest = esc_url_raw($value);
+        if (!$dest || !qr_fetch_url_allowed($dest)) {
+            return new WP_Error('qr_redirect_host', 'Redirects can only point to pages on this site.', array('status' => 422));
+        }
+        if (qr_resolve($url)) {
+            return new WP_Error('qr_exists', 'There\'s a real page at this address now, so it wasn\'t redirected.', array('status' => 409));
+        }
+        $key = qr_redirect_key($url);
+        if ($key === '/' || $key === qr_redirect_key($dest)) {
+            return new WP_Error('qr_redirect_loop', 'That redirect would loop or move the homepage.', array('status' => 422));
+        }
+        $map = qr_redirects();
+        $old = isset($map[$key]) ? $map[$key] : '';
+        $map[$key] = $dest;
+        update_option('qr_redirects', $map, true);
+        $id = qr_log($fix_id, 'redirect', 'redirect_301', $key, $old, $dest);
+        do_action('breeze_clear_all_cache');
+        if (function_exists('wp_cache_clear_cache')) {
+            wp_cache_clear_cache();
+        }
+        return array('ok' => true, 'change_id' => $id, 'object' => 'redirect');
+    }
     $ref = qr_resolve($url);
     if (!$ref) {
         return new WP_Error('qr_unresolved', 'Couldn\'t match this URL to a post, page, or term.', array('status' => 404));
     }
 
-    $fields = array('title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus');
+    $fields = array('title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus', 'canonical' => 'canonical');
     if (isset($fields[$kind])) {
         $field = $fields[$kind];
-        $value = trim(wp_strip_all_tags($value));
+        $value = $kind === 'canonical' ? esc_url_raw($value) : trim(wp_strip_all_tags($value));
+        if ($kind === 'canonical' && (!$value || !qr_fetch_url_allowed($value))) {
+            return new WP_Error('qr_canonical_host', 'A canonical can only point to a page on this site.', array('status' => 422));
+        }
         $current = qr_get_field($ref, $field);
         if ($expected !== null && (string) $expected !== $current) {
             return new WP_Error('qr_conflict', 'This field changed since Query Rocket last read it. Someone may have edited it.', array('status' => 409, 'current' => $current));
@@ -690,7 +813,20 @@ function qr_rest_apply(WP_REST_Request $request) {
             return $r;
         }
         $id = qr_log($fix_id, $ref, 'noindex', $r['slot'], $r['old'], 'noindex');
-    } elseif ($kind === 'broken_link') {
+    } elseif ($kind === 'internal_link') {
+        if (strpos($ref, 'post:') !== 0) {
+            return new WP_Error('qr_unsupported', 'Links can only be added inside posts and pages.', array('status' => 422));
+        }
+        $dest = esc_url_raw($target);
+        if (!$dest || !qr_fetch_url_allowed($dest)) {
+            return new WP_Error('qr_link_host', 'Internal links can only point to pages on this site.', array('status' => 422));
+        }
+        $old = qr_insert_link(intval(substr($ref, 5)), sanitize_text_field($value), $dest);
+        if (is_wp_error($old)) {
+            return $old;
+        }
+        $id = qr_log($fix_id, $ref, 'internal_link', $dest, $old, $value);
+    } elseif ($kind === 'broken_link' || $kind === 'redirected_link') {
         if (strpos($ref, 'post:') !== 0) {
             return new WP_Error('qr_unsupported', 'Links can only be edited inside posts and pages.', array('status' => 422));
         }
@@ -751,7 +887,7 @@ function qr_rest_rollback(WP_REST_Request $request) {
         return array('ok' => true, 'already_rolled_back' => true);
     }
     $row->old_value = maybe_unserialize($row->old_value);
-    $fields = array('title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus');
+    $fields = array('title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus', 'canonical' => 'canonical');
     if (isset($fields[$row->kind])) {
         $r = qr_set_field($row->object_ref, $fields[$row->kind], $row->old_value);
     } elseif ($row->kind === 'image_alt') {
@@ -764,8 +900,17 @@ function qr_rest_rollback(WP_REST_Request $request) {
         $r = true;
     } elseif ($row->kind === 'noindex') {
         $r = qr_restore_meta($row->target, $row->old_value);
-    } elseif ($row->kind === 'broken_link') {
+    } elseif ($row->kind === 'broken_link' || $row->kind === 'redirected_link' || $row->kind === 'internal_link') {
         $r = wp_update_post(array('ID' => intval(substr($row->object_ref, 5)), 'post_content' => wp_slash($row->old_value)), true);
+    } elseif ($row->kind === 'redirect_301') {
+        $map = qr_redirects();
+        if ((string) $row->old_value === '') {
+            unset($map[$row->target]);
+        } else {
+            $map[$row->target] = (string) $row->old_value;
+        }
+        update_option('qr_redirects', $map, true);
+        $r = true;
     } else {
         $r = new WP_Error('qr_kind', 'Unknown change type.', array('status' => 400));
     }

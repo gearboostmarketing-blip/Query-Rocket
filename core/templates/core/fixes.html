@@ -7,8 +7,39 @@
     <h1>Fixes</h1>
     <p class="sub">Every change is written by AI, checked by code, and reviewed by a second AI before it reaches you.{% if not connected %} Approved fixes wait here until the WordPress plugin is connected.{% endif %}</p>
   </div>
-  <form method="post" action="{% url 'fixes_generate' site.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit" {% if not ai_enabled %}disabled{% endif %}>Find new fixes</button></form>
+  <div class="actions">
+    <a class="btn" href="#add" data-open-add>Fix it yourself</a>
+    <form method="post" action="{% url 'fixes_generate' site.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit" {% if not ai_enabled %}disabled title="Turn on AI to have fixes written for you"{% endif %}>Find new fixes</button></form>
+  </div>
 </div>
+
+<datalist id="qr-pages">{% for p in live_pages %}<option value="{{ p.url }}">{{ p.title|truncatechars:70 }}</option>{% endfor %}</datalist>
+
+<details class="panel manual-add" id="add" {% if manual.manual %}open{% endif %}>
+  <summary><h2>Fix it yourself</h2><span class="muted small">You choose the change. Code still checks it, then it goes straight to the site.</span></summary>
+  <form method="post" action="{% url 'fix_manual' site.id %}" class="manual-form" data-manual-form>{% csrf_token %}
+    <div class="field"><label for="m-kind">What to fix</label>
+      <select id="m-kind" name="kind" data-manual-kind>
+        <option value="redirect_301" {% if manual.manual == "redirect_301" %}selected{% endif %}>Redirect a missing address</option>
+        <option value="broken_link" {% if manual.manual == "broken_link" %}selected{% endif %}>Replace or remove a broken link</option>
+        <option value="redirected_link" {% if manual.manual == "redirected_link" %}selected{% endif %}>Point a link straight at its final page</option>
+        <option value="internal_link" {% if manual.manual == "internal_link" %}selected{% endif %}>Add a link to another page</option>
+      </select>
+    </div>
+    <div class="field" data-for="broken_link redirected_link internal_link"><label for="m-page">On this page</label>
+      <select id="m-page" name="page"><option value="">Choose a page…</option>{% for p in live_pages %}<option value="{{ p.id }}" {% if manual.page == p.id|stringformat:"d" %}selected{% endif %}>{{ p.path }}{% if p.title %} · {{ p.title|truncatechars:50 }}{% endif %}</option>{% endfor %}</select>
+    </div>
+    <div class="field" data-for="redirect_301"><label for="m-from">Missing address</label>
+      <input id="m-from" type="text" name="from" value="{{ manual.from }}" placeholder="/old-page/"><span class="help">The old path or full URL. It has to return “not found” now.</span></div>
+    <div class="field" data-for="broken_link redirected_link"><label for="m-target">The link now</label>
+      <input id="m-target" type="text" name="target" value="{{ manual.target }}" placeholder="/old-link/"></div>
+    <div class="field" data-for="internal_link"><label for="m-words">Words already on that page</label>
+      <input id="m-words" type="text" name="words" placeholder="brake repair in Preston"><span class="help">They become the link. Copy them exactly, 2 to 8 words.</span></div>
+    <div class="field" data-for="redirect_301 broken_link redirected_link internal_link"><label for="m-to">Send to</label>
+      <input id="m-to" type="text" name="to" list="qr-pages" value="{{ manual.to }}" placeholder="Start typing a page address"><span class="help" data-for="broken_link">Or type REMOVE to take the link off and keep the words.</span></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Check and send</button></div>
+  </form>
+</details>
 
 {% if site.ai_error %}<div class="flash error" style="margin-bottom:14px"><b>AI problem:</b> {{ site.ai_error }} <span class="small">({{ site.ai_error_at|timesince }} ago)</span></div>{% endif %}
 {% if site.fixes_run_at %}<p class="muted small" style="margin:-6px 0 14px">Last fix run {{ site.fixes_run_at|timesince }} ago: {{ site.fixes_run_summary }}</p>{% endif %}
@@ -38,19 +69,43 @@
   <header class="fix-head">
     <span class="tag">{{ fix.get_kind_display }}</span>
     <a href="{% url 'page_detail' fix.page_id %}" class="fix-page">{{ fix.page.path }}</a>
-    <span class="fix-meta">{% if fix.decided_user %}{% if fix.decided_by == "override" %}Overridden{% elif fix.status == "rejected" %}Rejected{% else %}Approved{% endif %} by {{ fix.decided_user.first_name|default:fix.decided_user.username }}. {% elif fix.decided_by == "override" %}Overridden by you. {% endif %}{% if fix.human_edited %}Edited by you. {% endif %}{% if fix.status != "proposed" %}{{ fix.get_status_display }}. {% endif %}Confidence {{ fix.confidence|floatformat:2 }}</span>
+    <span class="fix-meta">{% if fix.decided_user %}{% if fix.decided_by == "override" %}Overridden{% elif fix.status == "rejected" %}Rejected{% else %}Approved{% endif %} by {{ fix.decided_user.first_name|default:fix.decided_user.username }}. {% elif fix.decided_by == "override" %}Overridden by you. {% endif %}{% if fix.human_edited %}Edited by you. {% endif %}{% if fix.status != "proposed" %}{{ fix.get_status_display }}. {% endif %}{% widthratio fix.confidence 1 100 %}% confident</span>
   </header>
 
   {% if fix.kind == "image_alt" %}
     <div class="fix-img"><img src="{{ fix.target }}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="muted small url">{{ fix.target|truncatechars:90 }}</span></div>
   {% elif fix.kind == "broken_link" %}
     <p class="small muted" style="margin:0 0 8px">Broken link on this page: <span class="url">{{ fix.target }}</span></p>
+  {% elif fix.kind == "redirect_301" %}
+    <p class="small muted" style="margin:0 0 8px">This address is missing but still gets visits or links. A permanent redirect sends them to the right page.</p>
   {% endif %}
 
+  {% if fix.kind == "internal_link" %}
+  <div class="diff">
+    <div class="was"><span class="lbl">On this page, the words</span>“{{ fix.new_value }}”</div>
+    <div class="will"><span class="lbl">Become a link to</span><span class="url">{{ fix.target }}</span></div>
+  </div>
+  {% elif fix.kind == "redirect_301" %}
+  <div class="diff">
+    <div class="was"><span class="lbl">Missing address</span><span class="url">{{ fix.old_value }}</span></div>
+    <div class="will"><span class="lbl">Redirects (301) to</span><span class="url">{{ fix.new_value }}</span></div>
+  </div>
+  {% elif fix.kind == "redirected_link" %}
+  <div class="diff">
+    <div class="was"><span class="lbl">Link now goes through a redirect</span><span class="url">{{ fix.old_value }}</span></div>
+    <div class="will"><span class="lbl">Point it straight at</span><span class="url">{{ fix.new_value }}</span></div>
+  </div>
+  {% elif fix.kind == "canonical" %}
+  <div class="diff">
+    <div class="was"><span class="lbl">Canonical now</span><span class="url">{{ fix.old_value|default:"(none)" }}</span></div>
+    <div class="will"><span class="lbl">Change to this page</span><span class="url">{{ fix.new_value }}</span></div>
+  </div>
+  {% else %}
   <div class="diff">
     <div class="was"><span class="lbl">Now</span>{% if fix.kind == "schema_local_business" %}<span class="muted">No LocalBusiness markup</span>{% else %}{{ fix.old_value|default:"(empty)" }}{% endif %}</div>
     <div class="will"><span class="lbl">Change to</span>{% if fix.kind == "schema_local_business" %}<pre>{{ fix.new_value }}</pre>{% elif fix.new_value == "REMOVE" %}Remove the link, keep the text{% else %}{{ fix.new_value }}{% endif %}</div>
   </div>
+  {% endif %}
 
   <p class="why">{{ fix.rationale }}</p>
   <div class="chips" style="margin-bottom:12px">{% for r in f.rules %}<a class="rule-chip {{ r.tier }}" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.name }}</a>{% endfor %}</div>
@@ -85,10 +140,10 @@
     {% if fix.status == "applied" or fix.status == "verified" %}
       <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="rollback"><button class="btn btn-danger" type="submit">Roll back</button></form>
     {% endif %}
-    {% if fix.status == "proposed" or fix.status == "rejected" %}{% if fix.kind != "schema_local_business" and fix.kind != "noindex" %}
+    {% if fix.status == "proposed" or fix.status == "rejected" %}{% if fix.kind != "schema_local_business" and fix.kind != "noindex" and fix.kind != "canonical" %}
       <details class="edit"><summary class="btn btn-ghost">Edit</summary>
         <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="edit">
-          <textarea name="value" rows="3">{{ fix.new_value }}</textarea><button class="btn btn-primary" type="submit">Save edit</button></form>
+          {% if fix.kind == "broken_link" or fix.kind == "redirect_301" or fix.kind == "redirected_link" %}<input type="text" name="value" list="qr-pages" value="{{ fix.new_value }}" aria-label="New address">{% else %}<textarea name="value" rows="3">{{ fix.new_value }}</textarea>{% endif %}<button class="btn btn-primary" type="submit">Save edit</button></form>
       </details>
     {% endif %}{% endif %}
   </footer>
@@ -99,4 +154,22 @@
   {% else %}<h2>Nothing here yet</h2>{% endif %}
 </div>
 {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.querySelector("[data-manual-form]"), panel = document.getElementById("add");
+  if (!form) return;
+  var kind = form.querySelector("[data-manual-kind]");
+  function show() {
+    form.querySelectorAll("[data-for]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-for").split(" ").indexOf(kind.value) < 0;
+    });
+  }
+  kind.addEventListener("change", show); show();
+  document.querySelectorAll("[data-open-add]").forEach(function (a) { a.addEventListener("click", function () { panel.open = true; }); });
+  if (location.hash === "#add") panel.open = true;
+})();
+</script>
 {% endblock %}

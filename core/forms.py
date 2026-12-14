@@ -79,6 +79,9 @@ class GoogleSettingsForm(_Section):
     google_client_id = forms.CharField(required=False, label="OAuth client ID")
     google_client_secret = forms.CharField(required=False, label="OAuth client secret",
                                            widget=forms.PasswordInput(attrs={"autocomplete": "off"}))
+    pagespeed_key = forms.CharField(required=False, label="PageSpeed Insights API key (optional)",
+                                    help_text="Raises Google's limit for mobile speed tests. Leave blank to keep the saved one.",
+                                    widget=forms.PasswordInput(attrs={"autocomplete": "off"}))
 
 
 class EmailSettingsForm(_Section):

@@ -209,3 +209,83 @@ def ga4_landing_pages(account, prop, start, end):
         offset += limit
         if not batch or offset >= total:
             return rows
+
+
+# ---------------------------------------------------------------- Google's view of single pages
+
+INSPECT = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
+PAGESPEED = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
+
+
+class QuotaError(GoogleError):
+    """Google's daily or per-minute limit was hit: stop for now and pick up next run."""
+
+
+def inspect_url(account, prop, url):
+    """Search Console URL Inspection: is this page in Google's index, and what did Google see? 2,000 a day per property."""
+    with _http() as h:
+        r = h.post(INSPECT, headers={"Authorization": f"Bearer {access_token(account)}"},
+                   json={"inspectionUrl": url, "siteUrl": prop, "languageCode": "en-US"})
+    if r.status_code == 429:
+        raise QuotaError("Search Console's daily URL inspection limit was reached. The rest are checked next run.")
+    if r.status_code == 403:
+        raise GoogleError(f"This Google account can't inspect URLs in {prop}. {r.text[:200]}")
+    if r.status_code >= 400:
+        raise GoogleError(f"URL inspection error {r.status_code}: {r.text[:300]}")
+    res = r.json().get("inspectionResult", {}).get("indexStatusResult", {})
+    return {
+        "verdict": res.get("verdict", ""), "coverage": res.get("coverageState", ""),
+        "fetch": res.get("pageFetchState", ""), "indexing": res.get("indexingState", ""),
+        "google_canonical": res.get("googleCanonical", ""), "user_canonical": res.get("userCanonical", ""),
+        "last_crawl": res.get("lastCrawlTime", ""),
+    }
+
+
+def pagespeed(url, key=""):
+    """Mobile PageSpeed Insights: real-visitor Core Web Vitals (when Google has enough visits) plus a lab score."""
+    params = {"url": url, "strategy": "mobile", "category": "performance"}
+    if key:
+        params["key"] = key
+    with httpx.Client(timeout=120, transport=TRANSPORT) as h:
+        r = h.get(PAGESPEED, params=params)
+    if r.status_code == 429:
+        raise QuotaError("PageSpeed Insights is rate limited. Add a free PageSpeed API key in Settings for a higher limit.")
+    if r.status_code >= 400:
+        try:
+            msg = r.json().get("error", {}).get("message", "")
+        except ValueError:
+            msg = r.text[:200]
+        raise GoogleError(f"PageSpeed Insights couldn't test {url}: {msg[:300]}")
+    data = r.json()
+    lh = data.get("lighthouseResult", {})
+    audits = lh.get("audits", {})
+    score = (lh.get("categories", {}).get("performance", {}) or {}).get("score")
+    field = data.get("loadingExperience", {}) or {}
+    metrics = field.get("metrics", {}) or {}
+
+    def pct(name):
+        m = metrics.get(name) or {}
+        return m.get("percentile")
+
+    lcp, inp, cls = pct("LARGEST_CONTENTFUL_PAINT_MS"), pct("INTERACTION_TO_NEXT_PAINT"), pct("CUMULATIVE_LAYOUT_SHIFT_SCORE")
+    if lcp is None:  # no real-visitor data: fall back to the lab test
+        lcp = (audits.get("largest-contentful-paint") or {}).get("numericValue")
+    cls_lab = (audits.get("cumulative-layout-shift") or {}).get("numericValue") if cls is None else None
+    opportunities = []
+    for a in audits.values():
+        if a.get("score") is None or a.get("score") >= 0.9:
+            continue
+        details = a.get("details") or {}
+        saving = details.get("overallSavingsMs") or max((a.get("metricSavings") or {}).values(), default=0) or 0
+        if saving >= 150:
+            opportunities.append({"title": a.get("title", "")[:150], "ms": int(saving)})
+    opportunities.sort(key=lambda o: -o["ms"])
+    category = field.get("overall_category", "")
+    return {
+        "score": round(score * 100) if score is not None else None,
+        "field": category if category in ("FAST", "AVERAGE", "SLOW") else "",
+        "lcp_ms": int(lcp) if lcp is not None else None,
+        "inp_ms": int(inp) if inp is not None else None,
+        "cls": round(cls / 100, 3) if cls is not None else (round(cls_lab, 3) if cls_lab is not None else None),
+        "opportunities": opportunities[:4],
+    }

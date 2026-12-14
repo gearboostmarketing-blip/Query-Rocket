@@ -163,6 +163,23 @@ class Page(models.Model):
     rm_focus_keyword = models.CharField(max_length=300, blank=True)
     wp_synced_at = models.DateTimeField(null=True, blank=True)
 
+    # Google's own view of the page (Search Console URL Inspection), checked weekly.
+    index_verdict = models.CharField(max_length=12, blank=True)       # PASS, PARTIAL, FAIL, NEUTRAL
+    index_coverage = models.CharField(max_length=200, blank=True)     # e.g. "Crawled - currently not indexed"
+    index_fetch = models.CharField(max_length=40, blank=True)         # e.g. SUCCESSFUL, SOFT_404
+    google_canonical = models.URLField(max_length=1000, blank=True)
+    google_last_crawl = models.DateTimeField(null=True, blank=True)
+    index_checked_at = models.DateTimeField(null=True, blank=True)
+
+    # Mobile speed (PageSpeed Insights), checked monthly on the pages that matter most.
+    psi_score = models.PositiveSmallIntegerField(null=True, blank=True)   # Lighthouse performance, 0-100
+    psi_field = models.CharField(max_length=10, blank=True)               # real visitors: FAST, AVERAGE, SLOW
+    psi_lcp_ms = models.PositiveIntegerField(null=True, blank=True)
+    psi_inp_ms = models.PositiveIntegerField(null=True, blank=True)
+    psi_cls = models.FloatField(null=True, blank=True)
+    psi_opportunities = models.JSONField(default=list, blank=True)        # [{"title", "ms"}]
+    psi_checked_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["url"]
         constraints = [models.UniqueConstraint(fields=["site", "url"], name="unique_page_per_site")]
@@ -286,13 +303,17 @@ class AnalyticsDaily(models.Model):
 class Fix(models.Model):
     TITLE, META, ALT, FOCUS, SCHEMA, LINK, NOINDEX = (
         "title", "meta_description", "image_alt", "focus_keyword", "schema_local_business", "broken_link", "noindex")
+    INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL = "internal_link", "redirected_link", "redirect_301", "canonical"
     KINDS = [
         (TITLE, "Title"), (META, "Meta description"), (ALT, "Image alt text"),
         (FOCUS, "Focus keyword"), (SCHEMA, "LocalBusiness schema"), (LINK, "Broken link"),
-        (NOINDEX, "Noindex page"),
+        (NOINDEX, "Noindex page"), (INTERNAL_LINK, "Internal link"), (REDIRECTED_LINK, "Link through a redirect"),
+        (REDIRECT, "301 redirect"), (CANONICAL, "Canonical"),
     ]
     # Never applied by autopilot, whatever the track record.
-    HUMAN_ONLY = (LINK, NOINDEX)
+    HUMAN_ONLY = (LINK, NOINDEX, INTERNAL_LINK, REDIRECT, CANONICAL)
+    # Need the 1.3 plugin to apply.
+    NEEDS_PLUGIN_13 = (INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL)
     PROPOSED, REJECTED, APPROVED, APPLYING, APPLIED, VERIFIED, FAILED, REVERTED, SUPERSEDED = (
         "proposed", "rejected", "approved", "applying", "applied", "verified", "failed", "reverted", "superseded")
     STATUSES = [
@@ -417,6 +438,8 @@ class AppSettings(models.Model):
     default_max_pages = models.PositiveIntegerField(null=True, blank=True)
     fix_max_per_run = models.PositiveIntegerField(null=True, blank=True)
     autopilot_paused = models.BooleanField(null=True, blank=True)
+    pagespeed_key_enc = models.TextField(blank=True)
+    lockdown = models.BooleanField(default=False)  # only owners (superusers) can sign in; autopilot stops
 
     setup_hidden = models.BooleanField(default=False)
     lessons_checked_at = models.DateTimeField(null=True, blank=True)
@@ -565,3 +588,113 @@ class AIAnswer(models.Model):
 
     class Meta:
         ordering = ["prompt_text", "engine", "run"]
+
+
+# ---------------------------------------------------------------- operator console
+
+class HealthSample(models.Model):
+    """One reading every 5 minutes, taken by the worker. Also its heartbeat: no new rows = worker or beat is down."""
+    taken_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    up = models.BooleanField(default=True)          # the public site answered /healthz
+    response_ms = models.PositiveIntegerField(null=True, blank=True)
+    cpu_pct = models.FloatField(null=True, blank=True)
+    mem_pct = models.FloatField(null=True, blank=True)
+    disk_pct = models.FloatField(null=True, blank=True)
+    load1 = models.FloatField(null=True, blank=True)
+    queue_len = models.PositiveIntegerField(null=True, blank=True)
+    db_bytes = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-taken_at"]
+
+
+class SecurityEvent(models.Model):
+    LOGIN_OK, LOGIN_FAILED, LOCKED_OUT, BLOCKED, ACTION = "login_ok", "login_failed", "locked_out", "blocked", "action"
+    KINDS = [(LOGIN_OK, "Signed in"), (LOGIN_FAILED, "Failed sign-in"), (LOCKED_OUT, "Locked out"),
+             (BLOCKED, "Blocked address turned away"), (ACTION, "Security change")]
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    kind = models.CharField(max_length=20, choices=KINDS)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    username = models.CharField(max_length=150, blank=True)  # who it was about (typed name for failures)
+    actor = models.CharField(max_length=150, blank=True)     # who did it, for security changes
+    detail = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-at"]
+        indexes = [models.Index(fields=["kind", "at"])]
+
+
+class BlockedIP(models.Model):
+    ip = models.GenericIPAddressField(unique=True)
+    reason = models.CharField(max_length=200, blank=True)
+    added_by = models.CharField(max_length=150, blank=True)
+    added_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)  # blank = until removed
+
+    class Meta:
+        ordering = ["-added_at"]
+
+
+# ---------------------------------------------------------------- monthly checklists
+
+class ChecklistTemplateItem(models.Model):
+    """One line of the agency's monthly technical SEO checklist. Each site's monthly list is copied from these."""
+    CATEGORIES = [("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
+                  ("speed", "Speed and mobile"), ("schema", "Structured data"), ("local", "Local"), ("health", "Site health")]
+    AUTO_CHECKS = [
+        ("", "None, tick by hand"),
+        ("crawled", "Crawled this month"),
+        ("no_critical", "No critical issues"),
+        ("broken_links", "No broken links or error pages"),
+        ("sitemap", "Sitemap is clean"),
+        ("indexing", "Indexing checked this month, key pages indexed"),
+        ("canonicals", "Canonicals are healthy"),
+        ("titles_meta", "No missing or duplicate titles and descriptions"),
+        ("alt_text", "No images missing alt text"),
+        ("orphans", "No orphan pages"),
+        ("speed", "Mobile speed tested this month"),
+        ("schema", "Structured data valid, LocalBusiness in place"),
+        ("fixes_reviewed", "No fixes waiting more than 7 days"),
+        ("plugin", "WordPress plugin connected and up to date"),
+        ("google_sync", "Google data synced this week"),
+    ]
+    title = models.CharField(max_length=200)
+    help = models.CharField(max_length=400, blank=True)
+    category = models.CharField(max_length=20, choices=CATEGORIES, default="crawl")
+    auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
+    default_assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    order = models.PositiveSmallIntegerField(default=100)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class SiteChecklist(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="checklists")
+    month = models.DateField()  # first day of the month
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-month"]
+        constraints = [models.UniqueConstraint(fields=["site", "month"], name="one_checklist_per_site_month")]
+
+
+class ChecklistEntry(models.Model):
+    checklist = models.ForeignKey(SiteChecklist, on_delete=models.CASCADE, related_name="entries")
+    template = models.ForeignKey(ChecklistTemplateItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
+    title = models.CharField(max_length=200)
+    help = models.CharField(max_length=400, blank=True)
+    category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="crawl")
+    auto_check = models.CharField(max_length=30, blank=True)
+    order = models.PositiveSmallIntegerField(default=100)
+    assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="checklist_entries")
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    done_auto = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]

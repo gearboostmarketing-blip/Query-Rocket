@@ -1,13 +1,24 @@
 from django.urls import path
 
-from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_results, views_settings
+from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_results, views_settings
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("healthz", views_ops.healthz, name="healthz"),
+    path("ops/", views_ops.health, name="ops_health"),
+    path("ops/check-now/", views_ops.health_check_now, name="ops_health_check"),
+    path("ops/security/", views_ops.security_page, name="ops_security"),
+    path("ops/security/action/", views_ops.security_action, name="ops_security_action"),
     path("manifest.webmanifest", views_app.manifest, name="manifest"),
     path("sw.js", views_app.service_worker, name="service_worker"),
     path("sites/<int:site_id>/", views.site_detail, name="site_detail"),
     path("sites/<int:site_id>/crawl/", views.site_crawl, name="site_crawl"),
+    path("sites/<int:site_id>/google-check/<str:what>/", views.site_google_check, name="site_google_check"),
+    path("sites/<int:site_id>/fixes/add/", views_fixes.fix_manual, name="fix_manual"),
+    path("sites/<int:site_id>/checklist/", views_checklists.site_checklist, name="site_checklist"),
+    path("checklist/item/<int:entry_id>/", views_checklists.checklist_action, name="checklist_action"),
+    path("checklists/", views_checklists.checklists_home, name="checklists_home"),
+    path("checklists/edit/", views_checklists.checklist_template, name="checklist_template"),
     path("sites/<int:site_id>/status/", views.site_status, name="site_status"),
     path("sites/<int:site_id>/profile/", views.profile_edit, name="profile_edit"),
     path("sites/<int:site_id>/delete/", views.site_delete, name="site_delete"),

@@ -4,6 +4,8 @@
 <div class="login">
   <div class="panel">
     <div class="brand">{% include "core/_mark.html" %}<span class="brand-name">Query Rocket<span class="brand-by">by GearBoost</span></span></div>
+    <h1>Welcome back</h1>
+    <p class="muted" style="margin-bottom:20px">Log in to your SEO hub.</p>
     {% if form.non_field_errors %}<div class="flash error">{% for e in form.non_field_errors %}{% if "Too many" in e %}{{ e }}{% else %}That username and password didn't match.{% endif %}{% endfor %}</div>{% endif %}
     <form method="post">{% csrf_token %}
       <div class="field"><label for="id_username">Username</label><input type="text" name="username" id="id_username" autocomplete="username" autofocus required></div>

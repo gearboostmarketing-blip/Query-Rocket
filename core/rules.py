@@ -36,6 +36,30 @@ RULES = {
         "url": "https://developers.google.com/search/docs/crawling-indexing/links-crawlable",
         "summary": "Pages should be reachable through crawlable internal links that resolve.",
     },
+    "google.anchor-text": {
+        "tier": "google",
+        "name": "Anchor text placement",
+        "url": "https://developers.google.com/search/docs/crawling-indexing/links-crawlable#anchor-text-placement",
+        "summary": "Link text should be descriptive and natural, telling people and Google what the linked page is about.",
+    },
+    "google.redirects": {
+        "tier": "google",
+        "name": "Redirects and Google Search",
+        "url": "https://developers.google.com/search/docs/crawling-indexing/301-redirects",
+        "summary": "When a URL moves for good, a permanent (301) redirect sends people and ranking signals to the new URL.",
+    },
+    "google.indexing": {
+        "tier": "google",
+        "name": "Page indexing report",
+        "url": "https://support.google.com/webmasters/answer/7440203",
+        "summary": "Pages meant for search should be indexed; Search Console explains why a page isn't.",
+    },
+    "google.page-experience": {
+        "tier": "google",
+        "name": "Core Web Vitals",
+        "url": "https://developers.google.com/search/docs/appearance/core-web-vitals",
+        "summary": "Good loading (LCP), responsiveness (INP) and visual stability (CLS) for real visitors.",
+    },
     "google.images": {
         "tier": "google",
         "name": "Image SEO best practices",

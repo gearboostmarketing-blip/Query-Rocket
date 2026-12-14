@@ -367,10 +367,14 @@ class FakeWordPress:
         self.fields = {"title": {}, "desc": {}, "focus": {}}
         self.alts, self.schema, self.changes = {}, {}, []
         self.noindex = set()
+        self.version = "1.1.0"
+        self.redirects, self.links, self.canonical = {}, {}, {}
 
     def handler(self, req):
         u = str(req.url)
         if "query-rocket/v1" not in u:
+            if req.url.path in self.redirects:
+                return httpx.Response(301, headers={"location": self.redirects[req.url.path]})
             return self.render(req.url.path)
         route = re.search(r"(/query-rocket/v1/\w+)", u).group(1)
         payload = f"{req.headers['x-qr-timestamp']}\n{req.method}\n{route}\n{hashlib.sha256(req.content).hexdigest()}"
@@ -379,7 +383,7 @@ class FakeWordPress:
         body = json.loads(req.content) if req.content else {}
         path = lambda x: re.sub(r"^https?://[^/]+", "", x) or "/"
         if route.endswith("status"):
-            return httpx.Response(200, json={"seo_plugin": "rankmath", "plugin_version": "1.1.0", "wp_version": "6.8"})
+            return httpx.Response(200, json={"seo_plugin": "rankmath", "plugin_version": self.version, "wp_version": "6.8"})
         if route.endswith("pages"):
             return httpx.Response(200, json={"pages": [{
                 "url": x, "object": "post:1", "supported": True, "modified_gmt": "2025-01-01 00:00:00",
@@ -402,6 +406,18 @@ class FakeWordPress:
             elif k == "noindex":
                 old = ""
                 self.noindex.add(p)
+            elif k == "redirect_301":
+                old = ""
+                self.redirects[p] = body["value"]
+            elif k == "internal_link":
+                old = ""
+                self.links.setdefault(p, []).append((body["value"], body["target"]))
+            elif k == "redirected_link":
+                old = ""
+                self.links.setdefault(p, []).append(("Brakes", body["value"]))
+            elif k == "canonical":
+                old = self.canonical.get(p, "")
+                self.canonical[p] = body["value"]
             else:
                 return httpx.Response(422, json={"message": "The link isn't in this page's editable content."})
             self.changes.append((k, p, body.get("target"), old))
@@ -412,6 +428,10 @@ class FakeWordPress:
                 self.fields[{"title": "title", "meta_description": "desc", "focus_keyword": "focus"}[k]][p] = old
             if k == "noindex":
                 self.noindex.discard(p)
+            if k == "redirect_301":
+                self.redirects.pop(p, None)
+            if k in ("internal_link", "redirected_link"):
+                self.links.pop(p, None)
             return httpx.Response(200, json={"ok": True})
 
     def render(self, p):
@@ -420,8 +440,10 @@ class FakeWordPress:
         schema = f'<script type="application/ld+json">{self.schema[p]}</script>' if self.schema.get(p) else ""
         alt = self.alts.get(f"{BASE}/wp-content/uploads/shop.jpg", "")
         robots = '<meta name="robots" content="noindex, follow">' if p in self.noindex else ""
-        return httpx.Response(200, text=f'<html><head><title>{title}</title><meta name="description" content="{desc}">{robots}{schema}</head>'
-                                        f'<body><img src="data:," data-src="/wp-content/uploads/shop-300x200.jpg" alt="{alt}"></body></html>',
+        canon = f'<link rel="canonical" href="{self.canonical[p]}">' if p in self.canonical else ""
+        links = "".join(f'<a href="{u}">{t}</a>' for t, u in self.links.get(p, []))
+        return httpx.Response(200, text=f'<html><head><title>{title}</title><meta name="description" content="{desc}">{robots}{schema}{canon}</head>'
+                                        f'<body><img src="data:," data-src="/wp-content/uploads/shop-300x200.jpg" alt="{alt}"><p>{links}</p></body></html>',
                               headers={"content-type": "text/html"})
 
 
@@ -1397,3 +1419,397 @@ class StaticBuildTests(TestCase):
                 STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
                           "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}}):
             call_command("collectstatic", interactive=False, verbosity=0)
+
+
+class RedesignTests(Base):
+    """The Lavaflo-style shell: per-site tabs, honest counts, staff-only tabs hidden."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Fix, Issue, Page, Site
+        self.site = Site.objects.create(name="Acme Brakes", url="https://acme.test/")
+        pages = [Page.objects.create(site=self.site, url=f"https://acme.test/p{i}/", status_code=200) for i in range(3)]
+        for p in pages:  # 3 pages x 2 issues each: a joined count would report 18, not 6
+            Issue.objects.create(site=self.site, page=p, code="title_missing", severity=Issue.CRITICAL, title="Missing title")
+            Issue.objects.create(site=self.site, page=p, code="meta_long", severity=Issue.WARNING, title="Long description")
+        Fix.objects.create(site=self.site, page=pages[0], kind=Fix.TITLE, new_value="New title", validation=[])
+        User.objects.create_user("chet", password="pw-12345-long")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_dashboard_counts_are_not_multiplied(self):
+        r = self.client.get("/")
+        s = r.context["sites"][0]
+        self.assertEqual((s.page_total, s.critical, s.warning, s.waiting), (3, 3, 3, 1))
+        self.assertEqual(r.context["summary"]["waiting"], 1)
+
+    def test_site_tabs_and_staff_only_links(self):
+        r = self.client.get(f"/sites/{self.site.id}/")
+        self.assertContains(r, 'class="sitebar"')
+        self.assertContains(r, f"/sites/{self.site.id}/fixes/")
+        self.assertNotContains(r, f"/sites/{self.site.id}/wordpress/")  # not staff
+        self.assertEqual(r.context["nav_waiting"], 1)
+
+
+class OperatorConsoleTests(Base):
+    """/ops/: owners only; health readings; security actions and guards."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = User.objects.create_superuser("jared", "j@x.com", "pw-12345-long")
+        self.team = User.objects.create_user("chet", "c@x.com", "pw-12345-long")
+
+    def test_owners_only(self):
+        self.client.login(username="chet", password="pw-12345-long")
+        self.assertEqual(self.client.get("/ops/").status_code, 404)
+        self.assertEqual(self.client.get("/ops/security/").status_code, 404)
+        self.assertEqual(self.client.post("/ops/security/action/", {"do": "sign_out_everyone"}).status_code, 404)
+        self.assertNotContains(self.client.get("/"), "Server health")
+
+    def test_health_page_and_reading(self):
+        from core import ops
+        from core.models import HealthSample
+        ops.collect()
+        self.assertEqual(HealthSample.objects.count(), 1)
+        self.client.login(username="jared", password="pw-12345-long")
+        r = self.client.get("/ops/")
+        self.assertContains(r, "Uptime, 30 days")
+        self.assertContains(r, "Database &amp; queue")
+        self.assertEqual(self.client.get("/healthz").content, b"ok")
+
+    def test_stale_heartbeat_is_flagged(self):
+        from core import ops
+        from core.models import HealthSample
+        s = HealthSample.objects.create(up=True)
+        HealthSample.objects.filter(pk=s.pk).update(taken_at=timezone.now() - timedelta(hours=1))
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=False):
+            titles = [c["title"] for c in ops.report()["checks"] if c["level"] == "bad"]
+        self.assertIn("Worker or scheduler has stopped", titles)
+
+    def test_sign_in_record_and_lockout_event(self):
+        from core.models import SecurityEvent
+        for _ in range(8):
+            self.client.post("/login/", {"username": "jared", "password": "wrong"})
+        self.assertEqual(SecurityEvent.objects.filter(kind=SecurityEvent.LOGIN_FAILED).count(), 8)
+        self.assertEqual(SecurityEvent.objects.filter(kind=SecurityEvent.LOCKED_OUT).count(), 1)
+        cache.clear()
+        self.client.post("/login/", {"username": "jared", "password": "pw-12345-long"})
+        self.assertTrue(SecurityEvent.objects.filter(kind=SecurityEvent.LOGIN_OK, username="jared").exists())
+
+    def test_block_ip_turns_address_away_and_not_yourself(self):
+        from core.models import BlockedIP
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "block", "ip": "127.0.0.1"})
+        self.assertFalse(BlockedIP.objects.exists())  # the test client's own address
+        self.client.post("/ops/security/action/", {"do": "block", "ip": "203.0.113.7", "hours": "24"})
+        self.assertTrue(BlockedIP.objects.filter(ip="203.0.113.7").exists())
+        self.assertEqual(self.client.get("/", REMOTE_ADDR="203.0.113.7").status_code, 403)
+        self.assertEqual(self.client.get("/healthz", REMOTE_ADDR="203.0.113.7").status_code, 200)
+
+    def test_lock_user_and_last_owner_stays_open(self):
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "lock", "user": self.team.id})
+        self.team.refresh_from_db()
+        self.assertFalse(self.team.is_active)
+        self.client.post("/ops/security/action/", {"do": "lock", "user": self.owner.id})
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)
+
+    def test_lockdown_keeps_team_out_and_pauses_autopilot(self):
+        from core import conf
+        team = self.client_class()
+        team.login(username="chet", password="pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "lockdown_on"})
+        self.assertTrue(conf.get("AUTOPILOT_PAUSED"))
+        self.assertRedirects(team.get("/"), "/login/?next=/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        team.login(username="chet", password="pw-12345-long")
+        self.assertEqual(team.get("/").status_code, 302)
+
+
+
+class IndexSpeedTests(Base):
+    """Google's view of each page: URL Inspection and PageSpeed, turned into ordinary issues."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        acct = GoogleAccount.objects.create(email="j@x.com", refresh_token_enc=encrypt("r"), access_token_enc=encrypt("a"),
+                                            access_expires_at=timezone.now() + timedelta(hours=1))
+        GoogleLink.objects.create(site=self.site, account=acct, gsc_property="sc-domain:joesauto.test")
+        self.site.refresh_from_db()
+
+    def _google(self, handler):
+        google.TRANSPORT = httpx.MockTransport(handler)
+
+    def test_index_check_flags_unindexed_key_pages(self):
+        from core.index_speed import check_index
+        from core.checks import run_checks
+
+        def handler(req):
+            url = json.loads(req.content)["inspectionUrl"]
+            indexed = url.endswith("/brakes/")
+            return httpx.Response(200, json={"inspectionResult": {"indexStatusResult": {
+                "verdict": "PASS" if indexed else "NEUTRAL",
+                "coverageState": "Submitted and indexed" if indexed else "Crawled - currently not indexed",
+                "pageFetchState": "SUCCESSFUL", "googleCanonical": url, "lastCrawlTime": "2026-12-01T10:00:00Z"}}})
+        self._google(handler)
+        out = check_index(self.site)
+        self.assertGreater(out["checked"], 0)
+        brakes = self.site.pages.get(url=f"{BASE}/brakes/")
+        self.assertEqual(brakes.index_verdict, "PASS")
+        run_checks(self.site)
+        codes = set(self.site.issues.values_list("code", flat=True))
+        self.assertIn("not_indexed", codes)
+        self.assertFalse(self.site.issues.filter(page=brakes, code="not_indexed").exists())
+        # Fresh results aren't asked again within the week.
+        self.assertEqual(check_index(self.site)["checked"], 0)
+
+    def test_index_check_stops_at_quota(self):
+        from core.index_speed import check_index
+        self._google(lambda r: httpx.Response(429, json={}))
+        out = check_index(self.site)
+        self.assertEqual(out["checked"], 0)
+        self.assertIn("limit", out["error"])
+
+    def test_speed_check_reads_field_and_lab_data(self):
+        from core.checks import run_checks
+        from core.index_speed import check_speed
+        body = {"loadingExperience": {"overall_category": "SLOW", "metrics": {
+                    "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 4300}, "INTERACTION_TO_NEXT_PAINT": {"percentile": 310},
+                    "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 12}}},
+                "lighthouseResult": {"categories": {"performance": {"score": 0.41}}, "audits": {
+                    "render-blocking-resources": {"title": "Eliminate render-blocking resources", "score": 0.2,
+                                                  "details": {"overallSavingsMs": 1800}},
+                    "uses-webp-images": {"title": "Serve images in modern formats", "score": 0.5, "metricSavings": {"LCP": 900}},
+                    "fine": {"title": "Fine", "score": 1}}}}
+        self._google(lambda r: httpx.Response(200, json=body))
+        with override_settings(SPEED_PAGES_PER_SITE=2):
+            out = check_speed(self.site)
+        self.assertEqual(out["checked"], 2)
+        home = self.site.pages.get(url=f"{BASE}/")
+        self.assertEqual((home.psi_score, home.psi_field, home.psi_lcp_ms, home.psi_cls), (41, "SLOW", 4300, 0.12))
+        self.assertEqual(home.psi_opportunities[0]["title"], "Eliminate render-blocking resources")
+        run_checks(self.site)
+        self.assertTrue(self.site.issues.filter(page=home, code="cwv_poor").exists())
+        User.objects.create_user("chet", password="pw-12345-long")
+        self.client.login(username="chet", password="pw-12345-long")
+        self.assertContains(self.client.get(f"/pages/{home.id}/"), "Eliminate render-blocking resources")
+
+    def test_overview_shows_google_panel(self):
+        User.objects.create_user("chet", password="pw-12345-long")
+        self.client.login(username="chet", password="pw-12345-long")
+        r = self.client.get(f"/sites/{self.site.id}/")
+        self.assertContains(r, "In Google")
+        self.assertContains(r, "Test speed now")
+
+
+class NewFixTypeTests(Base):
+    """Internal links, links through redirects, 301s for missing pages, and canonicals."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        self.site.profile, self.site.profile_confirmed = dict(PROFILE), True
+        self.site.save()
+
+    def test_validator_for_internal_link(self):
+        ctx = {"content": "We replace brake pads and rotors for drivers in Kinston.", "headings": ["Brake pads"],
+               "target": f"{BASE}/brakes/", "url": f"{BASE}/", "live_urls": [f"{BASE}/brakes/"]}
+        self.assertFalse(failures(validate("internal_link", "brake pads and rotors", ctx)))
+        self.assertTrue(failures(validate("internal_link", "click here", ctx)))
+        self.assertTrue(failures(validate("internal_link", "ceramic brake pads", ctx)))   # not on the page
+        self.assertTrue(failures(validate("internal_link", "Brake", ctx)))               # one word
+
+    def test_link_sources_are_on_topic_and_not_already_linking(self):
+        from core.fixer import link_sources
+        orphan = self.site.pages.get(url=f"{BASE}/orphan/")
+        orphan.topic, orphan.title = "engine diagnostics", "Engine diagnostics in Kinston"
+        orphan.save()
+        sources = link_sources(self.site, orphan)
+        self.assertTrue(sources)
+        self.assertEqual(sources[0].url, f"{BASE}/")   # the homepage talks about engine diagnostics
+        brakes = self.site.pages.get(url=f"{BASE}/brakes/")
+        self.assertNotIn(f"{BASE}/", [p.url for p in link_sources(self.site, brakes)])  # already links to /brakes/
+
+    def test_internal_link_fix_points_at_the_source_page(self):
+        from core import fixer
+        orphan = self.site.pages.get(url=f"{BASE}/orphan/")
+        orphan.topic, orphan.title, orphan.page_type = "engine diagnostics", "Engine diagnostics", "service"
+        orphan.save()
+        live = [(p.url, p.title) for p in self.site.pages.filter(status_code=200, redirect_to="") if not p.is_noindex]
+
+        def propose(kind, ctx, feedback=None):
+            return {"value": "engine diagnostics", "rationale": "Names the service.", "rules_cited": ["google.anchor-text"], "confidence": 0.85}
+        with mock.patch.object(ai_fix, "propose", side_effect=propose), \
+                mock.patch.object(ai_fix, "review", return_value={"decision": "approve", "reason": "ok"}):
+            fix = fixer._propose_internal_link(self.site, orphan, "orphan", [], live)
+        self.assertEqual((fix.kind, fix.page.url, fix.target, fix.new_value), ("internal_link", f"{BASE}/", orphan.url, "engine diagnostics"))
+        self.assertEqual(fix.status, "proposed")
+        self.assertEqual(fix.risk, "approval")  # human-only for now
+
+    def test_code_only_fixes_are_made_with_ai_off(self):
+        from core.fixer import generate_fixes
+        old = self.site.pages.get(url=f"{BASE}/brakes/")
+        Page = old.__class__
+        hop = Page.objects.create(site=self.site, url=f"{BASE}/old-brakes/", status_code=301, redirect_to=f"{BASE}/brakes/")
+        home = self.site.pages.get(url=f"{BASE}/")
+        home.internal_links = [*home.internal_links, {"url": hop.url, "text": "Old"}]
+        home.save()
+        from core.checks import run_checks
+        run_checks(self.site)
+        with override_settings(ANTHROPIC_API_KEY=""):
+            generate_fixes(self.site)
+        f = Fix.objects.get(site=self.site, kind="redirected_link")
+        self.assertEqual((f.page.url, f.target, f.new_value, f.status), (home.url, hop.url, f"{BASE}/brakes/", "proposed"))
+        self.assertEqual(f.risk, "approval")  # on the homepage, so it always waits for you
+        self.assertFalse(Fix.objects.filter(site=self.site, kind__in=["title", "internal_link"]).exists())
+
+    def test_missing_page_with_links_gets_a_redirect_proposal(self):
+        from core import fixer
+        missing = self.site.pages.get(url=f"{BASE}/missing/")
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn((missing, "redirect_301"), [(p, k) for p, k, *_ in fixer.candidates(self.site)])
+
+    def test_new_kinds_need_plugin_13_then_apply_and_verify(self):
+        from core.views_fixes import after_approval
+        wp = FakeWordPress()
+        connector.TRANSPORT = httpx.MockTransport(wp.handler)
+        SiteConnector.objects.create(site=self.site, secret_enc=encrypt(SECRET))
+        self.site.refresh_from_db()
+        connector.test_connection(self.site)
+        home = self.site.pages.get(url=f"{BASE}/")
+        missing = self.site.pages.get(url=f"{BASE}/missing/")
+        ok = [{"check": "x", "ok": True, "hard": True}]
+        link = Fix.objects.create(site=self.site, page=home, kind="internal_link", target=f"{BASE}/orphan/",
+                                  new_value="engine diagnostics", validation=ok, status="approved", decided_by="you")
+        after_approval(link)
+        link.refresh_from_db()
+        self.assertEqual(link.status, "failed")
+        self.assertIn("1.3.0", link.error)
+
+        wp.version = "1.3.0"
+        connector.test_connection(self.site)
+        self.site.crawl_via = "direct"  # the fake site has no /fetch route
+        self.site.save(update_fields=["crawl_via"])
+        self.site.refresh_from_db()
+        redirect = Fix.objects.create(site=self.site, page=missing, kind="redirect_301", old_value=missing.url,
+                                      new_value=f"{BASE}/brakes/", validation=ok, status="approved", decided_by="you")
+        canon = Fix.objects.create(site=self.site, page=home, kind="canonical", new_value=home.url,
+                                   validation=ok, status="approved", decided_by="you")
+        link2 = Fix.objects.create(site=self.site, page=home, kind="internal_link", target=f"{BASE}/orphan/",
+                                   new_value="engine diagnostics", validation=ok, status="approved", decided_by="you")
+        for f in (redirect, canon, link2):
+            after_approval(f)
+            f.refresh_from_db()
+            self.assertEqual(f.status, "verified", f"{f.kind}: {f.error}")
+        connector.rollback_fix(redirect, "test")
+        self.assertNotIn("/missing/", wp.redirects)
+
+
+class ManualFixTests(Base):
+    """Fix it yourself: you pick the destination, code still checks it, and it never counts toward autopilot."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        User.objects.create_user("chet", password="pw-12345-long")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_manual_redirect_is_checked_and_approved(self):
+        from core.outcomes import trust
+        r = self.client.post(f"/sites/{self.site.id}/fixes/add/", {"kind": "redirect_301", "from": "/missing/", "to": f"{BASE}/brakes/"})
+        self.assertEqual(r.status_code, 302)
+        f = Fix.objects.get(site=self.site, kind="redirect_301")
+        self.assertEqual((f.old_value, f.new_value, f.status, f.decided_by), (f"{BASE}/missing/", f"{BASE}/brakes/", "approved", "manual"))
+        self.assertEqual(trust("redirect_301")["approved"], 0)
+
+    def test_manual_redirect_of_unknown_address_and_bad_destination(self):
+        self.client.post(f"/sites/{self.site.id}/fixes/add/", {"kind": "redirect_301", "from": "/gone-forever/", "to": "/brakes/"})
+        self.assertTrue(Fix.objects.filter(kind="redirect_301", old_value=f"{BASE}/gone-forever/").exists())
+        before = Fix.objects.count()
+        self.client.post(f"/sites/{self.site.id}/fixes/add/", {"kind": "redirect_301", "from": "/missing/", "to": "/not-a-page/"})
+        self.assertEqual(Fix.objects.count(), before)  # failed "Destination is a live page"
+        self.client.post(f"/sites/{self.site.id}/fixes/add/", {"kind": "redirect_301", "from": "/brakes/", "to": "/"})
+        self.assertEqual(Fix.objects.count(), before)  # live pages can't be redirected from here
+
+    def test_manual_broken_link_replacement_and_remove(self):
+        home = self.site.pages.get(url=f"{BASE}/")
+        self.client.post(f"/sites/{self.site.id}/fixes/add/", {"kind": "broken_link", "page": home.id, "target": "/missing/", "to": "REMOVE"})
+        f = Fix.objects.get(kind="broken_link", page=home)
+        self.assertEqual((f.target, f.new_value), (f"{BASE}/missing/", "REMOVE"))
+
+    def test_issue_shortcuts_prefill_the_form(self):
+        from core.checks import run_checks
+        run_checks(self.site)
+        home = self.site.pages.get(url=f"{BASE}/")
+        r = self.client.get(f"/pages/{home.id}/")
+        self.assertContains(r, "manual=broken_link")
+        r = self.client.get(f"/sites/{self.site.id}/fixes/?manual=broken_link&page={home.id}&target={BASE}/missing/")
+        self.assertContains(r, 'id="add" open')
+
+
+class ChecklistTests(Base):
+    """Monthly technical SEO checklists: one per site, auto-ticked only where autopilot is on."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        self.me = User.objects.create_user("chet", password="pw-12345-long", is_staff=True, first_name="Chet")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_month_list_is_built_from_the_starter_template(self):
+        from core import checklists
+        from core.models import ChecklistTemplateItem
+        cl = checklists.for_month(self.site)
+        self.assertEqual(cl.entries.count(), ChecklistTemplateItem.objects.filter(active=True).count())
+        self.assertGreaterEqual(cl.entries.count(), 20)
+        self.assertEqual(checklists.for_month(self.site).id, cl.id)  # one per site per month
+
+    def test_auto_checks_only_tick_with_autopilot_on(self):
+        from core import checklists
+        cl = checklists.for_month(self.site)
+        status = checklists.refresh(self.site, cl)
+        crawled = cl.entries.get(auto_check="crawled")
+        self.assertTrue(status[crawled.id][0])           # Query Rocket can see it's done...
+        crawled.refresh_from_db()
+        self.assertIsNone(crawled.done_at)               # ...but without autopilot it waits for a person
+        Autopilot.objects.create(site=self.site, enabled=True)
+        self.site.refresh_from_db()
+        checklists.refresh(self.site, cl)
+        crawled.refresh_from_db()
+        self.assertTrue(crawled.done_at and crawled.done_auto)
+        broken = cl.entries.get(auto_check="broken_links")
+        broken.refresh_from_db()
+        self.assertIsNone(broken.done_at)                # the fake site has a broken link
+
+    def test_tick_assign_and_my_items(self):
+        from core import checklists
+        cl = checklists.for_month(self.site)
+        e = cl.entries.filter(auto_check="").first()
+        self.client.post(f"/checklist/item/{e.id}/", {"do": "assign", "assignee": self.me.id})
+        from django.utils.html import escape
+        self.assertContains(self.client.get("/checklists/"), escape(e.title))
+        self.client.post(f"/checklist/item/{e.id}/", {"do": "toggle"})
+        e.refresh_from_db()
+        self.assertEqual((bool(e.done_at), e.done_by, e.done_auto), (True, self.me, False))
+        self.assertContains(self.client.get(f"/sites/{self.site.id}/checklist/"), "Done by Chet")
+
+    def test_assignees_carry_over_and_new_items_join_this_month(self):
+        from datetime import date
+
+        from core import checklists
+        from core.models import ChecklistEntry, SiteChecklist
+        old = SiteChecklist.objects.create(site=self.site, month=date(2020, 1, 1))
+        t = checklists.ChecklistTemplateItem.objects.first()
+        ChecklistEntry.objects.create(checklist=old, template=t, title=t.title, assignee=self.me)
+        cl = checklists.for_month(self.site)
+        self.assertEqual(cl.entries.get(template=t).assignee, self.me)
+        self.client.post("/checklists/edit/", {"do": "add", "title": "Check new blog posts have a focus keyword", "category": "onpage"})
+        self.assertTrue(cl.entries.filter(title="Check new blog posts have a focus keyword").exists())
+
+    def test_template_editing_is_staff_only(self):
+        User.objects.create_user("tristan", password="pw-12345-long")
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.assertNotEqual(self.client.get("/checklists/edit/").status_code, 200)
+        self.assertEqual(self.client.get(f"/sites/{self.site.id}/checklist/").status_code, 200)

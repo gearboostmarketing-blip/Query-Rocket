@@ -175,7 +175,9 @@ def settings_page(request):
             elif section == "google":
                 if d["google_client_secret"].strip():
                     app.google_client_secret_enc = encrypt(d["google_client_secret"].strip())
-                changed = ["google_client_id", "google_client_secret_enc"]
+                if d.get("pagespeed_key", "").strip():
+                    app.pagespeed_key_enc = encrypt(d["pagespeed_key"].strip())
+                changed = ["google_client_id", "google_client_secret_enc", "pagespeed_key_enc"]
             elif section == "email":
                 if d["smtp_password"]:
                     app.smtp_password_enc = encrypt(d["smtp_password"])

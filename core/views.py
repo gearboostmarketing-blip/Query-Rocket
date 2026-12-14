@@ -10,16 +10,17 @@ from django.views.decorators.http import require_POST
 from . import ai, metrics
 from .auth import staff_for_changes
 from .forms import ProfileForm, SiteForm
-from .models import Issue, Page, Site
+from .models import Fix, Issue, Page, Site
 from .rules import rule
 from .serp_width import DESCRIPTION_MAX_PX, TITLE_MAX_PX, description_width, title_width
 from .tasks import start_crawl
 
-SEVERITY_COUNTS = {
-    "critical": Count("issues", filter=Q(issues__severity=Issue.CRITICAL), distinct=True),
-    "warning": Count("issues", filter=Q(issues__severity=Issue.WARNING), distinct=True),
-    "notice": Count("issues", filter=Q(issues__severity=Issue.NOTICE), distinct=True),
-}
+def _count(model, **filters):
+    """Per-site count as a subquery, so counting pages, issues and fixes never multiplies rows."""
+    from django.db.models import IntegerField, OuterRef, Subquery
+    from django.db.models.functions import Coalesce
+    qs = model.objects.filter(site=OuterRef("pk"), **filters).order_by().values("site").annotate(c=Count("id")).values("c")
+    return Coalesce(Subquery(qs, output_field=IntegerField()), 0)
 
 
 @login_required
@@ -30,8 +31,21 @@ def dashboard(request):
         start_crawl(site)
         messages.success(request, f"Added {site.name}. First crawl started.")
         return redirect("site_detail", site_id=site.id)
-    sites = Site.objects.annotate(page_total=Count("pages", distinct=True), **SEVERITY_COUNTS)
-    return render(request, "core/dashboard.html", {"sites": sites, "form": form, "ai_enabled": ai.ai_enabled()})
+    sites = list(Site.objects.select_related("connector", "autopilot").order_by("name").annotate(
+        page_total=_count(Page),
+        critical=_count(Issue, severity=Issue.CRITICAL),
+        warning=_count(Issue, severity=Issue.WARNING),
+        notice=_count(Issue, severity=Issue.NOTICE),
+        waiting=_count(Fix, status=Fix.PROPOSED),
+    ))
+    summary = {
+        "sites": len(sites),
+        "waiting": sum(s.waiting for s in sites),
+        "critical": sum(s.critical for s in sites),
+        "connected": sum(1 for s in sites if getattr(getattr(s, "connector", None), "is_connected", False)),
+    }
+    return render(request, "core/dashboard.html", {"sites": sites, "form": form, "summary": summary,
+                                                   "ai_enabled": ai.ai_enabled()})
 
 
 @login_required
@@ -78,8 +92,13 @@ def site_detail(request, site_id):
     type_counts = site.pages.exclude(page_type="").values("page_type").annotate(n=Count("id")).order_by("-n")
     type_labels = dict(Page.PAGE_TYPES)
 
+    from django.core.cache import cache
+
+    from .index_speed import summary as index_speed_summary
     return render(request, "core/site_detail.html", {
         "site": site,
+        "gview": index_speed_summary(site),
+        "gview_notes": [n for n in (cache.get(f"qr-index-note:{site.id}"), cache.get(f"qr-speed-note:{site.id}")) if n],
         "page_obj": page_obj,
         "groups": groups,
         "totals": totals,
@@ -208,3 +227,18 @@ def page_detail(request, page_id):
         "title_pct": min(100, round(title_width(page.title) / TITLE_MAX_PX * 100)) if page.title else 0,
         "desc_pct": min(100, round(description_width(page.meta_description) / DESCRIPTION_MAX_PX * 100)) if page.meta_description else 0,
     })
+
+
+@login_required
+@require_POST
+def site_google_check(request, site_id, what):
+    """Check Google indexing or mobile speed now, in the background."""
+    from .tasks_google import check_site_index, check_site_speed
+    site = get_object_or_404(Site, id=site_id)
+    if what == "index":
+        check_site_index.delay(site.id, force=True)
+        messages.success(request, "Asking Google about each page. Results show here in a few minutes.")
+    else:
+        check_site_speed.delay(site.id, force=True)
+        messages.success(request, "Testing mobile speed on the key pages. This takes a minute or two per page.")
+    return redirect("site_detail", site_id=site.id)

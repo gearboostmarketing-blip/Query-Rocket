@@ -63,6 +63,15 @@ KIND_BRIEFS = {
     "broken_link": """This page links to a URL that returns an error. Choose the best replacement.
 - Pick the live page from the allowed list that a visitor clicking this link most likely wanted.
 - If nothing on the list is a reasonable match, answer REMOVE (the link text stays, the link is removed).""",
+    "internal_link": """Add one internal link on THIS page (the source) to the destination page below, by turning words already on this page into a link.
+- value = a phrase copied word for word from this page's content excerpt, 2 to 8 words, that tells a reader what the destination page is about.
+- Don't add, reword or reorder any text. The phrase must already be in the body text.
+- Prefer a phrase naming the destination's service, product or town. Never generic text: "click here", "read more", "learn more", "this page", "here".
+- Avoid headings, buttons, menus and footer text.
+- If no phrase on this page fits naturally, answer NONE. A forced link is worse than no link.""",
+    "redirect_301": """This URL is gone (it returns an error), but visitors or other pages still reach it. Choose the live page it should permanently (301) redirect to.
+- Pick the page a person landing on this old URL most likely wanted: the same service, product, location or topic. The words in the old URL are the best clue.
+- If nothing on the list is a close match, answer NONE. Google treats redirects to unrelated pages, or everything to the homepage, like a missing page.""",
 }
 
 
@@ -108,6 +117,13 @@ def propose(kind, ctx, feedback=None):
             f"{u} ({t})" for u, t in ctx.get("live_pages", [])[:150])
     elif kind == "image_alt":
         extra = f"\n\nImage URL: {ctx.get('target')}"
+    elif kind == "internal_link":
+        d = ctx.get("dest") or {}
+        extra = (f"\n\nDestination page to link to: {d.get('url')}\nIts title: {d.get('title')}\nIts topic: {d.get('topic')}"
+                 f"\nIts main heading: {d.get('h1')}\nSearch it targets: {d.get('search')}")
+    elif kind == "redirect_301":
+        extra = f"\n\nMissing URL to redirect: {ctx.get('url')}\nAllowed destinations:\n" + "\n".join(
+            f"{u} ({t})" for u, t in ctx.get("live_pages", [])[:150])
 
     from .learning import prompt_block
     text = f"{KIND_BRIEFS[kind]}\n\n{BASE_RULES}{prompt_block(ctx.get('lessons'))}\n\nContext:\n{_page_context(ctx)}{extra}"

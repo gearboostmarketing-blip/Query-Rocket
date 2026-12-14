@@ -1,0 +1,137 @@
+"""Monthly technical SEO checklists: one per site, from an agency template you can edit."""
+from collections import OrderedDict
+from datetime import date
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from . import checklists
+from .models import ChecklistEntry, ChecklistTemplateItem, Site, SiteChecklist
+from .views_settings import staff_required
+
+CATEGORY_LABELS = dict(ChecklistTemplateItem.CATEGORIES)
+
+
+def _people():
+    return User.objects.filter(is_active=True).order_by("first_name", "username")
+
+
+def _grouped(entries):
+    groups = OrderedDict((k, []) for k, _ in ChecklistTemplateItem.CATEGORIES)
+    for e in entries:
+        groups.setdefault(e.category, []).append(e)
+    return [{"key": k, "label": CATEGORY_LABELS.get(k, k), "items": v} for k, v in groups.items() if v]
+
+
+@login_required
+def site_checklist(request, site_id):
+    site = get_object_or_404(Site, id=site_id)
+    current = checklists.month_start()
+    month = current
+    raw = request.GET.get("m", "")
+    if raw:
+        try:
+            y, m = (int(x) for x in raw.split("-"))
+            month = date(y, m, 1)
+        except ValueError:
+            month = current
+    cl = checklists.for_month(site, month, create=month == current)
+    status = checklists.refresh(site, cl) if cl else {}
+    entries = list(cl.entries.select_related("assignee", "done_by")) if cl else []
+    for e in entries:
+        e.auto_status = status.get(e.id)
+    history = list(SiteChecklist.objects.filter(site=site).exclude(month=current).values_list("month", flat=True)[:12])
+    ap = getattr(site, "autopilot", None)
+    return render(request, "core/checklist.html", {
+        "site": site, "cl": cl, "month": month, "is_current": month == current, "history": history,
+        "groups": _grouped(entries), "progress": checklists.progress(cl) if cl else None,
+        "people": _people(), "autopilot_on": bool(ap and ap.enabled),
+    })
+
+
+@login_required
+@require_POST
+def checklist_action(request, entry_id):
+    e = get_object_or_404(ChecklistEntry.objects.select_related("checklist__site"), id=entry_id)
+    do = request.POST.get("do")
+    if do == "toggle":
+        if e.done_at:
+            e.done_at, e.done_by, e.done_auto = None, None, False
+        else:
+            e.done_at, e.done_by, e.done_auto = timezone.now(), request.user, False
+        e.save(update_fields=["done_at", "done_by", "done_auto"])
+        messages.success(request, f"{'Done' if e.done_at else 'Reopened'}: {e.title}")
+    elif do == "assign":
+        uid = request.POST.get("assignee") or None
+        e.assignee = get_object_or_404(User, id=uid, is_active=True) if uid else None
+        e.save(update_fields=["assignee"])
+        messages.success(request, f"{e.title}: {'assigned to ' + (e.assignee.first_name or e.assignee.username) if e.assignee else 'unassigned'}.")
+    else:
+        raise Http404
+    back = request.POST.get("next", "")
+    if back.startswith("/") and not back.startswith("//"):
+        return redirect(back)
+    return redirect("site_checklist", site_id=e.checklist.site_id)
+
+
+@login_required
+def checklists_home(request):
+    month = checklists.month_start()
+    rows = []
+    for site in Site.objects.order_by("name"):
+        cl = checklists.for_month(site, month)
+        checklists.refresh(site, cl)
+        rows.append({"site": site, "progress": checklists.progress(cl)})
+    mine = (ChecklistEntry.objects.filter(checklist__month=month, assignee=request.user, done_at=None)
+            .select_related("checklist__site").order_by("checklist__site__name", "order"))
+    return render(request, "core/checklists_home.html", {"rows": rows, "mine": mine, "month": month})
+
+
+@login_required
+@staff_required
+def checklist_template(request):
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do in ("save", "add"):
+            item = get_object_or_404(ChecklistTemplateItem, id=request.POST.get("id")) if do == "save" else ChecklistTemplateItem()
+            title = request.POST.get("title", "").strip()
+            if not title:
+                messages.error(request, "Give the item a title.")
+                return redirect("checklist_template")
+            item.title = title[:200]
+            item.help = request.POST.get("help", "").strip()[:400]
+            item.category = request.POST.get("category") if request.POST.get("category") in CATEGORY_LABELS else "crawl"
+            auto = request.POST.get("auto_check", "")
+            item.auto_check = auto if auto in dict(ChecklistTemplateItem.AUTO_CHECKS) else ""
+            uid = request.POST.get("default_assignee") or None
+            item.default_assignee = User.objects.filter(id=uid, is_active=True).first() if uid else None
+            try:
+                item.order = max(0, min(32000, int(request.POST.get("order") or item.order)))
+            except ValueError:
+                pass
+            if do == "add" and not request.POST.get("order"):
+                last = ChecklistTemplateItem.objects.order_by("-order").first()
+                item.order = (last.order + 10) if last else 10
+            item.active = True
+            item.save()
+            if do == "add":
+                checklists.add_template_item_to_current(item)
+                messages.success(request, f"Added “{item.title}”. It's on this month's lists too.")
+            else:
+                messages.success(request, f"Saved “{item.title}”. Changes show from next month's lists.")
+        elif do == "remove":
+            item = get_object_or_404(ChecklistTemplateItem, id=request.POST.get("id"))
+            item.active = False
+            item.save(update_fields=["active"])
+            ChecklistEntry.objects.filter(template=item, checklist__month=checklists.month_start(), done_at=None).delete()
+            messages.success(request, f"Removed “{item.title}”. Past months keep their record.")
+        return redirect("checklist_template")
+    return render(request, "core/checklist_template.html", {
+        "items": ChecklistTemplateItem.objects.filter(active=True).select_related("default_assignee"),
+        "categories": ChecklistTemplateItem.CATEGORIES, "autos": ChecklistTemplateItem.AUTO_CHECKS, "people": _people(),
+    })

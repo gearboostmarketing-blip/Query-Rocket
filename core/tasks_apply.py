@@ -37,6 +37,11 @@ def apply_fix(fix_id):
                      if exc.status == 409 else f"Not applied: {exc}")
         fix.save(update_fields=["status", "error"])
         return fix.error
+    except Exception as exc:  # unexpected reply from the plugin: fail loudly instead of sitting in "Applying"
+        log.exception("Apply crashed for fix %s", fix_id)
+        fix.status, fix.error = Fix.FAILED, f"Not applied: unexpected error ({type(exc).__name__}: {exc})"[:1000]
+        fix.save(update_fields=["status", "error"])
+        return fix.error
     from .outcomes import snapshot_baseline
     snapshot_baseline(fix)
     verify_fix.apply_async(args=[fix.id, 0], countdown=VERIFY_DELAYS[0])

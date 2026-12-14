@@ -3,16 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#08080e">
+<script>
+/* Pick the theme before anything paints: the saved choice, else the device's setting. */
+(function () {
+  var t = null; try { t = localStorage.getItem("qr-theme"); } catch (e) {}
+  if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+})();
+</script>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="{% url 'manifest' %}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Query Rocket">
-<title>{% block title %}Query Rocket{% endblock %} · GearBoost</title>
+<title>{% block title %}Query Rocket{% endblock %} · Query Rocket</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600&family=Nunito+Sans:wght@700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'core/app.css' %}">
 <link rel="icon" href="{% static 'core/logo.svg' %}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{% static 'core/apple-touch-icon.png' %}">
@@ -20,82 +29,285 @@
 </head>
 <body>
 {% block body %}
+{% with n=request.resolver_match.url_name %}
 <div class="shell">
   <header class="topbar">
     <a class="brand" href="{% url 'dashboard' %}">{% include "core/_mark.html" %}<span class="brand-name">Query Rocket</span></a>
     <button class="menu-btn" type="button" aria-controls="rail" aria-expanded="false" data-menu-open>
-      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16"/></svg>
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16"/></svg>
       <span class="sr-only">Menu</span>
     </button>
   </header>
   <div class="scrim" data-menu-close hidden></div>
+
   <aside class="rail" id="rail">
-    <a class="brand" href="{% url 'dashboard' %}">
-      {% include "core/_mark.html" %}
-      <span class="brand-name">Query Rocket<span class="brand-by">by GearBoost</span></span>
-    </a>
-    <nav class="nav" aria-label="Main">
-      <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
-        All sites
+    <div class="rail-top">
+      <a class="brand" href="{% url 'dashboard' %}">
+        {% include "core/_mark.html" %}
+        <span class="brand-name">Query Rocket<span class="brand-by">by GearBoost</span></span>
       </a>
-      <a href="{% url 'google_home' %}" class="{% if request.resolver_match.url_name == 'google_home' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 13l4-4 3 3 5-6"/><path d="M10 6h4v4"/></svg>
-        Google data
-      </a>
-      <a href="{% url 'all_fixes' %}" class="{% if request.resolver_match.url_name == 'all_fixes' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>
-        Fix queue{% if nav_waiting %}<span class="badge">{{ nav_waiting }}</span>{% endif %}
-      </a>
-      <a href="{% url 'results' %}" class="{% if request.resolver_match.url_name == 'results' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><path d="M4 11V8M8 11V4M12 11V6.5"/></svg>
-        Results</a>
-      {% if nav_setup %}<a href="{% url 'setup' %}" class="{% if request.resolver_match.url_name == 'setup' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.5 8l1.8 1.8L10.8 6"/></svg>
-        Setup<span class="badge" title="Steps still open">{{ nav_setup.left }}</span></a>{% endif %}
-      {% if request.user.is_staff %}<a href="{% url 'settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>
-        Settings</a>{% endif %}
-      {% if request.user.is_superuser %}<a href="{% url 'learning' %}" class="{% if request.resolver_match.url_name == 'learning' %}on{% endif %}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 1.8 5.4 8 8.6l6.2-3.2z"/><path d="M4.2 6.8v3.6c0 .9 1.7 2 3.8 2s3.8-1.1 3.8-2V6.8"/></svg>
-        Learning{% if nav_lessons %}<span class="badge">{{ nav_lessons }}</span>{% endif %}</a>{% endif %}
-      {% if nav_sites %}<div class="nav-label">Clients</div>{% endif %}
-      {% for s in nav_sites %}
-        <a class="site-link {% if site and site.id == s.id %}on{% endif %}" href="{% url 'site_detail' s.id %}">{{ s.name }}</a>
-      {% endfor %}
-    </nav>
+      <button class="jump" type="button" data-jump-open>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+        Jump to…<span class="kbd" data-kbd>Ctrl K</span>
+      </button>
+    </div>
+    <div class="rail-scroll">
+      <nav class="nav" aria-label="Main">
+        <a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+          All sites</a>
+        <a href="{% url 'all_fixes' %}" class="{% if n == 'all_fixes' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>
+          Fix queue{% if nav_waiting %}<span class="badge">{{ nav_waiting }}</span>{% endif %}</a>
+        <a href="{% url 'results' %}" class="{% if n == 'results' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><path d="M4 11V8M8 11V4M12 11V6.5"/></svg>
+          Results</a>
+        <a href="{% url 'google_home' %}" class="{% if n == 'google_home' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13l4-4 3 3 5-6"/><path d="M10 6h4v4"/></svg>
+          Google data</a>
+        <a href="{% url 'checklists_home' %}" class="{% if n == 'checklists_home' or n == 'checklist_template' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2" width="11" height="12.5" rx="1.5"/><path d="M5.2 6l1 1 1.8-2M5.2 10.5l1 1 1.8-2M9.8 6h1.6M9.8 10.5h1.6"/></svg>
+          Checklists{% if nav_my_items %}<span class="badge" title="Open items assigned to you">{{ nav_my_items }}</span>{% endif %}</a>
+        {% if request.user.is_superuser %}<a href="{% url 'learning' %}" class="{% if n == 'learning' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 1.8 5.4 8 8.6l6.2-3.2z"/><path d="M4.2 6.8v3.6c0 .9 1.7 2 3.8 2s3.8-1.1 3.8-2V6.8"/></svg>
+          Learning{% if nav_lessons %}<span class="badge">{{ nav_lessons }}</span>{% endif %}</a>{% endif %}
+        {% if nav_setup %}<a href="{% url 'setup' %}" class="{% if n == 'setup' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.5 8l1.8 1.8L10.8 6"/></svg>
+          Setup<span class="badge" title="Steps still open">{{ nav_setup.left }} left</span></a>{% endif %}
+        {% if request.user.is_staff %}<a href="{% url 'settings' %}" class="{% if n == 'settings' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>
+          Settings</a>{% endif %}
+
+        {% if request.user.is_superuser %}
+        <div class="nav-label">Operator</div>
+        <a href="{% url 'ops_health' %}" class="{% if n == 'ops_health' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8.5h3l1.8-4 3.2 8 1.8-4h3.2"/></svg>
+          Server health{% if ops_alert %}<span class="nav-dot bad" title="Needs a look"></span>{% endif %}</a>
+        <a href="{% url 'ops_security' %}" class="{% if n == 'ops_security' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.3 5.2 6.4 3-1.1 5.2-3.4 5.2-6.4v-4z"/></svg>
+          Security</a>
+        {% endif %}
+
+        {% if nav_sites %}<div class="nav-label">Clients</div>{% endif %}
+        {% for s in nav_sites %}
+          <a class="site-link {% if site and site.id == s.id %}on{% endif %}" href="{% url 'site_detail' s.id %}" data-jump="{{ s.name }}" data-jump-sub="{{ s.domain }}">
+            <span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span class="nm">{{ s.name }}</span>
+            {% if s.nav_waiting %}<span class="nav-count" title="Fixes waiting for you">{{ s.nav_waiting }}</span>{% endif %}
+          </a>
+        {% endfor %}
+      </nav>
+    </div>
     <div class="rail-foot">
-      <a class="who" href="{% url 'account' %}">{{ request.user.get_full_name|default:request.user.username }}</a><br>
-      <a class="small muted" href="{% url 'account' %}">Account</a> <span class="muted">·</span>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="linkish" type="submit">Log out</button></form>
+      <a class="who" href="{% url 'account' %}" title="Your account">
+        <span class="avatar" aria-hidden="true">{{ request.user.get_full_name|default:request.user.username|first|upper }}</span>
+        <span class="nm">{{ request.user.get_full_name|default:request.user.username }}</span>
+      </a>
+      <button class="icon-btn" type="button" data-theme-toggle title="Switch light or dark">
+        <svg class="theme-icon-light" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>
+        <svg class="theme-icon-dark" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M14.5 8H13M3 8H1.5M12.6 3.4l-1 1M4.4 11.6l-1 1M12.6 12.6l-1-1M4.4 4.4l-1-1"/></svg>
+        <span class="sr-only">Switch light or dark</span>
+      </button>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+        <button class="icon-btn" type="submit" title="Log out">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6"/><path d="M10.5 11 13.5 8l-3-3M13.5 8H6"/></svg>
+          <span class="sr-only">Log out</span>
+        </button>
+      </form>
     </div>
   </aside>
-  <main class="main"><div class="wrap">
+
+  <main class="main"><div class="wrap{% if site and site.id %} has-sitebar{% endif %}">
+    {% if site and site.id %}
+    <div class="sitebar">
+      <div class="sitebar-top">
+        <span class="initial" aria-hidden="true">{{ site.name|first|upper }}</span>
+        <b>{{ site.name }}</b><a class="muted" href="{{ site.url }}" target="_blank" rel="noopener">{{ site.domain }} ↗</a>
+      </div>
+      <nav class="tabs" aria-label="{{ site.name }}">
+        <a href="{% url 'site_detail' site.id %}" class="{% if n == 'site_detail' or n == 'profile_edit' %}on{% endif %}">Overview</a>
+        <a href="{% url 'site_fixes' site.id %}" class="{% if n == 'site_fixes' %}on{% endif %}">Fixes{% for s in nav_sites %}{% if s.id == site.id and s.nav_waiting %} <span class="hot">{{ s.nav_waiting }}</span>{% endif %}{% endfor %}</a>
+        <a href="{% url 'site_checklist' site.id %}" class="{% if n == 'site_checklist' %}on{% endif %}">Checklist</a>
+        <a href="{% url 'site_issues' site.id %}" class="{% if n == 'site_issues' or n == 'page_detail' %}on{% endif %}">Issues &amp; pages</a>
+        <a href="{% url 'results' %}?site={{ site.id }}">Results</a>
+{% if request.user.is_staff %}<a href="{% url 'site_google' site.id %}" class="{% if n == 'site_google' %}on{% endif %}">Google</a>{% endif %}
+        <a href="{% url 'site_local' site.id %}" class="{% if n == 'site_local' %}on{% endif %}">Map pack</a>
+        <a href="{% url 'site_ai' site.id %}" class="{% if n == 'site_ai' %}on{% endif %}">AI visibility</a>
+        {% if request.user.is_staff %}<a href="{% url 'site_autopilot' site.id %}" class="{% if n == 'site_autopilot' %}on{% endif %}">Autopilot</a>
+        <a href="{% url 'site_connect' site.id %}" class="{% if n == 'site_connect' %}on{% endif %}">WordPress</a>{% endif %}
+      </nav>
+    </div>
+    {% endif %}
     {% for m in messages %}<div class="flash {{ m.tags }}" role="status">{{ m }}</div>{% endfor %}
     {% block content %}{% endblock %}
   </div></main>
+
   <nav class="tabbar" aria-label="Main">
-    {% with n=request.resolver_match.url_name %}
     <a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Sites</a>
-    <a href="{% url 'all_fixes' %}" class="{% if n == 'all_fixes' or n == 'site_fixes' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Fixes{% if nav_waiting %}<span class="badge">{{ nav_waiting }}</span>{% endif %}</a>
-    <a href="{% url 'google_home' %}" class="{% if n == 'google_home' or n == 'site_google' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 13l4-4 3 3 5-6"/><path d="M10 6h4v4"/></svg>Google</a>
-    <button type="button" aria-controls="rail" aria-expanded="false" data-menu-open><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>Clients</button>
-    {% endwith %}
+    <a href="{% url 'all_fixes' %}" class="{% if n == 'all_fixes' or n == 'site_fixes' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Fixes{% if nav_waiting %}<span class="badge">{{ nav_waiting }}</span>{% endif %}</a>
+    <a href="{% url 'results' %}" class="{% if n == 'results' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><path d="M4 11V8M8 11V4M12 11V6.5"/></svg>Results</a>
+    <button type="button" aria-controls="rail" aria-expanded="false" data-menu-open><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>Menu</button>
   </nav>
 </div>
+
+<div class="cmdk-scrim" data-jump-close hidden></div>
+<div class="cmdk" role="dialog" aria-modal="true" aria-label="Jump to" hidden>
+  <input type="text" placeholder="Jump to a client or page…" autocomplete="off" spellcheck="false" aria-label="Search">
+  <ul role="listbox"></ul>
+</div>
+{% endwith %}
+
 <script>
 (function () {
+  /* Drawer on phones */
   var rail = document.getElementById("rail"), scrim = document.querySelector(".scrim");
-  if (!rail) return;
-  function set(open) {
+  function setMenu(open) {
     document.body.classList.toggle("menu-open", open);
     scrim.hidden = !open;
     document.querySelectorAll("[data-menu-open]").forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
     if (open) { var f = rail.querySelector("a"); if (f) f.focus(); }
   }
-  document.querySelectorAll("[data-menu-open]").forEach(function (b) { b.addEventListener("click", function () { set(!document.body.classList.contains("menu-open")); }); });
-  scrim.addEventListener("click", function () { set(false); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") set(false); });
+  document.querySelectorAll("[data-menu-open]").forEach(function (b) { b.addEventListener("click", function () { setMenu(!document.body.classList.contains("menu-open")); }); });
+  scrim.addEventListener("click", function () { setMenu(false); });
+
+  /* Light / dark */
+  document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("qr-theme", next); } catch (e) {}
+    });
+  });
+
+  /* Quick jump: Ctrl/⌘ K or "/" */
+  var box = document.querySelector(".cmdk"), bscrim = document.querySelector(".cmdk-scrim");
+  var input = box.querySelector("input"), list = box.querySelector("ul"), active = 0, shown = [];
+  var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+  var kbd = document.querySelector("[data-kbd]"); if (kbd && mac) kbd.textContent = "⌘K";
+  var items = [];
+  document.querySelectorAll(".nav > a:not(.site-link)").forEach(function (a) { items.push({ g: "Go to", t: a.textContent.replace(/\d+( left)?\s*$/, "").trim(), href: a.getAttribute("href") }); });
+  var sections = [["", "Overview"], ["fixes/", "Fixes"], ["checklist/", "Checklist"], ["issues/", "Issues & pages"], ["map/", "Map pack"], ["ai-visibility/", "AI visibility"]{% if request.user.is_staff %}, ["autopilot/", "Autopilot"], ["wordpress/", "WordPress"], ["google/", "Google"]{% endif %}];
+  document.querySelectorAll(".nav a.site-link").forEach(function (a) {
+    var base = a.getAttribute("href"), name = a.getAttribute("data-jump"), dom = a.getAttribute("data-jump-sub");
+    items.push({ g: "Clients", t: name, sub: dom, href: base });
+    sections.slice(1).forEach(function (s) { items.push({ g: "Client pages", t: name + " → " + s[1], href: base + s[0], deep: true }); });
+  });
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function render() {
+    var q = input.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+    shown = items.filter(function (it) {
+      if (!q && it.deep) return false;
+      var hay = (it.t + " " + (it.sub || "")).toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) > -1; });
+    }).slice(0, 40);
+    if (active >= shown.length) active = 0;
+    var html = "", g = null;
+    shown.forEach(function (it, i) {
+      if (it.g !== g) { g = it.g; html += '<li class="grp" role="presentation">' + esc(g) + "</li>"; }
+      html += '<li role="option" class="' + (i === active ? "active" : "") + '" data-i="' + i + '"><a href="' + esc(it.href) + '">' + esc(it.t) + (it.sub ? '<span class="muted">' + esc(it.sub) + "</span>" : "") + "</a></li>";
+    });
+    list.innerHTML = html || '<li class="none">Nothing matches.</li>';
+  }
+  function openJump() { setMenu(false); box.hidden = false; bscrim.hidden = false; input.value = ""; active = 0; render(); input.focus(); }
+  function closeJump() { box.hidden = true; bscrim.hidden = true; }
+  document.querySelectorAll("[data-jump-open]").forEach(function (b) { b.addEventListener("click", openJump); });
+  bscrim.addEventListener("click", closeJump);
+  input.addEventListener("input", function () { active = 0; render(); });
+  list.addEventListener("mousemove", function (e) { var li = e.target.closest("[data-i]"); if (li && +li.dataset.i !== active) { active = +li.dataset.i; render(); } });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowDown") { active = Math.min(active + 1, shown.length - 1); render(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); render(); e.preventDefault(); }
+    else if (e.key === "Enter" && shown[active]) { location.href = shown[active].href; }
+  });
+  document.addEventListener("keydown", function (e) {
+    var typing = /INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || "") || (e.target && e.target.isContentEditable);
+    if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); box.hidden ? openJump() : closeJump(); }
+    else if (e.key === "/" && !typing && box.hidden) { e.preventDefault(); openJump(); }
+    else if (e.key === "Escape") { closeJump(); setMenu(false); }
+  });
+})();
+(function () {
+  /* Calm feedback: success messages slide in at the bottom and fade, instead of pushing the page down. */
+  var box = document.createElement("div");
+  box.className = "toasts"; box.setAttribute("aria-live", "polite");
+  document.body.appendChild(box);
+  function toast(msg, kind) {
+    var t = document.createElement("div");
+    t.className = "toast" + (kind === "error" ? " error" : "");
+    t.setAttribute("role", "status");
+    t.innerHTML = '<i class="dot"></i><span></span>';
+    t.lastChild.textContent = msg;
+    box.appendChild(t);
+    setTimeout(function () { t.classList.add("out"); setTimeout(function () { t.remove(); }, 300); }, kind === "error" ? 7000 : 4000);
+  }
+  window.qrToast = toast;
+  document.querySelectorAll(".wrap > .flash.success, .wrap > .flash.info").forEach(function (f) { toast(f.textContent.trim()); f.remove(); });
+
+  /* Small forms marked data-inline (checklist ticks, assignments) save in place too. */
+  function swapFrom(html) {
+    var doc = new DOMParser().parseFromString(html, "text/html"), fresh = doc.querySelector(".wrap");
+    if (!fresh) return null;
+    fresh.querySelectorAll(".flash").forEach(function (f) { f.remove(); });
+    var y = window.scrollY;
+    document.querySelector(".wrap").innerHTML = fresh.innerHTML;
+    [".nav", ".tabbar"].forEach(function (sel) { var a = document.querySelector(sel), b = doc.querySelector(sel); if (a && b) a.innerHTML = b.innerHTML; });
+    window.scrollTo(0, y);
+    return doc;
+  }
+  document.addEventListener("change", function (e) {
+    var el = e.target;
+    if (el.matches && el.matches("[data-autosubmit]") && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
+  });
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches("form[data-inline]") || e.defaultPrevented || !window.fetch) return;
+    e.preventDefault();
+    var tick = form.querySelector(".tick");
+    if (tick) tick.setAttribute("aria-pressed", tick.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    fetch(form.getAttribute("action") || location.href, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
+      .then(function (res) {
+        var doc = res.ok && swapFrom(res.html);
+        var bad = doc && doc.querySelector(".flash.error");
+        if (!doc || bad) { toast(bad ? bad.textContent.trim() : "That didn't save. Try again.", "error"); return; }
+      })
+      .catch(function () { form.submit(); });
+  }, true);
+
+  /* Work through fixes without the page jumping: approve, reject, override and roll back in place. */
+  var INLINE = ["approve", "reject", "override", "rollback"];
+  document.addEventListener("submit", function (e) {
+    var form = e.target, card = form.closest && form.closest("article.fix");
+    var act = form.querySelector && form.querySelector("input[name=action]");
+    if (!card || !act || INLINE.indexOf(act.value) < 0 || e.defaultPrevented || !window.fetch) return;
+    e.preventDefault();
+    card.classList.add("busy");
+    fetch(form.getAttribute("action") || location.href, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
+      .then(function (res) {
+        var doc = new DOMParser().parseFromString(res.html, "text/html");
+        var bad = doc.querySelector(".flash.error, .flash.warning");
+        if (!res.ok || bad || !doc.querySelector(".wrap")) {
+          card.classList.remove("busy");
+          toast(bad ? bad.textContent.trim() : "That didn't go through. Try again.", "error");
+          return;
+        }
+        var ok = doc.querySelector(".flash.success, .flash.info");
+        card.classList.add("leaving");
+        setTimeout(function () {
+          var fresh = doc.querySelector(".wrap");
+          fresh.querySelectorAll(".flash").forEach(function (f) { f.remove(); });
+          var y = window.scrollY;
+          document.querySelector(".wrap").innerHTML = fresh.innerHTML;
+          [".nav", ".tabbar"].forEach(function (sel) {
+            var a = document.querySelector(sel), b = doc.querySelector(sel);
+            if (a && b) a.innerHTML = b.innerHTML;
+          });
+          window.scrollTo(0, y);
+        }, 200);
+        toast(ok ? ok.textContent.trim() : "Done.");
+      })
+      .catch(function () { card.classList.remove("busy"); form.submit(); });
+  });
 })();
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("{% url 'service_worker' %}").catch(function () {}); }
 </script>

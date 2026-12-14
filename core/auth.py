@@ -22,9 +22,14 @@ def record_failure(request):
     key = _key(request)
     cache.add(key, 0, WINDOW)
     try:
-        cache.incr(key)
+        n = cache.incr(key)
     except ValueError:
         cache.set(key, 1, WINDOW)
+        n = 1
+    if n == LIMIT:
+        from .models import SecurityEvent
+        from .security import record
+        record(SecurityEvent.LOCKED_OUT, request, detail=f"{LIMIT} failed sign-ins in 15 minutes")
 
 
 class ThrottledLoginView(auth_views.LoginView):

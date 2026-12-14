@@ -48,6 +48,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "core.security.GuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -195,3 +196,14 @@ CELERY_BEAT_SCHEDULE["find-lessons"] = {"task": "core.tasks.find_lessons", "sche
 CELERY_BEAT_SCHEDULE["evaluate-outcomes"] = {"task": "core.tasks_autopilot.evaluate_outcomes", "schedule": crontab(hour=6, minute=0)}
 CELERY_BEAT_SCHEDULE["send-waiting-fixes"] = {"task": "core.tasks_autopilot.send_waiting_fixes", "schedule": crontab(minute=30)}
 CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_report", "schedule": crontab(hour=7, minute=0, day_of_week=1)}
+
+# Operator console: a health reading every 5 minutes (also the worker's heartbeat).
+CELERY_BEAT_SCHEDULE["collect-health"] = {"task": "core.tasks.collect_health", "schedule": crontab(minute="*/5")}
+
+# Google index and mobile speed checks.
+PAGESPEED_API_KEY = os.environ.get("PAGESPEED_API_KEY", "")
+INDEX_CHECKS_PER_RUN = env_int("INDEX_CHECKS_PER_RUN", 150)   # Search Console allows 2,000 a day per property
+SPEED_PAGES_PER_SITE = env_int("SPEED_PAGES_PER_SITE", 8)
+CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_all_index", "schedule": crontab(hour=4, minute=20, day_of_week=0)}
+CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}
+CELERY_BEAT_SCHEDULE["refresh-checklists"] = {"task": "core.tasks.refresh_checklists", "schedule": crontab(hour=6, minute=40)}
