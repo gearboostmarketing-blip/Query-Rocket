@@ -206,3 +206,4 @@ INDEX_CHECKS_PER_RUN = env_int("INDEX_CHECKS_PER_RUN", 150)   # Search Console a
 SPEED_PAGES_PER_SITE = env_int("SPEED_PAGES_PER_SITE", 8)
 CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_all_index", "schedule": crontab(hour=4, minute=20, day_of_week=0)}
 CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}
+CELERY_BEAT_SCHEDULE["refresh-checklists"] = {"task": "core.tasks.refresh_checklists", "schedule": crontab(hour=6, minute=40)}

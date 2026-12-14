@@ -1,0 +1,75 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Checklist · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ month|date:"F Y" }}</h1>
+    <p class="sub">Monthly technical SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if history %}
+    <select aria-label="Month" data-month-pick>
+      <option value="">This month</option>
+      {% for m in history %}<option value="{{ m|date:'Y-n' }}" {% if m == month %}selected{% endif %}>{{ m|date:"F Y" }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    {% if request.user.is_staff %}<a class="btn btn-quiet" href="{% url 'checklist_template' %}">Edit the checklist</a>{% endif %}
+  </div>
+</div>
+
+{% if not cl %}
+<div class="panel empty"><h2>No checklist that month</h2><p class="muted">Lists start on the 1st of each month.</p></div>
+{% else %}
+<div class="health">
+  <div class="health-line"><b>{{ progress.done }}</b> of {{ progress.total }} done</div>
+  <div class="health-bar"><span style="width:{{ progress.pct }}%;background:var(--accent)"></span></div>
+</div>
+
+{% for g in groups %}
+<section class="panel checklist-group">
+  <div class="panel-head"><h2>{{ g.label }}</h2></div>
+  <ul class="checklist-items">
+    {% for e in g.items %}
+    <li class="{% if e.done_at %}is-done{% endif %}">
+      <form method="post" action="{% url 'checklist_action' e.id %}" data-inline>{% csrf_token %}
+        <input type="hidden" name="do" value="toggle"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="tick" type="submit" aria-pressed="{% if e.done_at %}true{% else %}false{% endif %}" title="{% if e.done_at %}Mark as not done{% else %}Mark as done{% endif %}">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>
+          <span class="sr-only">{{ e.title }}</span>
+        </button>
+      </form>
+      <div class="ci-body">
+        <div class="ci-title">{{ e.title }}</div>
+        <div class="ci-meta">
+          {% if e.done_at %}
+            <span>{% if e.done_auto %}Ticked by Query Rocket{% else %}Done by {{ e.done_by.first_name|default:e.done_by.username|default:"someone" }}{% endif %} {{ e.done_at|naturaltime }}</span>
+          {% elif e.auto_status %}
+            {% if e.auto_status.0 %}<span class="badge-soft good">Looks done</span> <span>{{ e.auto_status.1 }}</span>{% else %}<span>{{ e.auto_status.1 }}</span>{% endif %}
+          {% elif e.help %}
+            <span>{{ e.help }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <form method="post" action="{% url 'checklist_action' e.id %}" class="ci-who" data-inline>{% csrf_token %}
+        <input type="hidden" name="do" value="assign"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <select name="assignee" aria-label="Who does this" data-autosubmit>
+          <option value="">Anyone</option>
+          {% for p in people %}<option value="{{ p.id }}" {% if e.assignee_id == p.id %}selected{% endif %}>{{ p.first_name|default:p.username }}</option>{% endfor %}
+        </select>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var pick = document.querySelector("[data-month-pick]");
+  if (pick) pick.addEventListener("change", function () { location.href = "?" + (pick.value ? "m=" + pick.value : ""); });
+})();
+</script>
+{% endblock %}

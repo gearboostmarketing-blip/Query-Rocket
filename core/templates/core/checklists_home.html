@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% block title %}Checklists{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Checklists</h1>
+    <p class="sub">{{ month|date:"F Y" }}. One technical SEO checklist per site, started fresh on the 1st.</p>
+  </div>
+  {% if request.user.is_staff %}<div class="actions"><a class="btn btn-quiet" href="{% url 'checklist_template' %}">Edit the checklist</a></div>{% endif %}
+</div>
+
+{% if mine %}
+<section class="panel">
+  <div class="panel-head"><h2>Yours</h2><span class="muted small">{{ mine|length }} open</span></div>
+  <ul class="checklist-items">
+    {% for e in mine %}
+    <li>
+      <form method="post" action="{% url 'checklist_action' e.id %}" data-inline>{% csrf_token %}
+        <input type="hidden" name="do" value="toggle"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="tick" type="submit" aria-pressed="false" title="Mark as done"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg><span class="sr-only">{{ e.title }}</span></button>
+      </form>
+      <div class="ci-body">
+        <div class="ci-title">{{ e.title }}</div>
+        <div class="ci-meta"><a href="{% url 'site_checklist' e.checklist.site_id %}">{{ e.checklist.site.name }}</a></div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="panel site-list">
+  <div class="site-head" style="grid-template-columns:minmax(0,1fr) 220px 90px"><span>Site</span><span>Progress</span><span class="num">Done</span></div>
+  {% for r in rows %}
+  <a class="site-row" href="{% url 'site_checklist' r.site.id %}" style="grid-template-columns:minmax(0,1fr) 220px 90px">
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ r.site.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ r.site.name }}</span><span class="dom">{{ r.site.domain }}</span></span></span>
+    <span class="health-bar" style="height:5px"><span style="width:{{ r.progress.pct }}%;background:{% if r.progress.pct == 100 %}var(--good){% else %}var(--accent){% endif %}"></span></span>
+    <span class="num muted small" style="text-align:right">{{ r.progress.done }} of {{ r.progress.total }}</span>
+  </a>
+  {% empty %}<div class="empty"><p class="muted">Add a site first.</p></div>{% endfor %}
+</div>
+{% endblock %}

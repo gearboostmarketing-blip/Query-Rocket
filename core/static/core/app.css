@@ -500,6 +500,38 @@ a.stat:hover { background: var(--bg-hover); }
 .explore-table td { white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .kpi-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
+/* ---------- monthly checklists ---------- */
+.checklist-items { list-style: none; margin: 0; padding: 0; }
+.checklist-items li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
+.checklist-items li:first-child { border-top: 0; padding-top: 0; }
+.checklist-items form { margin: 0; }
+.tick { display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; padding: 0; border: 1.5px solid var(--border-strong); border-radius: 50%; background: var(--bg); color: transparent; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.tick:hover { border-color: var(--accent); color: var(--accent-line); }
+.is-done .tick, .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ci-title { color: var(--text-strong); }
+.is-done .ci-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.ci-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.ci-who select { width: auto; height: 28px; font-size: 12.5px; border-color: transparent; background-color: transparent; color: var(--muted); padding: 0 24px 0 8px; }
+.ci-who select:hover, .ci-who select:focus { border-color: var(--border-strong); color: var(--text); }
+.checklist-group .panel-head { margin-bottom: 8px; }
+.template-items { list-style: none; margin: 0; padding: 0; }
+.template-items > li { border-top: 1px solid var(--border); }
+.template-items > li:first-child { border-top: 0; }
+.template-items summary { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; cursor: pointer; list-style: none; }
+.template-items summary::-webkit-details-marker { display: none; }
+.template-items summary:hover .ti-title { color: var(--accent); }
+.ti-title { color: var(--text-strong); }
+.ti-meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.ti-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; padding: 4px 0 16px; max-width: 760px; }
+@media (max-width: 760px) {
+  .checklist-items li { grid-template-columns: 28px minmax(0, 1fr); }
+  .ci-who { grid-column: 2; }
+  .ci-who select { height: 34px; font-size: 14px; padding-left: 0; }
+  .ti-form { grid-template-columns: 1fr; }
+  .template-items summary { flex-direction: column; gap: 2px; }
+  .tick { width: 24px; height: 24px; }
+}
+
 /* ---------- fix it yourself ---------- */
 .manual-add > summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
 .manual-add > summary::-webkit-details-marker { display: none; }

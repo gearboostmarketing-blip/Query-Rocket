@@ -65,6 +65,9 @@
         <a href="{% url 'google_home' %}" class="{% if n == 'google_home' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13l4-4 3 3 5-6"/><path d="M10 6h4v4"/></svg>
           Google data</a>
+        <a href="{% url 'checklists_home' %}" class="{% if n == 'checklists_home' or n == 'checklist_template' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2" width="11" height="12.5" rx="1.5"/><path d="M5.2 6l1 1 1.8-2M5.2 10.5l1 1 1.8-2M9.8 6h1.6M9.8 10.5h1.6"/></svg>
+          Checklists{% if nav_my_items %}<span class="badge" title="Open items assigned to you">{{ nav_my_items }}</span>{% endif %}</a>
         {% if request.user.is_superuser %}<a href="{% url 'learning' %}" class="{% if n == 'learning' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 1.8 5.4 8 8.6l6.2-3.2z"/><path d="M4.2 6.8v3.6c0 .9 1.7 2 3.8 2s3.8-1.1 3.8-2V6.8"/></svg>
           Learning{% if nav_lessons %}<span class="badge">{{ nav_lessons }}</span>{% endif %}</a>{% endif %}
@@ -123,6 +126,7 @@
       <nav class="tabs" aria-label="{{ site.name }}">
         <a href="{% url 'site_detail' site.id %}" class="{% if n == 'site_detail' or n == 'profile_edit' %}on{% endif %}">Overview</a>
         <a href="{% url 'site_fixes' site.id %}" class="{% if n == 'site_fixes' %}on{% endif %}">Fixes{% for s in nav_sites %}{% if s.id == site.id and s.nav_waiting %} <span class="hot">{{ s.nav_waiting }}</span>{% endif %}{% endfor %}</a>
+        <a href="{% url 'site_checklist' site.id %}" class="{% if n == 'site_checklist' %}on{% endif %}">Checklist</a>
         <a href="{% url 'site_issues' site.id %}" class="{% if n == 'site_issues' or n == 'page_detail' %}on{% endif %}">Issues &amp; pages</a>
         <a href="{% url 'results' %}?site={{ site.id }}">Results</a>
 {% if request.user.is_staff %}<a href="{% url 'site_google' site.id %}" class="{% if n == 'site_google' %}on{% endif %}">Google</a>{% endif %}
@@ -181,7 +185,7 @@
   var kbd = document.querySelector("[data-kbd]"); if (kbd && mac) kbd.textContent = "⌘K";
   var items = [];
   document.querySelectorAll(".nav > a:not(.site-link)").forEach(function (a) { items.push({ g: "Go to", t: a.textContent.replace(/\d+( left)?\s*$/, "").trim(), href: a.getAttribute("href") }); });
-  var sections = [["", "Overview"], ["fixes/", "Fixes"], ["issues/", "Issues & pages"], ["map/", "Map pack"], ["ai-visibility/", "AI visibility"]{% if request.user.is_staff %}, ["autopilot/", "Autopilot"], ["wordpress/", "WordPress"], ["google/", "Google"]{% endif %}];
+  var sections = [["", "Overview"], ["fixes/", "Fixes"], ["checklist/", "Checklist"], ["issues/", "Issues & pages"], ["map/", "Map pack"], ["ai-visibility/", "AI visibility"]{% if request.user.is_staff %}, ["autopilot/", "Autopilot"], ["wordpress/", "WordPress"], ["google/", "Google"]{% endif %}];
   document.querySelectorAll(".nav a.site-link").forEach(function (a) {
     var base = a.getAttribute("href"), name = a.getAttribute("data-jump"), dom = a.getAttribute("data-jump-sub");
     items.push({ g: "Clients", t: name, sub: dom, href: base });
@@ -237,6 +241,37 @@
   }
   window.qrToast = toast;
   document.querySelectorAll(".wrap > .flash.success, .wrap > .flash.info").forEach(function (f) { toast(f.textContent.trim()); f.remove(); });
+
+  /* Small forms marked data-inline (checklist ticks, assignments) save in place too. */
+  function swapFrom(html) {
+    var doc = new DOMParser().parseFromString(html, "text/html"), fresh = doc.querySelector(".wrap");
+    if (!fresh) return null;
+    fresh.querySelectorAll(".flash").forEach(function (f) { f.remove(); });
+    var y = window.scrollY;
+    document.querySelector(".wrap").innerHTML = fresh.innerHTML;
+    [".nav", ".tabbar"].forEach(function (sel) { var a = document.querySelector(sel), b = doc.querySelector(sel); if (a && b) a.innerHTML = b.innerHTML; });
+    window.scrollTo(0, y);
+    return doc;
+  }
+  document.addEventListener("change", function (e) {
+    var el = e.target;
+    if (el.matches && el.matches("[data-autosubmit]") && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
+  });
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches("form[data-inline]") || e.defaultPrevented || !window.fetch) return;
+    e.preventDefault();
+    var tick = form.querySelector(".tick");
+    if (tick) tick.setAttribute("aria-pressed", tick.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    fetch(form.getAttribute("action") || location.href, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
+      .then(function (res) {
+        var doc = res.ok && swapFrom(res.html);
+        var bad = doc && doc.querySelector(".flash.error");
+        if (!doc || bad) { toast(bad ? bad.textContent.trim() : "That didn't save. Try again.", "error"); return; }
+      })
+      .catch(function () { form.submit(); });
+  }, true);
 
   /* Work through fixes without the page jumping: approve, reject, override and roll back in place. */
   var INLINE = ["approve", "reject", "override", "rollback"];

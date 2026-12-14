@@ -1,0 +1,51 @@
+{% extends "core/base.html" %}
+{% block title %}Edit the checklist{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'checklists_home' %}">Checklists</a></div>
+<div class="page-head">
+  <div>
+    <h1>Edit the checklist</h1>
+    <p class="sub">Every site's monthly list is copied from this. Edits show from next month; new items join this month's lists right away.</p>
+  </div>
+</div>
+
+<section class="panel">
+  <ul class="template-items">
+    {% for it in items %}
+    <li>
+      <details>
+        <summary>
+          <span class="ti-title">{{ it.title }}</span>
+          <span class="ti-meta">{{ it.get_category_display }}{% if it.auto_check %} · <span class="badge-soft accent">Auto</span>{% endif %}{% if it.default_assignee %} · {{ it.default_assignee.first_name|default:it.default_assignee.username }}{% endif %}</span>
+        </summary>
+        <form method="post" class="ti-form">{% csrf_token %}
+          <input type="hidden" name="id" value="{{ it.id }}">
+          <div class="field" style="grid-column:1/-1"><label>Item</label><input type="text" name="title" value="{{ it.title }}" maxlength="200" required></div>
+          <div class="field" style="grid-column:1/-1"><label>Hint</label><input type="text" name="help" value="{{ it.help }}" maxlength="400"></div>
+          <div class="field"><label>Section</label><select name="category">{% for k, l in categories %}<option value="{{ k }}" {% if it.category == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Query Rocket checks it</label><select name="auto_check">{% for k, l in autos %}<option value="{{ k }}" {% if it.auto_check == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Usually done by</label><select name="default_assignee"><option value="">Anyone</option>{% for p in people %}<option value="{{ p.id }}" {% if it.default_assignee_id == p.id %}selected{% endif %}>{{ p.first_name|default:p.username }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Order</label><input type="number" name="order" value="{{ it.order }}" min="0" max="32000"></div>
+          <div class="form-actions" style="grid-column:1/-1">
+            <button class="btn btn-primary" type="submit" name="do" value="save">Save</button>
+            <button class="btn btn-quiet btn-danger" type="submit" name="do" value="remove" formnovalidate>Remove</button>
+          </div>
+        </form>
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Add an item</h2></div>
+  <form method="post" class="ti-form">{% csrf_token %}<input type="hidden" name="do" value="add">
+    <div class="field" style="grid-column:1/-1"><label for="n-title">Item</label><input id="n-title" type="text" name="title" maxlength="200" placeholder="e.g. Review new pages for a focus keyword" required></div>
+    <div class="field" style="grid-column:1/-1"><label for="n-help">Hint</label><input id="n-help" type="text" name="help" maxlength="400" placeholder="Optional: where to look or how"></div>
+    <div class="field"><label for="n-cat">Section</label><select id="n-cat" name="category">{% for k, l in categories %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="n-auto">Query Rocket checks it</label><select id="n-auto" name="auto_check">{% for k, l in autos %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="n-who">Usually done by</label><select id="n-who" name="default_assignee"><option value="">Anyone</option>{% for p in people %}<option value="{{ p.id }}">{{ p.first_name|default:p.username }}</option>{% endfor %}</select></div>
+    <div class="form-actions" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Add to the checklist</button></div>
+  </form>
+</section>
+{% endblock %}

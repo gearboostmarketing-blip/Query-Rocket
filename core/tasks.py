@@ -208,3 +208,11 @@ def find_lessons():
 def collect_health():
     from .ops import collect
     return collect()
+
+
+@shared_task
+def refresh_checklists():
+    """Start each site's list on the 1st, and let autopilot sites tick what Query Rocket can confirm."""
+    from .checklists import for_month, refresh
+    for site in Site.objects.all():
+        refresh(site, for_month(site))

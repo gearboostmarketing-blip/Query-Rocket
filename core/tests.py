@@ -1745,3 +1745,68 @@ class ManualFixTests(Base):
         self.assertContains(r, "manual=broken_link")
         r = self.client.get(f"/sites/{self.site.id}/fixes/?manual=broken_link&page={home.id}&target={BASE}/missing/")
         self.assertContains(r, 'id="add" open')
+
+
+class ChecklistTests(Base):
+    """Monthly technical SEO checklists: one per site, auto-ticked only where autopilot is on."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        self.me = User.objects.create_user("chet", password="pw-12345-long", is_staff=True, first_name="Chet")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_month_list_is_built_from_the_starter_template(self):
+        from core import checklists
+        from core.models import ChecklistTemplateItem
+        cl = checklists.for_month(self.site)
+        self.assertEqual(cl.entries.count(), ChecklistTemplateItem.objects.filter(active=True).count())
+        self.assertGreaterEqual(cl.entries.count(), 20)
+        self.assertEqual(checklists.for_month(self.site).id, cl.id)  # one per site per month
+
+    def test_auto_checks_only_tick_with_autopilot_on(self):
+        from core import checklists
+        cl = checklists.for_month(self.site)
+        status = checklists.refresh(self.site, cl)
+        crawled = cl.entries.get(auto_check="crawled")
+        self.assertTrue(status[crawled.id][0])           # Query Rocket can see it's done...
+        crawled.refresh_from_db()
+        self.assertIsNone(crawled.done_at)               # ...but without autopilot it waits for a person
+        Autopilot.objects.create(site=self.site, enabled=True)
+        self.site.refresh_from_db()
+        checklists.refresh(self.site, cl)
+        crawled.refresh_from_db()
+        self.assertTrue(crawled.done_at and crawled.done_auto)
+        broken = cl.entries.get(auto_check="broken_links")
+        broken.refresh_from_db()
+        self.assertIsNone(broken.done_at)                # the fake site has a broken link
+
+    def test_tick_assign_and_my_items(self):
+        from core import checklists
+        cl = checklists.for_month(self.site)
+        e = cl.entries.filter(auto_check="").first()
+        self.client.post(f"/checklist/item/{e.id}/", {"do": "assign", "assignee": self.me.id})
+        self.assertContains(self.client.get("/checklists/"), e.title)
+        self.client.post(f"/checklist/item/{e.id}/", {"do": "toggle"})
+        e.refresh_from_db()
+        self.assertEqual((bool(e.done_at), e.done_by, e.done_auto), (True, self.me, False))
+        self.assertContains(self.client.get(f"/sites/{self.site.id}/checklist/"), "Done by Chet")
+
+    def test_assignees_carry_over_and_new_items_join_this_month(self):
+        from datetime import date
+
+        from core import checklists
+        from core.models import ChecklistEntry, SiteChecklist
+        old = SiteChecklist.objects.create(site=self.site, month=date(2020, 1, 1))
+        t = checklists.ChecklistTemplateItem.objects.first()
+        ChecklistEntry.objects.create(checklist=old, template=t, title=t.title, assignee=self.me)
+        cl = checklists.for_month(self.site)
+        self.assertEqual(cl.entries.get(template=t).assignee, self.me)
+        self.client.post("/checklists/edit/", {"do": "add", "title": "Check new blog posts have a focus keyword", "category": "onpage"})
+        self.assertTrue(cl.entries.filter(title="Check new blog posts have a focus keyword").exists())
+
+    def test_template_editing_is_staff_only(self):
+        User.objects.create_user("tristan", password="pw-12345-long")
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.assertNotEqual(self.client.get("/checklists/edit/").status_code, 200)
+        self.assertEqual(self.client.get(f"/sites/{self.site.id}/checklist/").status_code, 200)

@@ -633,3 +633,68 @@ class BlockedIP(models.Model):
 
     class Meta:
         ordering = ["-added_at"]
+
+
+# ---------------------------------------------------------------- monthly checklists
+
+class ChecklistTemplateItem(models.Model):
+    """One line of the agency's monthly technical SEO checklist. Each site's monthly list is copied from these."""
+    CATEGORIES = [("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
+                  ("speed", "Speed and mobile"), ("schema", "Structured data"), ("local", "Local"), ("health", "Site health")]
+    AUTO_CHECKS = [
+        ("", "None, tick by hand"),
+        ("crawled", "Crawled this month"),
+        ("no_critical", "No critical issues"),
+        ("broken_links", "No broken links or error pages"),
+        ("sitemap", "Sitemap is clean"),
+        ("indexing", "Indexing checked this month, key pages indexed"),
+        ("canonicals", "Canonicals are healthy"),
+        ("titles_meta", "No missing or duplicate titles and descriptions"),
+        ("alt_text", "No images missing alt text"),
+        ("orphans", "No orphan pages"),
+        ("speed", "Mobile speed tested this month"),
+        ("schema", "Structured data valid, LocalBusiness in place"),
+        ("fixes_reviewed", "No fixes waiting more than 7 days"),
+        ("plugin", "WordPress plugin connected and up to date"),
+        ("google_sync", "Google data synced this week"),
+    ]
+    title = models.CharField(max_length=200)
+    help = models.CharField(max_length=400, blank=True)
+    category = models.CharField(max_length=20, choices=CATEGORIES, default="crawl")
+    auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
+    default_assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    order = models.PositiveSmallIntegerField(default=100)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class SiteChecklist(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="checklists")
+    month = models.DateField()  # first day of the month
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-month"]
+        constraints = [models.UniqueConstraint(fields=["site", "month"], name="one_checklist_per_site_month")]
+
+
+class ChecklistEntry(models.Model):
+    checklist = models.ForeignKey(SiteChecklist, on_delete=models.CASCADE, related_name="entries")
+    template = models.ForeignKey(ChecklistTemplateItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
+    title = models.CharField(max_length=200)
+    help = models.CharField(max_length=400, blank=True)
+    category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="crawl")
+    auto_check = models.CharField(max_length=30, blank=True)
+    order = models.PositiveSmallIntegerField(default=100)
+    assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="checklist_entries")
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    done_auto = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]
