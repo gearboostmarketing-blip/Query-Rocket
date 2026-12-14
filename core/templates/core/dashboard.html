@@ -30,7 +30,7 @@
   <div class="site-head"><span>Site</span><span class="num">Pages</span><span>Issues</span><span class="col-status">Status</span><span>Last crawl</span></div>
   {% for s in sites %}
   <a class="site-row" href="{% url 'site_detail' s.id %}">
-    <span class="who-site"><span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ s.name }}</span><span class="dom">{{ s.domain }}</span></span></span>
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ s.name }}</span><span class="dom">{{ s.domain }}{% if s.client and s.client.name != s.name %} · {{ s.client.name }}{% endif %}</span></span></span>
     <span class="col-pages num">{{ s.page_total|intcomma }}</span>
     <span class="sev-counts">
       <span class="{% if not s.critical %}zero{% endif %}" title="Critical"><i class="dot critical"></i>{{ s.critical }}</span>
@@ -64,6 +64,7 @@
       {% for e in f.errors %}<span class="err">{{ e }}</span>{% endfor %}
     </div>
     {% endfor %}
+    <datalist id="client-names">{% for c in clients %}<option value="{{ c.name }}">{% endfor %}</datalist>
     <button class="btn btn-primary" type="submit">Add and crawl</button>
   </form>
   <p class="muted small" style="margin:12px 0 0">The first crawl starts right away. Most small business sites finish in a few minutes.</p>

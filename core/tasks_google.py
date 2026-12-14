@@ -98,26 +98,44 @@ def sync_site_google(site_id, backfill=False):
     return "ok" if not errors else link.last_error
 
 
-def _site_url(site):
+def _bare(host):
+    return (host or "").lower().removeprefix("www.")
+
+
+def _sister_hosts(site):
+    """Hosts of the other sites in Query Rocket. A shared property (sc-domain:example.com covers shop.example.com
+    too) reports their pages as well; those rows belong to the other site, not this one."""
+    from .models import Site
+    return {s.domain for s in Site.objects.exclude(id=site.id)} - {site.domain}
+
+
+def _site_url(site, prop=None):
     """Search Console may report www and non-www, or http, for one site: file them under the site's own address,
-    so the numbers line up with the crawled pages."""
+    so the numbers line up with the crawled pages. Pages of another Query Rocket site are skipped (None).
+    When the property isn't this site's own (a shop reading sc-domain:example.com), only this site's host is kept,
+    so other hosts in the property are counted once, by the site the property belongs to."""
     from urllib.parse import urlparse
     base = urlparse(site.url)
-    bare = base.netloc.lower().removeprefix("www.")
+    bare = _bare(base.netloc)
+    others = _sister_hosts(site)
+    own = prop is None or prop == f"sc-domain:{bare}" or google._host(prop) == bare
 
     def fix(raw):
         url = normalize_url(raw)
         if not url:
             return None
         p = urlparse(url)
-        if p.netloc.lower().removeprefix("www.") == bare:
+        host = _bare(p.netloc)
+        if host == bare:
             url = p._replace(scheme=base.scheme, netloc=base.netloc.lower()).geturl()
+        elif host in others or not own:
+            return None
         return url
     return fix
 
 
 def _sync_gsc(site, acct, prop, start, end):
-    norm = _site_url(site)
+    norm = _site_url(site, prop)
     # Page x date totals for the tracking window
     daily = defaultdict(lambda: [0, 0, 0.0])  # (url, date) -> clicks, impressions, weighted position
     for row in google.search_analytics(acct, prop, start, end, ["page", "date"]):
@@ -155,8 +173,13 @@ def _sync_gsc(site, acct, prop, start, end):
 def _sync_ga4(site, acct, prop, start, end):
     agg = defaultdict(lambda: [0, 0, 0.0])
     ga_end = date.today() - timedelta(days=1)
-    for row in google.ga4_landing_pages(acct, prop, start, ga_end):
+    # One GA4 property can track several sites (a main site and its shop). Then split the rows by host name,
+    # so each site only gets its own landing pages and nothing is counted twice.
+    shared = GoogleLink.objects.filter(ga4_property=prop).exclude(site=site).exists()
+    for row in google.ga4_landing_pages(acct, prop, start, ga_end, with_host=shared):
         dims, mets = row["dimensionValues"], row["metricValues"]
+        if shared and _bare(dims[2]["value"]) != site.domain:
+            continue
         d = date(int(dims[0]["value"][:4]), int(dims[0]["value"][4:6]), int(dims[0]["value"][6:8]))
         path = _norm_path(dims[1]["value"])
         a = agg[(path, d)]
