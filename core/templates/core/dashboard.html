@@ -11,11 +11,11 @@
 </div>
 
 {% if nav_setup %}
-<div class="setup-nudge"><div><b>Finish setting up Query Rocket</b><br><span class="small muted">{{ nav_setup.left }} step{{ nav_setup.left|pluralize }} left: AI, Google, email, and each site's plugin and profile.</span></div><a class="btn btn-primary" href="{% url 'setup' %}">Continue setup</a></div>
+<div class="setup-nudge"><div><b>Finish setting up Query Rocket</b><br><span class="small muted">{{ nav_setup.left }} step{{ nav_setup.left|pluralize }} left: AI, Google, email, and each site's plugin and profile.</span></div><a class="btn btn-primary" href="{% url 'master_setup' %}">Continue setup</a></div>
 {% endif %}
 
 {% if not ai_enabled %}
-<div class="notice-bar"><span class="dot warning"></span><div>AI is off because no Anthropic API key is set. Crawls and checks still run, and pages are sorted with URL rules instead of AI. {% if request.user.is_staff %}<a href="{% url 'settings' %}#ai">Add your Anthropic key in Settings</a> to turn it on.{% else %}Ask an owner to add the Anthropic key in Settings.{% endif %}</div></div>
+<div class="notice-bar"><span class="dot warning"></span><div>AI is off because no Anthropic API key is set. Crawls and checks still run, and pages are sorted with URL rules instead of AI. {% if request.user.is_superuser %}<a href="{% url 'master_setup' %}#ai">Add your Anthropic key in Master setup</a> to turn it on.{% else %}Ask an owner to add the Anthropic key.{% endif %}</div></div>
 {% endif %}
 
 {% if sites %}

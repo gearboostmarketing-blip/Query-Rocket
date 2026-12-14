@@ -62,6 +62,58 @@ class ProfileForm(forms.Form):
 
 # ---------------------------------------------------------------- Settings page
 
+# Suggested models for each job, best fit first. Provider lists change often: check each provider's
+# models page when updating (last checked Dec 2026). "Other" still takes any model name.
+MODEL_PICKS = {
+    "claude": [("claude-haiku-5-5", "Haiku 5.5", "fast, lowest cost"),
+               ("claude-sonnet-5-5", "Sonnet 5.5", "better writing, mid cost"),
+               ("claude-opus-5-5", "Opus 5.5", "top quality, higher cost"),
+               ("claude-fable-5-2", "Fable 5.2", "most capable, highest cost")],
+    "openai": [("gpt-6-luna", "GPT-6 Luna", "lowest cost"),
+               ("gpt-6.1-terra", "GPT-6.1 Terra", "fast, good all-rounder"),
+               ("gpt-6.2-sol", "GPT-6.2 Sol", "closest to ChatGPT's best answers"),
+               ("gpt-5.5", "GPT-5.5", "older")],
+    "perplexity": [("sonar", "Sonar", "what most Perplexity users get"), ("sonar-pro", "Sonar Pro", "deeper answers, costs more")],
+    "gemini": [("gemini-3.6-flash", "Gemini 3.6 Flash", "what most Gemini users get"),
+               ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "lowest cost"),
+               ("gemini-3.8-flash", "Gemini 3.8 Flash", "most capable Flash")],
+}
+
+
+class ModelSelect(forms.Widget):
+    """A dropdown of suggested models (with what each is good for), the default, and "Other" for any name."""
+
+    def __init__(self, family, recommended="", attrs=None):
+        super().__init__(attrs)
+        self.family, self.recommended, self.default = family, recommended, ""
+
+    def value_from_datadict(self, data, files, name):
+        pick = data.get(name, "")
+        return (data.get(f"{name}__other") or "").strip() if pick == "__other" else pick
+
+    def value_omitted_from_data(self, data, files, name):
+        return name not in data
+
+    def render(self, name, value, attrs=None, renderer=None):
+        from django.utils.html import format_html, format_html_join
+        value = (value or "").strip()
+        picks = MODEL_PICKS[self.family]
+        known = {m for m, _, _ in picks}
+        default_label = next((f"{n}" for m, n, _ in picks if m == self.default), self.default)
+        opts = [("", f"Default ({default_label})" if self.default else "Default", value == "")]
+        for m, n, note in picks:
+            opts.append((m, f"{n} · {note}" + (" · recommended" if m == self.recommended else ""), value == m))
+        other = bool(value) and value not in known
+        opts.append(("__other", "Other model name…", other))
+        aid = (attrs or {}).get("id", f"id_{name}")
+        options = format_html_join("", '<option value="{}"{}>{}</option>',
+                                   ((v, " selected" if sel else "", label) for v, label, sel in opts))
+        return format_html(
+            '<select name="{}" id="{}" data-model-pick>{}</select>'
+            '<input type="text" name="{}__other" value="{}" placeholder="Exact model name" class="model-other"{}>',
+            name, aid, options, name, value if other else "", "" if other else format_html(" hidden"))
+
+
 class _Section(forms.Form):
     """Blank means 'use .env'. Secret fields are never shown back; blank keeps the saved one."""
     section = forms.CharField(widget=forms.HiddenInput)
@@ -71,8 +123,12 @@ class AISettingsForm(_Section):
     anthropic_key = forms.CharField(required=False, label="Anthropic API key",
                                     widget=forms.PasswordInput(attrs={"autocomplete": "off", "placeholder": "sk-ant-…"}))
     clear_anthropic_key = forms.BooleanField(required=False, label="Remove the saved key (go back to .env)")
-    ai_model_profile = forms.CharField(required=False, label="Writing and review model")
-    ai_model_classify = forms.CharField(required=False, label="Page sorting model")
+    ai_model_profile = forms.CharField(required=False, label="Writing and review",
+                                       widget=ModelSelect("claude", "claude-sonnet-5-5"),
+                                       help_text="Writes fixes, reports and checks each other's work. Most of the cost.")
+    ai_model_classify = forms.CharField(required=False, label="Sorting pages",
+                                        widget=ModelSelect("claude", "claude-haiku-5-5"),
+                                        help_text="Quick labelling jobs. The cheapest model is plenty.")
 
 
 class GoogleSettingsForm(_Section):
@@ -119,9 +175,9 @@ class EnginesSettingsForm(_Section):
     perplexity_key = forms.CharField(required=False, label="Perplexity API key", widget=forms.PasswordInput(attrs={"autocomplete": "off"}))
     gemini_key = forms.CharField(required=False, label="Gemini API key", widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
                                  help_text="Google AI Studio. Claude uses your Anthropic key above.")
-    openai_model = forms.CharField(required=False, label="ChatGPT model")
-    perplexity_model = forms.CharField(required=False, label="Perplexity model")
-    gemini_model = forms.CharField(required=False, label="Gemini model")
+    openai_model = forms.CharField(required=False, label="ChatGPT model", widget=ModelSelect("openai", "gpt-6.2-sol"))
+    perplexity_model = forms.CharField(required=False, label="Perplexity model", widget=ModelSelect("perplexity", "sonar"))
+    gemini_model = forms.CharField(required=False, label="Gemini model", widget=ModelSelect("gemini", "gemini-3.6-flash"))
     ai_visibility_runs = forms.IntegerField(required=False, min_value=1, max_value=5, label="Times to ask each question",
                                             help_text="Answers vary; 2 or 3 gives a fair picture")
 

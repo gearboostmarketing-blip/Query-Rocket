@@ -647,6 +647,10 @@ Each client has an SEO plan (Essentials, Growth or Authority), set on their **Ch
 
 On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
 
+### 16. Master setup (owners only)
+
+Keys and connections live under **Operator → Master setup**: the setup checklist, then AI, Google sign-in, Email, Maps and AI engines. Only owners see it. Pick AI models from the dropdowns (each says what it's good for and its cost; **Default** uses the server's `.env`, **Other model name…** takes any name). Everyday **Settings** keeps crawling, autopilot and the team.
+
 ### 15. Inviting and removing people
 
 **Settings → Team → Invite a person.** Enter their email (and name). They get an email with a link to pick their own username and password; the link works once, for 7 days. If email isn't set up, Query Rocket shows the link with a **Copy** button so you can text it. **Resend** sends a fresh link (the old one stops working); **Cancel** kills it.

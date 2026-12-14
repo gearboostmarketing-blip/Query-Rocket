@@ -755,3 +755,9 @@ details.quiet[open] > summary::before { transform: rotate(90deg); }
 tr.edit-row > td { background: var(--accent-soft); padding: 16px; }
 .edit-row-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .edit-row-actions .spacer { flex: 1; }
+
+/* master setup */
+.setup-summary > summary { cursor: pointer; list-style: none; }
+.setup-summary > summary::-webkit-details-marker { display: none; }
+select[data-model-pick] { width: 100%; }
+.model-other { margin-top: 6px; }

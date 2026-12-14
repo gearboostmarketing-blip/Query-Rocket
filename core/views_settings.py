@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from . import ai, conf, google
 from .crypto import encrypt
 from . import invites, security
-from .forms import (AccountForm, AddUserForm, AISettingsForm, CrawlSettingsForm, EmailSettingsForm,
+from .forms import (ModelSelect, AccountForm, AddUserForm, AISettingsForm, CrawlSettingsForm, EmailSettingsForm,
                     EnginesSettingsForm, GoogleSettingsForm, InviteForm, JoinForm, MapsSettingsForm, TeamEditForm)
 from .models import AppSettings, GoogleAccount, GoogleLink, Invite, SecurityEvent, Site, SiteConnector
 
@@ -69,16 +69,16 @@ def setup_steps():
          "why": "Crawls, fixes, and Google syncs run in the background.", "url": ""},
         {"title": "AI connected", "done": has_key and not ai_err,
          "note": ai_err or ("Key saved" if has_key else "Add your Anthropic API key"),
-         "why": "Reads each site, writes fixes, and reviews them.", "url": reverse("settings") + "#ai"},
+         "why": "Reads each site, writes fixes, and reviews them.", "url": reverse("master_setup") + "#ai"},
         {"title": "Google sign-in set up", "done": google.configured(),
          "note": "OAuth client saved" if google.configured() else "Add the OAuth client ID and secret from Google Cloud",
-         "why": "Lets Query Rocket read Search Console and GA4.", "url": reverse("settings") + "#google"},
+         "why": "Lets Query Rocket read Search Console and GA4.", "url": reverse("master_setup") + "#google"},
         {"title": "Google account connected", "done": g_accounts.filter(last_error="").exists(),
          "note": ", ".join(a.email for a in g_accounts) or "Connect the agency Google account",
          "why": "One account with access to every client's Search Console and GA4.", "url": reverse("google_home")},
         {"title": "Weekly report email", "done": email_ready,
          "note": ", ".join(conf.get("REPORT_EMAIL_TO")) if email_ready else "Add recipients and an SMTP server",
-         "why": "Monday summary of what changed and what's waiting.", "url": reverse("settings") + "#email"},
+         "why": "Monday summary of what changed and what's waiting.", "url": reverse("master_setup") + "#email"},
         {"title": "First client site added", "done": n > 0, "note": f"{n} site{'s' if n != 1 else ''}",
          "why": "Adding a site crawls it right away.", "url": reverse("dashboard")},
         {"title": "WordPress plugin connected", "done": n > 0 and connected >= n, "note": f"{connected} of {n} sites",
@@ -95,15 +95,8 @@ def setup_steps():
 
 @login_required
 def setup(request):
-    steps = setup_steps()
-    done = sum(1 for s in steps if s["done"])
-    if request.method == "POST":
-        app = AppSettings.load()
-        app.setup_hidden = request.POST.get("hide") == "1"
-        app.save(update_fields=["setup_hidden"])
-        return redirect("dashboard" if app.setup_hidden else "setup")
-    return render(request, "core/setup.html", {"steps": steps, "done": done, "total": len(steps),
-                                               "pct": round(done / len(steps) * 100), "hidden": AppSettings.load().setup_hidden})
+    """The checklist now lives at the top of Master setup (owners only)."""
+    return redirect("master_setup" if request.user.is_superuser else "dashboard")
 
 
 def setup_progress():
@@ -138,6 +131,9 @@ def _placeholders(form):
     for field, name in DEFAULTS.items():
         if field in form.fields:
             v = getattr(settings, name, "")
+            if isinstance(form.fields[field].widget, ModelSelect):
+                form.fields[field].widget.default = v or ""
+                continue
             if isinstance(v, list):
                 v = ", ".join(v)
             if v not in (None, ""):
@@ -145,64 +141,88 @@ def _placeholders(form):
     return form
 
 
+MASTER = ("ai", "google", "email", "maps", "engines")  # owner-only: keys, sign-ins and mail
+TEAM_SETTINGS = ("crawl",)                               # anyone who can change settings
+
+FORM_CLASSES = {"ai": AISettingsForm, "google": GoogleSettingsForm, "email": EmailSettingsForm,
+                "crawl": CrawlSettingsForm, "maps": MapsSettingsForm, "engines": EnginesSettingsForm}
+
+owner_required = user_passes_test(lambda u: u.is_active and u.is_superuser)
+
+
+def _forms(request, app, keys, section):
+    init = _initial(app)
+    return {k: FORM_CLASSES[k](request.POST if section == k else None,
+                               initial={"section": k} if k == "maps" else {**init, "section": k}) for k in keys}
+
+
+def _save_section(request, app, section, form):
+    d = form.cleaned_data
+    changed = []
+    if section == "ai":
+        if d["clear_anthropic_key"]:
+            app.anthropic_key_enc = ""
+        elif d["anthropic_key"].strip():
+            app.anthropic_key_enc = encrypt(d["anthropic_key"].strip())
+        changed = ["anthropic_key_enc", "ai_model_profile", "ai_model_classify"]
+    elif section == "google":
+        if d["google_client_secret"].strip():
+            app.google_client_secret_enc = encrypt(d["google_client_secret"].strip())
+        if d.get("pagespeed_key", "").strip():
+            app.pagespeed_key_enc = encrypt(d["pagespeed_key"].strip())
+        changed = ["google_client_id", "google_client_secret_enc", "pagespeed_key_enc"]
+    elif section == "email":
+        if d["smtp_password"]:
+            app.smtp_password_enc = encrypt(d["smtp_password"])
+        app.smtp_tls = d["smtp_tls"]
+        changed = ["report_email_to", "email_from", "smtp_host", "smtp_port", "smtp_user", "smtp_password_enc", "smtp_tls"]
+    elif section == "crawl":
+        changed = ["crawl_interval_days", "crawl_delay_seconds", "default_max_pages", "fix_max_per_run"]
+    elif section in ("maps", "engines"):
+        for field, store in SECRETS.items():
+            if d.get(field, "").strip():
+                setattr(app, store, encrypt(d[field].strip()))
+                changed.append(store)
+        if section == "engines":
+            changed += ["openai_model", "perplexity_model", "gemini_model", "ai_visibility_runs"]
+    for field in changed:
+        if field in d and field in DEFAULTS:
+            v = d[field]
+            setattr(app, field, v.strip() if isinstance(v, str) else v)
+    _save(app, request, changed)
+    if section in MASTER:
+        security.action(request, f"Changed master setup: {section}")
+
+
+def _post(request, app, forms, url_name):
+    section = request.POST.get("section", "")
+    form = forms.get(section)
+    if form is not None and form.is_valid():
+        _save_section(request, app, section, form)
+        messages.success(request, "Saved.")
+        return redirect(reverse(url_name) + f"#{section}")
+    messages.error(request, "Check the highlighted fields.")
+    return None
+
+
 @login_required
 @staff_required
 def settings_page(request):
+    """Day-to-day settings for anyone who can change settings: crawling, autopilot, team."""
     app = AppSettings.load()
     section = request.POST.get("section", "")
-    forms = {
-        "ai": AISettingsForm(request.POST if section == "ai" else None, initial={**_initial(app), "section": "ai"}),
-        "google": GoogleSettingsForm(request.POST if section == "google" else None, initial={**_initial(app), "section": "google"}),
-        "email": EmailSettingsForm(request.POST if section == "email" else None, initial={**_initial(app), "section": "email"}),
-        "crawl": CrawlSettingsForm(request.POST if section == "crawl" else None, initial={**_initial(app), "section": "crawl"}),
-        "maps": MapsSettingsForm(request.POST if section == "maps" else None, initial={"section": "maps"}),
-        "engines": EnginesSettingsForm(request.POST if section == "engines" else None, initial={**_initial(app), "section": "engines"}),
-    }
+    forms = _forms(request, app, TEAM_SETTINGS, section)
     if request.method == "POST":
         if section == "autopilot":
             app.autopilot_paused = request.POST.get("paused") == "1"
             _save(app, request, ["autopilot_paused"])
             messages.success(request, "Autopilot is paused on every site." if app.autopilot_paused else "Autopilot resumed.")
             return redirect(reverse("settings") + "#autopilot")
-        form = forms.get(section)
-        if form is not None and form.is_valid():
-            d = form.cleaned_data
-            changed = []
-            if section == "ai":
-                if d["clear_anthropic_key"]:
-                    app.anthropic_key_enc = ""
-                elif d["anthropic_key"].strip():
-                    app.anthropic_key_enc = encrypt(d["anthropic_key"].strip())
-                changed = ["anthropic_key_enc", "ai_model_profile", "ai_model_classify"]
-            elif section == "google":
-                if d["google_client_secret"].strip():
-                    app.google_client_secret_enc = encrypt(d["google_client_secret"].strip())
-                if d.get("pagespeed_key", "").strip():
-                    app.pagespeed_key_enc = encrypt(d["pagespeed_key"].strip())
-                changed = ["google_client_id", "google_client_secret_enc", "pagespeed_key_enc"]
-            elif section == "email":
-                if d["smtp_password"]:
-                    app.smtp_password_enc = encrypt(d["smtp_password"])
-                app.smtp_tls = d["smtp_tls"]
-                changed = ["report_email_to", "email_from", "smtp_host", "smtp_port", "smtp_user", "smtp_password_enc", "smtp_tls"]
-            elif section == "crawl":
-                changed = ["crawl_interval_days", "crawl_delay_seconds", "default_max_pages", "fix_max_per_run"]
-            elif section in ("maps", "engines"):
-                for field, store in SECRETS.items():
-                    if d.get(field, "").strip():
-                        setattr(app, store, encrypt(d[field].strip()))
-                        changed.append(store)
-                if section == "engines":
-                    changed += ["openai_model", "perplexity_model", "gemini_model", "ai_visibility_runs"]
-            for field in changed:
-                if field in d and field in DEFAULTS:
-                    v = d[field]
-                    setattr(app, field, v.strip() if isinstance(v, str) else v)
-            _save(app, request, changed)
-            messages.success(request, "Saved.")
-            return redirect(reverse("settings") + f"#{section}")
-        messages.error(request, "Check the highlighted fields.")
-
+        if section in MASTER:
+            return redirect("master_setup")
+        r = _post(request, app, forms, "settings")
+        if r:
+            return r
     for f in forms.values():
         _placeholders(f)
     return render(request, "core/settings.html", {
@@ -211,10 +231,35 @@ def settings_page(request):
         "removed": User.objects.filter(is_active=False).order_by("first_name", "username"),
         "invites": Invite.objects.filter(accepted_at__isnull=True).select_related("invited_by"),
         "fresh_link": request.session.pop("invite_link", None),
+        "paused": bool(conf.get("AUTOPILOT_PAUSED")), "paused_by_env": bool(settings.AUTOPILOT_PAUSED) and app.autopilot_paused is None,
+    })
+
+
+@login_required
+@owner_required
+def master_setup(request):
+    """Owner-only: the setup checklist, plus every key, sign-in and mail server Query Rocket uses."""
+    app = AppSettings.load()
+    section = request.POST.get("section", "")
+    forms = _forms(request, app, MASTER, section)
+    if request.method == "POST":
+        if section == "hide":
+            app.setup_hidden = request.POST.get("hide") == "1"
+            app.save(update_fields=["setup_hidden"])
+            return redirect("master_setup")
+        r = _post(request, app, forms, "master_setup")
+        if r:
+            return r
+    for f in forms.values():
+        _placeholders(f)
+    steps = setup_steps()
+    done = sum(1 for st in steps if st["done"])
+    return render(request, "core/master_setup.html", {
+        "forms": forms, "app": app, "tab": "setup",
+        "steps": steps, "done": done, "total": len(steps), "pct": round(done / len(steps) * 100),
         "key_source": conf.source("ANTHROPIC_API_KEY"), "google_secret_source": conf.source("GOOGLE_CLIENT_SECRET"),
         "smtp_password_source": conf.source("EMAIL_HOST_PASSWORD"),
         "key_status": {name: conf.source(name) for name in ("GOOGLE_MAPS_API_KEY", "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "GEMINI_API_KEY")},
-        "paused": bool(conf.get("AUTOPILOT_PAUSED")), "paused_by_env": bool(settings.AUTOPILOT_PAUSED) and app.autopilot_paused is None,
         "redirect_uri": settings.GOOGLE_REDIRECT_URI, "models_now": (conf.get("AI_MODEL_PROFILE"), conf.get("AI_MODEL_CLASSIFY")),
     })
 
@@ -226,7 +271,7 @@ def _save(app, request, fields):
 
 
 @login_required
-@staff_required
+@owner_required
 @require_POST
 def settings_test(request, what):
     if what == "ai":
@@ -243,7 +288,7 @@ def settings_test(request, what):
                 messages.success(request, "AI works: the key and both models answered.")
             except Exception as exc:
                 messages.error(request, ai.explain_error(exc))
-        return redirect(reverse("settings") + "#ai")
+        return redirect(reverse("master_setup") + "#ai")
     if what == "email":
         to = request.user.email or (conf.get("REPORT_EMAIL_TO") or [None])[0]
         if not to:
@@ -256,7 +301,7 @@ def settings_test(request, what):
                                  " (No SMTP server is set, so it only went to the server log.)"))
             except Exception as exc:
                 messages.error(request, f"Couldn't send: {exc}")
-        return redirect(reverse("settings") + "#email")
+        return redirect(reverse("master_setup") + "#email")
     return redirect("settings")
 
 

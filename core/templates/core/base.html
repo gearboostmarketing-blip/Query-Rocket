@@ -74,9 +74,7 @@
         {% if request.user.is_superuser %}<a href="{% url 'learning' %}" class="{% if n == 'learning' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 1.8 5.4 8 8.6l6.2-3.2z"/><path d="M4.2 6.8v3.6c0 .9 1.7 2 3.8 2s3.8-1.1 3.8-2V6.8"/></svg>
           Learning{% if nav_lessons %}<span class="badge">{{ nav_lessons }}</span>{% endif %}</a>{% endif %}
-        {% if nav_setup %}<a href="{% url 'setup' %}" class="{% if n == 'setup' %}on{% endif %}">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.5 8l1.8 1.8L10.8 6"/></svg>
-          Setup<span class="badge" title="Steps still open">{{ nav_setup.left }} left</span></a>{% endif %}
+        
         {% if request.user.is_staff %}<a href="{% url 'settings' %}" class="{% if n == 'settings' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>
           Settings</a>{% endif %}
@@ -89,6 +87,9 @@
         <a href="{% url 'ops_security' %}" class="{% if n == 'ops_security' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.3 5.2 6.4 3-1.1 5.2-3.4 5.2-6.4v-4z"/></svg>
           Security</a>
+        <a href="{% url 'master_setup' %}" class="{% if n == 'master_setup' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"/><path d="m7.6 8.4 6-6M11.5 4.5l1.8 1.8M9.8 6.2l1.4 1.4"/></svg>
+          Master setup{% if nav_setup %}<span class="badge" title="Steps still open">{{ nav_setup.left }} left</span>{% endif %}</a>
         {% endif %}
 
         {% if nav_sites %}<div class="nav-label">Clients</div>{% endif %}

@@ -760,7 +760,8 @@ class SettingsTests(Base):
         self.client.login(username="jared", password="pw-12345-long")
 
     def post(self, section, **data):
-        return self.client.post("/settings/", {"section": section, **data})
+        url = "/ops/setup/" if section in ("ai", "google", "email", "maps", "engines") else "/settings/"
+        return self.client.post(url, {"section": section, **data})
 
     def test_settings_saved_in_the_app_override_env(self):
         from core import conf
@@ -773,7 +774,7 @@ class SettingsTests(Base):
             self.assertEqual(conf.get("AI_MODEL_CLASSIFY"), settings_mod.AI_MODEL_CLASSIFY, "blank should fall back to .env")
         raw = AppSettings.load().anthropic_key_enc
         self.assertNotIn("sk-ant-test-123", raw, "API key stored in plain text")
-        self.assertNotContains(self.client.get("/settings/"), "sk-ant-test-123")
+        self.assertNotContains(self.client.get("/ops/setup/"), "sk-ant-test-123")
         # Saving again with the key field blank keeps it
         self.post("ai", anthropic_key="", ai_model_profile="", ai_model_classify="")
         self.assertEqual(conf.get("ANTHROPIC_API_KEY"), "sk-ant-test-123")
@@ -853,12 +854,39 @@ class SettingsTests(Base):
         self.assertNotIn("jared@gearboost.test", conf.get("REPORT_EMAIL_TO"))
 
     def test_setup_checklist_and_dashboard_nudge(self):
-        r = self.client.get("/setup/")
+        self.assertRedirects(self.client.get("/setup/"), "/ops/setup/", fetch_redirect_response=False)
+        r = self.client.get("/ops/setup/")
         self.assertContains(r, "Background worker running")
         self.assertContains(r, "First client site added")
         self.assertContains(self.client.get("/"), "Finish setting up Query Rocket")
-        self.client.post("/setup/", {"hide": "1"})
+        self.client.post("/ops/setup/", {"section": "hide", "hide": "1"})
         self.assertNotContains(self.client.get("/"), "Finish setting up Query Rocket")
+
+    def test_master_setup_is_owners_only(self):
+        from core import conf
+        User.objects.create_user("tristan", "t@x.com", "pw-12345-long", is_staff=True)
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.assertEqual(self.client.get("/settings/").status_code, 200)  # day-to-day settings still open to staff
+        self.assertNotContains(self.client.get("/settings/"), "Anthropic API key")
+        self.assertNotEqual(self.client.get("/ops/setup/").status_code, 200)
+        self.client.post("/ops/setup/", {"section": "ai", "anthropic_key": "sk-ant-sneaky", "ai_model_profile": ""})
+        self.client.post("/settings/", {"section": "ai", "anthropic_key": "sk-ant-sneaky", "ai_model_profile": ""})
+        self.client.post("/settings/test/email/")
+        self.assertNotEqual(conf.get("ANTHROPIC_API_KEY"), "sk-ant-sneaky")
+        self.assertNotContains(self.client.get("/"), "Finish setting up Query Rocket")
+
+    def test_model_dropdowns(self):
+        from core import conf
+        r = self.client.get("/ops/setup/")
+        self.assertContains(r, '<select name="ai_model_profile"')
+        self.assertContains(r, "Sonnet 5.5 · better writing, mid cost · recommended")
+        self.assertContains(r, f"Default ({'Sonnet 5.5' if settings_mod.AI_MODEL_PROFILE == 'claude-sonnet-5-5' else settings_mod.AI_MODEL_PROFILE})")
+        self.post("ai", anthropic_key="", ai_model_profile="__other", ai_model_profile__other=" claude-custom-1 ",
+                  ai_model_classify="claude-haiku-5-5")
+        self.assertEqual((conf.get("AI_MODEL_PROFILE"), conf.get("AI_MODEL_CLASSIFY")), ("claude-custom-1", "claude-haiku-5-5"))
+        r = self.client.get("/ops/setup/")
+        self.assertContains(r, 'value="__other" selected')
+        self.assertContains(r, 'value="claude-custom-1"')
 
     def test_fix_records_who_approved(self):
         self.crawl()
