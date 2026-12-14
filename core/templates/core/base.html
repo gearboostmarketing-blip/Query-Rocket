@@ -75,6 +75,16 @@
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>
           Settings</a>{% endif %}
 
+        {% if request.user.is_superuser %}
+        <div class="nav-label">Operator</div>
+        <a href="{% url 'ops_health' %}" class="{% if n == 'ops_health' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8.5h3l1.8-4 3.2 8 1.8-4h3.2"/></svg>
+          Server health{% if ops_alert %}<span class="nav-dot bad" title="Needs a look"></span>{% endif %}</a>
+        <a href="{% url 'ops_security' %}" class="{% if n == 'ops_security' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.3 5.2 6.4 3-1.1 5.2-3.4 5.2-6.4v-4z"/></svg>
+          Security</a>
+        {% endif %}
+
         {% if nav_sites %}<div class="nav-label">Clients</div>{% endif %}
         {% for s in nav_sites %}
           <a class="site-link {% if site and site.id == s.id %}on{% endif %}" href="{% url 'site_detail' s.id %}" data-jump="{{ s.name }}" data-jump-sub="{{ s.domain }}">
@@ -209,6 +219,59 @@
     if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); box.hidden ? openJump() : closeJump(); }
     else if (e.key === "/" && !typing && box.hidden) { e.preventDefault(); openJump(); }
     else if (e.key === "Escape") { closeJump(); setMenu(false); }
+  });
+})();
+(function () {
+  /* Calm feedback: success messages slide in at the bottom and fade, instead of pushing the page down. */
+  var box = document.createElement("div");
+  box.className = "toasts"; box.setAttribute("aria-live", "polite");
+  document.body.appendChild(box);
+  function toast(msg, kind) {
+    var t = document.createElement("div");
+    t.className = "toast" + (kind === "error" ? " error" : "");
+    t.setAttribute("role", "status");
+    t.innerHTML = '<i class="dot"></i><span></span>';
+    t.lastChild.textContent = msg;
+    box.appendChild(t);
+    setTimeout(function () { t.classList.add("out"); setTimeout(function () { t.remove(); }, 300); }, kind === "error" ? 7000 : 4000);
+  }
+  window.qrToast = toast;
+  document.querySelectorAll(".wrap > .flash.success, .wrap > .flash.info").forEach(function (f) { toast(f.textContent.trim()); f.remove(); });
+
+  /* Work through fixes without the page jumping: approve, reject, override and roll back in place. */
+  var INLINE = ["approve", "reject", "override", "rollback"];
+  document.addEventListener("submit", function (e) {
+    var form = e.target, card = form.closest && form.closest("article.fix");
+    var act = form.querySelector && form.querySelector("input[name=action]");
+    if (!card || !act || INLINE.indexOf(act.value) < 0 || e.defaultPrevented || !window.fetch) return;
+    e.preventDefault();
+    card.classList.add("busy");
+    fetch(form.getAttribute("action") || location.href, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
+      .then(function (res) {
+        var doc = new DOMParser().parseFromString(res.html, "text/html");
+        var bad = doc.querySelector(".flash.error, .flash.warning");
+        if (!res.ok || bad || !doc.querySelector(".wrap")) {
+          card.classList.remove("busy");
+          toast(bad ? bad.textContent.trim() : "That didn't go through. Try again.", "error");
+          return;
+        }
+        var ok = doc.querySelector(".flash.success, .flash.info");
+        card.classList.add("leaving");
+        setTimeout(function () {
+          var fresh = doc.querySelector(".wrap");
+          fresh.querySelectorAll(".flash").forEach(function (f) { f.remove(); });
+          var y = window.scrollY;
+          document.querySelector(".wrap").innerHTML = fresh.innerHTML;
+          [".nav", ".tabbar"].forEach(function (sel) {
+            var a = document.querySelector(sel), b = doc.querySelector(sel);
+            if (a && b) a.innerHTML = b.innerHTML;
+          });
+          window.scrollTo(0, y);
+        }, 200);
+        toast(ok ? ok.textContent.trim() : "Done.");
+      })
+      .catch(function () { card.classList.remove("busy"); form.submit(); });
   });
 })();
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("{% url 'service_worker' %}").catch(function () {}); }

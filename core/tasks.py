@@ -200,3 +200,9 @@ def generate_site_fixes(site_id):
 def find_lessons():
     from .learning import find_lessons as run
     return run()
+
+
+@shared_task
+def collect_health():
+    from .ops import collect
+    return collect()

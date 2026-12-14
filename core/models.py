@@ -417,6 +417,7 @@ class AppSettings(models.Model):
     default_max_pages = models.PositiveIntegerField(null=True, blank=True)
     fix_max_per_run = models.PositiveIntegerField(null=True, blank=True)
     autopilot_paused = models.BooleanField(null=True, blank=True)
+    lockdown = models.BooleanField(default=False)  # only owners (superusers) can sign in; autopilot stops
 
     setup_hidden = models.BooleanField(default=False)
     lessons_checked_at = models.DateTimeField(null=True, blank=True)
@@ -565,3 +566,48 @@ class AIAnswer(models.Model):
 
     class Meta:
         ordering = ["prompt_text", "engine", "run"]
+
+
+# ---------------------------------------------------------------- operator console
+
+class HealthSample(models.Model):
+    """One reading every 5 minutes, taken by the worker. Also its heartbeat: no new rows = worker or beat is down."""
+    taken_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    up = models.BooleanField(default=True)          # the public site answered /healthz
+    response_ms = models.PositiveIntegerField(null=True, blank=True)
+    cpu_pct = models.FloatField(null=True, blank=True)
+    mem_pct = models.FloatField(null=True, blank=True)
+    disk_pct = models.FloatField(null=True, blank=True)
+    load1 = models.FloatField(null=True, blank=True)
+    queue_len = models.PositiveIntegerField(null=True, blank=True)
+    db_bytes = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-taken_at"]
+
+
+class SecurityEvent(models.Model):
+    LOGIN_OK, LOGIN_FAILED, LOCKED_OUT, BLOCKED, ACTION = "login_ok", "login_failed", "locked_out", "blocked", "action"
+    KINDS = [(LOGIN_OK, "Signed in"), (LOGIN_FAILED, "Failed sign-in"), (LOCKED_OUT, "Locked out"),
+             (BLOCKED, "Blocked address turned away"), (ACTION, "Security change")]
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    kind = models.CharField(max_length=20, choices=KINDS)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    username = models.CharField(max_length=150, blank=True)  # who it was about (typed name for failures)
+    actor = models.CharField(max_length=150, blank=True)     # who did it, for security changes
+    detail = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-at"]
+        indexes = [models.Index(fields=["kind", "at"])]
+
+
+class BlockedIP(models.Model):
+    ip = models.GenericIPAddressField(unique=True)
+    reason = models.CharField(max_length=200, blank=True)
+    added_by = models.CharField(max_length=150, blank=True)
+    added_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)  # blank = until removed
+
+    class Meta:
+        ordering = ["-added_at"]

@@ -1,0 +1,4 @@
+<nav class="tabs" aria-label="Operator">
+  <a href="{% url 'ops_health' %}" class="{% if tab == 'health' %}on{% endif %}">Server health</a>
+  <a href="{% url 'ops_security' %}" class="{% if tab == 'security' %}on{% endif %}">Security</a>
+</nav>

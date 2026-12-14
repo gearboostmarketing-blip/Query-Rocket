@@ -1,9 +1,14 @@
 from django.urls import path
 
-from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_results, views_settings
+from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_ops, views_results, views_settings
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("healthz", views_ops.healthz, name="healthz"),
+    path("ops/", views_ops.health, name="ops_health"),
+    path("ops/check-now/", views_ops.health_check_now, name="ops_health_check"),
+    path("ops/security/", views_ops.security_page, name="ops_security"),
+    path("ops/security/action/", views_ops.security_action, name="ops_security_action"),
     path("manifest.webmanifest", views_app.manifest, name="manifest"),
     path("sw.js", views_app.service_worker, name="service_worker"),
     path("sites/<int:site_id>/", views.site_detail, name="site_detail"),

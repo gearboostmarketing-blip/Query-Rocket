@@ -20,8 +20,8 @@
       <thead><tr><th></th><th>Fix type</th><th class="num">You approved</th><th class="num">Rejected</th><th class="num">Edited</th><th class="num">Score</th><th class="num">Hurt results</th></tr></thead>
       <tbody>{% for k in kinds %}
       <tr>
-        <td><input type="checkbox" name="kind_{{ k.key }}" {% if k.on %}checked{% endif %} {% if not k.trust.unlocked %}disabled{% endif %} aria-label="{{ k.label }}" style="accent-color:var(--purple)"></td>
-        <td style="min-width:200px">{{ k.label }}<div class="small" style="color:{% if k.trust.unlocked %}var(--green){% else %}var(--orange){% endif %};max-width:46ch">{{ k.why }}</div></td>
+        <td><input type="checkbox" name="kind_{{ k.key }}" {% if k.on %}checked{% endif %} {% if not k.trust.unlocked %}disabled{% endif %} aria-label="{{ k.label }}" ></td>
+        <td style="min-width:200px">{{ k.label }}{% if not k.trust.unlocked %}<span class="mini-bar" title="{{ k.trust.approved }} of 10 approvals"><span style="width:{% widthratio k.trust.approved 10 100 %}%"></span></span>{% endif %}<div class="small" style="color:{% if k.trust.unlocked %}var(--good){% else %}var(--muted){% endif %};max-width:46ch">{{ k.why }}</div></td>
         <td class="num">{{ k.trust.approved }}</td><td class="num">{{ k.trust.rejected }}</td><td class="num">{{ k.trust.edited }}</td>
         <td class="num">{% if k.trust.approved or k.trust.rejected %}{% widthratio k.trust.rate 1 100 %}%{% else %}<span class="muted">–</span>{% endif %}</td>
         <td class="num">{{ k.trust.worse }} of {{ k.trust.measured }}</td>

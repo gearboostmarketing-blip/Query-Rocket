@@ -1,0 +1,105 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Server health{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Operator</h1>
+    <p class="sub">The Query Rocket server itself. Only owners see this. Nothing here touches a client site.</p>
+  </div>
+  <form method="post" action="{% url 'ops_health_check' %}">{% csrf_token %}<button class="btn" type="submit">Check now</button></form>
+</div>
+{% include "core/_ops_tabs.html" %}
+
+{% if r.worst == "bad" %}
+<div class="status-line bad"><i class="dot critical"></i>{{ r.bad }} problem{{ r.bad|pluralize }} need{{ r.bad|pluralize:"s," }} fixing{% if r.warn %}, {{ r.warn }} to check{% endif %}<span class="muted">{% if r.last %}Last reading {{ r.last.taken_at|naturaltime }}{% endif %}</span></div>
+{% elif r.worst == "warn" %}
+<div class="status-line warn"><i class="dot warning"></i>Running, with {{ r.warn }} thing{{ r.warn|pluralize }} to check<span class="muted">{% if r.last %}Last reading {{ r.last.taken_at|naturaltime }}{% endif %}</span></div>
+{% else %}
+<div class="status-line"><i class="dot good"></i>Everything is healthy<span class="muted">{% if r.last %}Last reading {{ r.last.taken_at|naturaltime }}{% endif %}</span></div>
+{% endif %}
+
+<div class="meters">
+  <div class="meter-card">
+    <div class="k">Uptime, 30 days</div>
+    <div class="v">{% if r.uptime.d30 is not None %}{{ r.uptime.d30 }}%{% else %}–{% endif %}</div>
+    <div class="small muted" style="margin-top:6px">24 h {% if r.uptime.d1 is not None %}{{ r.uptime.d1 }}%{% else %}–{% endif %} · 7 d {% if r.uptime.d7 is not None %}{{ r.uptime.d7 }}%{% else %}–{% endif %}</div>
+  </div>
+  <div class="meter-card">
+    <div class="k">Response time</div>
+    <div class="v">{% if r.last.response_ms %}{{ r.last.response_ms }}<small> ms</small>{% else %}–{% endif %}</div>
+    {% if r.spark.ms %}<svg viewBox="0 0 220 36" preserveAspectRatio="none" aria-hidden="true"><path d="{{ r.spark.ms }}"/></svg>{% else %}<div class="none">Builds up over the day</div>{% endif %}
+  </div>
+  <div class="meter-card {% if r.mem.pct >= 95 %}bad{% elif r.mem.pct >= 85 %}warn{% endif %}">
+    <div class="k">Memory</div>
+    <div class="v">{% if r.mem %}{{ r.mem.pct|floatformat:0 }}%<small> of {{ r.mem.total|filesizeformat }}</small>{% else %}–{% endif %}</div>
+    {% if r.spark.mem %}<svg viewBox="0 0 220 36" preserveAspectRatio="none" aria-hidden="true"><path d="{{ r.spark.mem }}"/></svg>{% else %}<div class="none">Builds up over the day</div>{% endif %}
+  </div>
+  <div class="meter-card {% if r.disk.pct >= 92 %}bad{% elif r.disk.pct >= 80 %}warn{% endif %}">
+    <div class="k">Disk</div>
+    <div class="v">{% if r.disk %}{{ r.disk.pct|floatformat:0 }}%<small> · {{ r.disk.free|filesizeformat }} free</small>{% else %}–{% endif %}</div>
+    {% if r.spark.disk %}<svg viewBox="0 0 220 36" preserveAspectRatio="none" aria-hidden="true"><path d="{{ r.spark.disk }}"/></svg>{% else %}<div class="none">Builds up over the day</div>{% endif %}
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <div class="panel-head"><h2>Checks</h2>{% if r.checks %}<button class="linkish small" type="button" data-toggle-ok>Show passing checks</button>{% endif %}</div>
+    <ul class="checklist quiet-ok" id="checks">
+      {% for c in r.checks %}
+      <li class="lvl-{{ c.level }}">
+        {% if c.level == "bad" %}<span class="badge-soft bad">Fix</span>{% elif c.level == "warn" %}<span class="badge-soft warn">Check</span>{% elif c.level == "ok" %}<span class="badge-soft good">OK</span>{% else %}<span class="badge-soft">Note</span>{% endif %}
+        <div><div class="t">{{ c.title }}</div>{% if c.detail %}<div class="d">{{ c.detail }}</div>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if r.worst == "ok" or r.worst == "info" %}<p class="muted small" style="margin:0" data-all-ok>All {{ r.checks|length }} checks pass.</p>{% endif %}
+  </div>
+
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2>Server</h2></div>
+      <dl class="kv">
+        <dt>CPU</dt><dd>{% if r.last.cpu_pct is not None %}{{ r.last.cpu_pct|floatformat:0 }}%{% else %}–{% endif %}{% if r.spark.cpu %} <svg viewBox="0 0 220 36" preserveAspectRatio="none" style="width:110px;height:16px;vertical-align:middle" aria-hidden="true"><path d="{{ r.spark.cpu }}" style="fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke"/></svg>{% endif %}</dd>
+        <dt>Load (1 / 5 / 15 min)</dt><dd>{% if r.load %}{{ r.load.l1 }} / {{ r.load.l5 }} / {{ r.load.l15 }} on {{ r.load.cores }} core{{ r.load.cores|pluralize }}{% else %}–{% endif %}</dd>
+        <dt>Swap</dt><dd>{% if r.mem.swap_pct is not None %}{{ r.mem.swap_pct }}% used{% else %}None set up{% endif %}</dd>
+        <dt>Up since</dt><dd>{{ r.host_uptime_days|floatformat:1 }} days</dd>
+        <dt>HTTPS certificate</dt><dd>{% if r.ssl_days is None %}–{% elif r.ssl_days < 0 %}<span class="down">Expired or invalid</span>{% else %}{{ r.ssl_days|floatformat:0 }} days left{% endif %}</dd>
+        {% if r.version %}<dt>Version</dt><dd><code>{{ r.version }}</code></dd>{% endif %}
+      </dl>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Database &amp; queue</h2></div>
+      <dl class="kv">
+        <dt>Database</dt><dd>{% if r.db.ok %}<span class="up">Answering</span> in {{ r.db.ms }} ms{% else %}<span class="down">Down</span>{% endif %}</dd>
+        {% if r.db.bytes %}<dt>Size</dt><dd>{{ r.db.bytes|filesizeformat }}</dd>{% endif %}
+        {% if r.db.max_connections %}<dt>Connections</dt><dd>{{ r.db.connections }} of {{ r.db.max_connections }}</dd>{% endif %}
+        <dt>Updates</dt><dd>{% if r.db.pending_migrations %}<span class="down">{{ r.db.pending_migrations }} waiting</span>{% else %}Up to date{% endif %}</dd>
+        <dt>Redis</dt><dd>{% if not r.redis.configured %}Not used (local mode){% elif r.redis.ok %}<span class="up">Answering</span> in {{ r.redis.ms }} ms · {{ r.redis.used|filesizeformat }}{% else %}<span class="down">Down</span>{% endif %}</dd>
+        {% if r.redis.ok %}<dt>Jobs waiting</dt><dd>{{ r.redis.queue|intcomma }}</dd>{% endif %}
+      </dl>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Outages, 30 days</h2></div>
+      {% for o in r.outages %}
+        <div class="small" style="padding:4px 0">{{ o.start|date:"M j, g:i A" }} · {% if o.end %}{{ o.minutes }} min{% else %}<span class="down">still down</span>{% endif %}</div>
+      {% empty %}
+        <p class="muted small" style="margin:0">None recorded. The public address is checked every 5 minutes.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var b = document.querySelector("[data-toggle-ok]"), list = document.getElementById("checks"), note = document.querySelector("[data-all-ok]");
+  if (!b) return;
+  b.addEventListener("click", function () {
+    var quiet = list.classList.toggle("quiet-ok");
+    b.textContent = quiet ? "Show passing checks" : "Hide passing checks";
+    if (note) note.hidden = !quiet;
+  });
+})();
+</script>
+{% endblock %}

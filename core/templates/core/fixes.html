@@ -38,7 +38,7 @@
   <header class="fix-head">
     <span class="tag">{{ fix.get_kind_display }}</span>
     <a href="{% url 'page_detail' fix.page_id %}" class="fix-page">{{ fix.page.path }}</a>
-    <span class="fix-meta">{% if fix.decided_user %}{% if fix.decided_by == "override" %}Overridden{% elif fix.status == "rejected" %}Rejected{% else %}Approved{% endif %} by {{ fix.decided_user.first_name|default:fix.decided_user.username }}. {% elif fix.decided_by == "override" %}Overridden by you. {% endif %}{% if fix.human_edited %}Edited by you. {% endif %}{% if fix.status != "proposed" %}{{ fix.get_status_display }}. {% endif %}Confidence {{ fix.confidence|floatformat:2 }}</span>
+    <span class="fix-meta">{% if fix.decided_user %}{% if fix.decided_by == "override" %}Overridden{% elif fix.status == "rejected" %}Rejected{% else %}Approved{% endif %} by {{ fix.decided_user.first_name|default:fix.decided_user.username }}. {% elif fix.decided_by == "override" %}Overridden by you. {% endif %}{% if fix.human_edited %}Edited by you. {% endif %}{% if fix.status != "proposed" %}{{ fix.get_status_display }}. {% endif %}{% widthratio fix.confidence 1 100 %}% confident</span>
   </header>
 
   {% if fix.kind == "image_alt" %}

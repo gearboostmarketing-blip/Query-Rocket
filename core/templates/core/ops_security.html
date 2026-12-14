@@ -1,0 +1,171 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Security{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Operator</h1>
+    <p class="sub">Who's signing in, who's being turned away, and the switches for a bad day.</p>
+  </div>
+</div>
+{% include "core/_ops_tabs.html" %}
+
+{% if lockdown %}<div class="status-line bad"><i class="dot critical"></i>Lockdown is on. Only owners can sign in and autopilot is paused.</div>{% endif %}
+
+<div class="stats">
+  <a class="stat" href="?kind=login_ok#record"><span class="k">Sign-ins, 24 h</span><span class="v">{{ stats.ok }}</span></a>
+  <a class="stat" href="?kind=login_failed#record"><span class="k">Failed sign-ins, 24 h</span><span class="v" {% if stats.failed >= 20 %}style="color:var(--warn)"{% endif %}>{{ stats.failed }}</span></a>
+  <div class="stat"><span class="k">Locked out right now</span><span class="v" {% if stats.locked %}style="color:var(--warn)"{% endif %}>{{ stats.locked }}</span></div>
+  <div class="stat"><span class="k">Blocked addresses</span><span class="v">{{ stats.blocked }}</span></div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <div class="panel-head"><h2>Checks</h2><button class="linkish small" type="button" data-toggle-ok>Show passing checks</button></div>
+    <ul class="checklist quiet-ok" id="checks">
+      {% for c in checks %}
+      <li class="lvl-{{ c.level }}">
+        {% if c.level == "bad" %}<span class="badge-soft bad">Fix</span>{% elif c.level == "warn" %}<span class="badge-soft warn">Check</span>{% elif c.level == "ok" %}<span class="badge-soft good">OK</span>{% else %}<span class="badge-soft">Note</span>{% endif %}
+        <div><div class="t">{{ c.title }}</div>{% if c.detail %}<div class="d">{{ c.detail }}</div>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div>
+    <div class="panel switch-card">
+      <div class="row"><h2>Lockdown</h2>{% if lockdown %}<span class="badge-soft bad">On</span>{% else %}<span class="badge-soft">Off</span>{% endif %}</div>
+      <p>For a suspected break-in: signs out everyone but owners, keeps them out, and pauses autopilot on every site.</p>
+      <form method="post" action="{% url 'ops_security_action' %}" data-confirm="{% if lockdown %}Turn lockdown off? Team members can sign in again.{% else %}Turn on lockdown? Everyone but owners is signed out right away.{% endif %}">{% csrf_token %}
+        <input type="hidden" name="do" value="{% if lockdown %}lockdown_off{% else %}lockdown_on{% endif %}">
+        <button class="btn {% if not lockdown %}btn-danger{% endif %}" type="submit">{% if lockdown %}Turn lockdown off{% else %}Turn on lockdown{% endif %}</button>
+      </form>
+    </div>
+    <div class="panel switch-card">
+      <div class="row"><h2>Autopilot</h2>{% if paused %}<span class="badge-soft warn">Paused everywhere</span>{% else %}<span class="badge-soft good">Running</span>{% endif %}</div>
+      <p>Stops every site from applying fixes on its own. Fixes still get written and wait for you.</p>
+      <form method="post" action="{% url 'ops_security_action' %}">{% csrf_token %}
+        <input type="hidden" name="do" value="{% if paused %}resume{% else %}pause{% endif %}">
+        <button class="btn" type="submit">{% if paused %}Resume autopilot{% else %}Pause autopilot everywhere{% endif %}</button>
+      </form>
+    </div>
+    <div class="panel switch-card">
+      <div class="row"><h2>Sign out everyone</h2></div>
+      <p>Ends every session but yours. Use it after a password leak or a lost laptop.</p>
+      <form method="post" action="{% url 'ops_security_action' %}" data-confirm="Sign out everyone except you?">{% csrf_token %}
+        <input type="hidden" name="do" value="sign_out_everyone">
+        <button class="btn" type="submit">Sign out everyone else</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if locked_now %}
+<div class="panel">
+  <div class="panel-head"><h2>Locked out right now</h2><span class="muted small">8 wrong passwords in 15 minutes locks an address out for 15 minutes.</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Address</th><th class="num">Failures</th><th></th></tr></thead>
+    <tbody>{% for l in locked_now %}<tr><td class="ip">{{ l.ip }}</td><td class="num">{{ l.n }}</td>
+      <td style="text-align:right"><form class="rowform" method="post" action="{% url 'ops_security_action' %}">{% csrf_token %}<input type="hidden" name="do" value="clear_lockout"><input type="hidden" name="ip" value="{{ l.ip }}"><button class="btn btn-sm btn-quiet" type="submit">Let them try again</button></form></td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="grid-2">
+  <div class="panel">
+    <div class="panel-head"><h2>Failed sign-ins by address, 24 h</h2></div>
+    {% if by_ip %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Address</th><th class="num">Failures</th><th>Last</th><th></th></tr></thead>
+      <tbody>{% for f in by_ip %}<tr><td class="ip">{{ f.ip }}{% if f.ip == my_ip %} <span class="tag">You</span>{% endif %}</td><td class="num">{{ f.n }}</td><td class="muted small">{{ f.last|naturaltime }}</td>
+        <td style="text-align:right">{% if f.ip != my_ip %}<form class="rowform" method="post" action="{% url 'ops_security_action' %}">{% csrf_token %}<input type="hidden" name="do" value="block"><input type="hidden" name="ip" value="{{ f.ip }}"><input type="hidden" name="reason" value="{{ f.n }} failed sign-ins"><button class="btn btn-sm btn-quiet" type="submit">Block</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted small" style="margin:0">No failed sign-ins today.</p>{% endif %}
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Failed sign-ins by name, 24 h</h2></div>
+    {% if by_name %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Name typed</th><th class="num">Failures</th><th>Last</th></tr></thead>
+      <tbody>{% for f in by_name %}<tr><td>{{ f.username }}</td><td class="num">{{ f.n }}</td><td class="muted small">{{ f.last|naturaltime }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted small" style="margin:0">None.</p>{% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>Blocked addresses</h2></div>
+  <form class="mini-form" method="post" action="{% url 'ops_security_action' %}" style="margin-bottom:14px">{% csrf_token %}
+    <input type="hidden" name="do" value="block">
+    <div class="field"><label for="b-ip">IP address</label><input id="b-ip" type="text" name="ip" placeholder="203.0.113.7" required></div>
+    <div class="field"><label for="b-reason">Reason</label><input id="b-reason" type="text" name="reason" placeholder="Optional"></div>
+    <div class="field"><label for="b-hours">For</label><select id="b-hours" name="hours"><option value="24">24 hours</option><option value="168">7 days</option><option value="">Until removed</option></select></div>
+    <button class="btn" type="submit">Block</button>
+  </form>
+  {% if blocked %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Address</th><th>Reason</th><th>Added</th><th>Until</th><th></th></tr></thead>
+    <tbody>{% for b in blocked %}<tr><td class="ip">{{ b.ip }}</td><td>{{ b.reason|default:"–" }}</td><td class="muted small">{{ b.added_at|date:"M j" }} by {{ b.added_by }}</td>
+      <td class="muted small">{% if b.expires_at %}{{ b.expires_at|date:"M j, g:i A" }}{% else %}Removed{% endif %}</td>
+      <td style="text-align:right"><form class="rowform" method="post" action="{% url 'ops_security_action' %}">{% csrf_token %}<input type="hidden" name="do" value="unblock"><input type="hidden" name="id" value="{{ b.id }}"><button class="btn btn-sm btn-quiet" type="submit">Unblock</button></form></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted small" style="margin:0">Nothing blocked.</p>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>People</h2><a class="small" href="{% url 'settings' %}#team">Add or remove people in Settings</a></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Name</th><th>Role</th><th>Last sign-in</th><th class="num">Sessions</th><th></th></tr></thead>
+    <tbody>
+    {% for u in people %}
+      <tr>
+        <td><b>{{ u.get_full_name|default:u.username }}</b>{% if u == request.user %} <span class="tag">You</span>{% endif %}<span class="muted small" style="display:block">{{ u.email|default:u.username }}</span></td>
+        <td>{% if not u.is_active %}<span class="badge-soft bad">Locked</span>{% elif u.is_superuser %}Owner{% elif u.is_staff %}Can change settings{% else %}Team{% endif %}</td>
+        <td class="muted small">{% if u.last_login %}{{ u.last_login|naturaltime }}{% else %}Never{% endif %}</td>
+        <td class="num">{% for k, v in sessions.items %}{% if k == u.id %}{{ v }}{% endif %}{% endfor %}</td>
+        <td style="text-align:right;white-space:nowrap">
+          <form class="rowform" method="post" action="{% url 'ops_security_action' %}">{% csrf_token %}<input type="hidden" name="user" value="{{ u.id }}"><input type="hidden" name="do" value="sign_out"><button class="btn btn-sm btn-quiet" type="submit">{% if u == request.user %}Sign out other devices{% else %}Sign out{% endif %}</button></form>
+          {% if u != request.user %}
+          <form class="rowform" method="post" action="{% url 'ops_security_action' %}" {% if u.is_active %}data-confirm="Lock {{ u.username }}? They're signed out and can't sign in until you unlock them."{% endif %}>{% csrf_token %}<input type="hidden" name="user" value="{{ u.id }}"><input type="hidden" name="do" value="{% if u.is_active %}lock{% else %}unlock{% endif %}"><button class="btn btn-sm btn-quiet {% if u.is_active %}btn-danger{% endif %}" type="submit">{% if u.is_active %}Lock{% else %}Unlock{% endif %}</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="panel" id="record">
+  <div class="panel-head">
+    <h2>Sign-in record</h2>
+    <div class="seg">
+      <a href="?#record" class="{% if not kind %}on{% endif %}">All</a>
+      {% for k, label in kinds %}<a href="?kind={{ k }}#record" class="{% if kind == k %}on{% endif %}">{{ label }}</a>{% endfor %}
+    </div>
+  </div>
+  {% if events %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>When</th><th>What</th><th>Who</th><th>Address</th><th>Detail</th></tr></thead>
+    <tbody>{% for e in events %}<tr>
+      <td class="muted small" style="white-space:nowrap">{{ e.at|date:"M j, g:i A" }}</td>
+      <td>{% if e.kind == "login_failed" or e.kind == "locked_out" %}<span class="badge-soft warn">{{ e.get_kind_display }}</span>{% elif e.kind == "blocked" %}<span class="badge-soft bad">{{ e.get_kind_display }}</span>{% elif e.kind == "action" %}<span class="badge-soft accent">{{ e.get_kind_display }}</span>{% else %}<span class="badge-soft">{{ e.get_kind_display }}</span>{% endif %}</td>
+      <td>{{ e.username|default:"–" }}{% if e.actor %}<span class="muted small" style="display:block">by {{ e.actor }}</span>{% endif %}</td>
+      <td class="ip">{{ e.ip|default:"–" }}</td>
+      <td class="muted small">{{ e.detail }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted small" style="margin:10px 0 0">Kept for 180 days. Showing the latest 100.</p>
+  {% else %}<p class="muted small" style="margin:0">Nothing recorded yet. Sign-ins, failures and security changes show here.</p>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var b = document.querySelector("[data-toggle-ok]"), list = document.getElementById("checks");
+  if (b) b.addEventListener("click", function () { b.textContent = list.classList.toggle("quiet-ok") ? "Show passing checks" : "Hide passing checks"; });
+  document.querySelectorAll("form[data-confirm]").forEach(function (f) {
+    f.addEventListener("submit", function (e) { if (!confirm(f.getAttribute("data-confirm"))) e.preventDefault(); });
+  });
+})();
+</script>
+{% endblock %}

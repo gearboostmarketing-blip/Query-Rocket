@@ -1426,3 +1426,80 @@ class RedesignTests(Base):
         self.assertContains(r, f"/sites/{self.site.id}/fixes/")
         self.assertNotContains(r, f"/sites/{self.site.id}/wordpress/")  # not staff
         self.assertEqual(r.context["nav_waiting"], 1)
+
+
+class OperatorConsoleTests(Base):
+    """/ops/: owners only; health readings; security actions and guards."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = User.objects.create_superuser("jared", "j@x.com", "pw-12345-long")
+        self.team = User.objects.create_user("chet", "c@x.com", "pw-12345-long")
+
+    def test_owners_only(self):
+        self.client.login(username="chet", password="pw-12345-long")
+        self.assertEqual(self.client.get("/ops/").status_code, 404)
+        self.assertEqual(self.client.get("/ops/security/").status_code, 404)
+        self.assertEqual(self.client.post("/ops/security/action/", {"do": "sign_out_everyone"}).status_code, 404)
+        self.assertNotContains(self.client.get("/"), "Server health")
+
+    def test_health_page_and_reading(self):
+        from core import ops
+        from core.models import HealthSample
+        ops.collect()
+        self.assertEqual(HealthSample.objects.count(), 1)
+        self.client.login(username="jared", password="pw-12345-long")
+        r = self.client.get("/ops/")
+        self.assertContains(r, "Uptime, 30 days")
+        self.assertContains(r, "Database &amp; queue")
+        self.assertEqual(self.client.get("/healthz").content, b"ok")
+
+    def test_stale_heartbeat_is_flagged(self):
+        from core import ops
+        from core.models import HealthSample
+        s = HealthSample.objects.create(up=True)
+        HealthSample.objects.filter(pk=s.pk).update(taken_at=timezone.now() - timedelta(hours=1))
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=False):
+            titles = [c["title"] for c in ops.report()["checks"] if c["level"] == "bad"]
+        self.assertIn("Worker or scheduler has stopped", titles)
+
+    def test_sign_in_record_and_lockout_event(self):
+        from core.models import SecurityEvent
+        for _ in range(8):
+            self.client.post("/login/", {"username": "jared", "password": "wrong"})
+        self.assertEqual(SecurityEvent.objects.filter(kind=SecurityEvent.LOGIN_FAILED).count(), 8)
+        self.assertEqual(SecurityEvent.objects.filter(kind=SecurityEvent.LOCKED_OUT).count(), 1)
+        cache.clear()
+        self.client.post("/login/", {"username": "jared", "password": "pw-12345-long"})
+        self.assertTrue(SecurityEvent.objects.filter(kind=SecurityEvent.LOGIN_OK, username="jared").exists())
+
+    def test_block_ip_turns_address_away_and_not_yourself(self):
+        from core.models import BlockedIP
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "block", "ip": "127.0.0.1"})
+        self.assertFalse(BlockedIP.objects.exists())  # the test client's own address
+        self.client.post("/ops/security/action/", {"do": "block", "ip": "203.0.113.7", "hours": "24"})
+        self.assertTrue(BlockedIP.objects.filter(ip="203.0.113.7").exists())
+        self.assertEqual(self.client.get("/", REMOTE_ADDR="203.0.113.7").status_code, 403)
+        self.assertEqual(self.client.get("/healthz", REMOTE_ADDR="203.0.113.7").status_code, 200)
+
+    def test_lock_user_and_last_owner_stays_open(self):
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "lock", "user": self.team.id})
+        self.team.refresh_from_db()
+        self.assertFalse(self.team.is_active)
+        self.client.post("/ops/security/action/", {"do": "lock", "user": self.owner.id})
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)
+
+    def test_lockdown_keeps_team_out_and_pauses_autopilot(self):
+        from core import conf
+        team = self.client_class()
+        team.login(username="chet", password="pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+        self.client.post("/ops/security/action/", {"do": "lockdown_on"})
+        self.assertTrue(conf.get("AUTOPILOT_PAUSED"))
+        self.assertRedirects(team.get("/"), "/login/?next=/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        team.login(username="chet", password="pw-12345-long")
+        self.assertEqual(team.get("/").status_code, 302)

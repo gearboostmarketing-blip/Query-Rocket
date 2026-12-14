@@ -9,6 +9,17 @@ def nav(request):
     from .views_settings import setup_progress
     sites = list(Site.objects.only("id", "name", "url").order_by("name")
                  .annotate(nav_waiting=Count("fixes", filter=Q(fixes__status=Fix.PROPOSED))))
-    return {"nav_sites": sites, "nav_waiting": sum(s.nav_waiting for s in sites),
+    ops_alert = False
+    if request.user.is_superuser:
+        from datetime import timedelta
+
+        from django.conf import settings
+        from django.utils import timezone
+
+        from .models import HealthSample
+        last = HealthSample.objects.only("taken_at", "up").first()
+        if not getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+            ops_alert = not last or last.taken_at < timezone.now() - timedelta(minutes=15) or not last.up
+    return {"nav_sites": sites, "ops_alert": ops_alert, "nav_waiting": sum(s.nav_waiting for s in sites),
             "nav_setup": setup_progress(),
             "nav_lessons": Lesson.objects.filter(status=Lesson.SUGGESTED).count() if request.user.is_superuser else 0}
