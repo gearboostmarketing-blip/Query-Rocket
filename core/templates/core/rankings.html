@@ -1,0 +1,49 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Rankings to review · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Rankings to review</h1>
+    <p class="sub">The short list from Search Console: what slipped, what's close to page one, and what gets too few clicks for where it ranks.</p>
+  </div>
+  <div class="actions"><a class="btn btn-quiet" href="{% url 'results' %}?site={{ site.id }}">Open Results</a></div>
+</div>
+
+{% if not r.has_data %}
+<div class="panel empty"><h2>No Search Console data yet</h2><p class="muted">Link Search Console on the Google tab and the lists fill in after the next sync.</p></div>
+{% else %}
+<section class="panel">
+  <div class="panel-head"><h2>Pages that dropped</h2><span class="muted small">Average spot, last 28 days vs the 28 before. 5 or more spots worse.</span></div>
+  {% if r.drops %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Page</th><th class="num">Was</th><th class="num">Now</th><th class="num">Change</th><th class="num">Times shown</th></tr></thead>
+    <tbody>{% for d in r.drops %}<tr><td class="cell-url"><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a></td><td class="num">{{ d.was }}</td><td class="num">{{ d.now }}</td><td class="num down">−{{ d.change }}</td><td class="num">{{ d.impressions|intcomma }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted small" style="margin:10px 0 0">Look for what changed: a title rewritten, content removed, a competitor's new page, or a page Google stopped indexing.</p>
+  {% else %}<p class="muted small" style="margin:0">No big drops. Nice.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Close to page one</h2><span class="muted small">Positions 8 to 15 with real searches behind them.</span></div>
+  {% if r.striking %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Search</th><th>Page</th><th class="num">Spot</th><th class="num">Times shown</th><th class="num">Clicks</th></tr></thead>
+    <tbody>{% for s in r.striking %}<tr><td><b>{{ s.query }}</b></td><td class="cell-url"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td><td class="num">{{ s.position }}</td><td class="num">{{ s.impressions|intcomma }}</td><td class="num">{{ s.clicks }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted small" style="margin:10px 0 0">These are the cheapest wins: a sharper title, a section that answers the search, or a link from a related page.</p>
+  {% else %}<p class="muted small" style="margin:0">Nothing in that range right now.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Too few clicks for the spot</h2><span class="muted small">On page one, but clicked well under the usual rate.</span></div>
+  {% if r.ctr %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Search</th><th>Page</th><th class="num">Spot</th><th class="num">Clicked</th><th class="num">Usual</th></tr></thead>
+    <tbody>{% for s in r.ctr %}<tr><td><b>{{ s.query }}</b></td><td class="cell-url"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td><td class="num">{{ s.position }}</td><td class="num">{{ s.ctr }}%</td><td class="num muted">~{{ s.expected }}%</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted small" style="margin:10px 0 0">The title and description are what people see first. Test a clearer one; Query Rocket can write it from the Fixes tab.</p>
+  {% else %}<p class="muted small" style="margin:0">No outliers.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -5,6 +5,8 @@ Where Google explicitly doesn't care (e.g. multiple H1s), we say so instead of n
 """
 from collections import defaultdict
 
+from django.utils import timezone
+
 from .models import Issue
 from .serp_width import DESCRIPTION_MAX_PX, TITLE_MAX_PX, description_width, title_width
 
@@ -96,6 +98,43 @@ def run_checks(site):
             add(p, "google_canonical_differs", Issue.WARNING, "Google picked a different canonical",
                 f"Google treats {p.google_canonical} as the main version, usually because the pages are near-duplicates.",
                 "google.canonical")
+
+    # ---- site-wide technical facts (robots.txt, llms.txt, HTTPS, AI crawlers, plain-text contact details)
+    tech = site.tech or {}
+    home = next((p for p in indexable if p.path == "/"), None) or (indexable[0] if indexable else None)
+    if tech and home:
+        from datetime import timedelta
+
+        from django.utils.dateparse import parse_datetime
+        changed = parse_datetime(tech.get("robots_changed_at") or "")
+        if changed and changed > timezone.now() - timedelta(days=35):
+            add(home, "robots_changed", Issue.WARNING, "robots.txt changed",
+                f"It changed around {timezone.localtime(changed):%b %-d}. Make sure nothing important is blocked now.",
+                "google.robots")
+        days = tech.get("ssl_days")
+        if days is not None and site.url.startswith("https://"):
+            if days < 0:
+                add(home, "ssl_invalid", Issue.CRITICAL, "HTTPS certificate is invalid or expired",
+                    "Visitors see a security warning. Renew it at the host.", "google.https")
+            elif days < 14:
+                add(home, "ssl_expiring", Issue.CRITICAL if days < 7 else Issue.WARNING,
+                    f"HTTPS certificate expires in {int(days)} days", "It usually renews itself; check the host if it doesn't.",
+                    "google.https")
+        if not tech.get("llms_txt"):
+            add(home, "llms_missing", Issue.NOTICE, "No llms.txt",
+                "A short plain-text summary of the business for AI assistants. Optional, but cheap to add.", "")
+        if tech.get("ai_bots_blocked"):
+            add(home, "ai_bots_blocked", Issue.NOTICE, "robots.txt blocks AI crawlers",
+                "Blocked: " + ", ".join(tech["ai_bots_blocked"]) + ". Fine if that's on purpose; it keeps the site out of those AI answers.", "")
+        if tech.get("has_phone") and not tech.get("phone_in_text"):
+            add(home, "phone_not_in_text", Issue.WARNING, "Phone number isn't in the homepage text",
+                "Put it in plain text (not only an image or button), so people, Google and AI assistants can read it.", "")
+        if tech.get("has_address") and not tech.get("address_in_text"):
+            add(home, "address_not_in_text", Issue.NOTICE, "Street address isn't in the homepage text", "", "")
+    for p in indexable:
+        if p.mixed_content:
+            add(p, "mixed_content", Issue.WARNING, "Loads files over plain http",
+                "\n".join(p.mixed_content[:10]), "google.https")
 
     # ---- mobile speed (PageSpeed Insights)
     for p in indexable:

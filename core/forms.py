@@ -150,6 +150,50 @@ class AddUserForm(forms.Form):
         return u
 
 
+class InviteForm(forms.Form):
+    email = forms.EmailField()
+    name = forms.CharField(required=False, max_length=150, label="Name (optional)")
+    is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+
+    def clean_email(self):
+        from django.contrib.auth.models import User
+        e = self.cleaned_data["email"].strip()
+        if User.objects.filter(email__iexact=e, is_active=True).exists():
+            raise forms.ValidationError("Someone on the team already uses that email.")
+        return e
+
+
+class JoinForm(forms.Form):
+    first_name = forms.CharField(max_length=150, label="First name")
+    last_name = forms.CharField(required=False, max_length=150, label="Last name")
+    username = forms.CharField(max_length=150, help_text="What you'll log in with.")
+    password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), min_length=10,
+                               help_text="At least 10 characters.")
+    password2 = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), label="Password again")
+
+    def clean_username(self):
+        from django.contrib.auth.models import User
+        from django.contrib.auth.validators import UnicodeUsernameValidator
+        u = self.cleaned_data["username"].strip()
+        UnicodeUsernameValidator()(u)
+        if User.objects.filter(username__iexact=u).exists():
+            raise forms.ValidationError("That username is taken. Try another.")
+        return u
+
+    def clean(self):
+        from django.contrib.auth.password_validation import validate_password
+        d = super().clean()
+        p = d.get("password")
+        if p and d.get("password2") != p:
+            self.add_error("password2", "The two passwords don't match.")
+        elif p:
+            try:
+                validate_password(p)
+            except forms.ValidationError as e:
+                self.add_error("password", e)
+        return d
+
+
 class AccountForm(forms.Form):
     first_name = forms.CharField(required=False, max_length=150)
     last_name = forms.CharField(required=False, max_length=150)

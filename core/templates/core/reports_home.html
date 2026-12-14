@@ -1,0 +1,21 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Reports</h1>
+    <p class="sub">{{ month|date:"F Y" }}. Drafted on the 1st; each one is checked by a person before it's emailed.</p>
+  </div>
+</div>
+<div class="panel site-list">
+  <div class="site-head" style="grid-template-columns:minmax(0,1fr) 180px 140px"><span>Client</span><span>Status</span><span></span></div>
+  {% for r in rows %}
+  <a class="site-row" href="{% url 'site_report' r.site.id %}?m={{ month|date:'Y-n' }}" style="grid-template-columns:minmax(0,1fr) 180px 140px">
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ r.site.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ r.site.name }}</span><span class="dom">{{ r.site.get_seo_tier_display }} · {{ r.site.domain }}</span></span></span>
+    <span>{% if not r.rep %}<span class="badge-soft">Not written</span>{% elif r.rep.status == "sent" %}<span class="badge-soft good">Sent {{ r.rep.sent_at|date:"M j" }}</span>{% elif r.rep.status == "approved" %}<span class="badge-soft accent">Ready to send</span>{% else %}<span class="badge-soft warn">Needs a check</span>{% endif %}</span>
+    <span class="muted small">{% if not r.has_emails %}No client email yet{% endif %}</span>
+  </a>
+  {% empty %}<div class="empty"><p class="muted">Add a site first.</p></div>{% endfor %}
+</div>
+{% endblock %}

@@ -45,6 +45,8 @@ def site_checklist(request, site_id):
     entries = list(cl.entries.select_related("assignee", "done_by")) if cl else []
     for e in entries:
         e.auto_status = status.get(e.id)
+        e.href = checklists.link_for(site, e.link) if e.link else ""
+        e.external = e.href.startswith("http")
     history = list(SiteChecklist.objects.filter(site=site).exclude(month=current).values_list("month", flat=True)[:12])
     ap = getattr(site, "autopilot", None)
     return render(request, "core/checklist.html", {
@@ -104,8 +106,11 @@ def checklists_home(request):
         cl = checklists.for_month(site, month)
         checklists.refresh(site, cl)
         rows.append({"site": site, "progress": checklists.progress(cl)})
-    mine = (ChecklistEntry.objects.filter(checklist__month=month, assignee=request.user, done_at=None)
-            .select_related("checklist__site").order_by("checklist__site__name", "order"))
+    mine = list(ChecklistEntry.objects.filter(checklist__month=month, assignee=request.user, done_at=None)
+                .select_related("checklist__site").order_by("checklist__site__name", "order"))
+    for e in mine:
+        e.href = checklists.link_for(e.checklist.site, e.link) if e.link else ""
+        e.external = e.href.startswith("http")
     return render(request, "core/checklists_home.html", {"rows": rows, "mine": mine, "month": month})
 
 
@@ -126,6 +131,8 @@ def checklist_template(request):
             item.tier = request.POST.get("tier") if request.POST.get("tier") in dict(TIERS) else "essentials"
             auto = request.POST.get("auto_check", "")
             item.auto_check = auto if auto in dict(ChecklistTemplateItem.AUTO_CHECKS) else ""
+            link = request.POST.get("link", "")
+            item.link = link if link in dict(ChecklistTemplateItem.LINKS) else ""
             uid = request.POST.get("default_assignee") or None
             item.default_assignee = User.objects.filter(id=uid, is_active=True).first() if uid else None
             try:
@@ -154,5 +161,5 @@ def checklist_template(request):
     return render(request, "core/checklist_template.html", {
         "by_tier": by_tier,
         "categories": ChecklistTemplateItem.CATEGORIES[:8], "autos": ChecklistTemplateItem.AUTO_CHECKS, "people": _people(),
-        "tiers": TIERS,
+        "tiers": TIERS, "links": ChecklistTemplateItem.LINKS,
     })

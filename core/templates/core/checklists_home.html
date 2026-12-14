@@ -20,7 +20,7 @@
         <button class="tick" type="submit" aria-pressed="false" title="Mark as done"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg><span class="sr-only">{{ e.title }}</span></button>
       </form>
       <div class="ci-body">
-        <div class="ci-title">{{ e.title }}</div>
+        <div class="ci-title">{% if e.href %}<a href="{{ e.href }}" {% if e.external %}target="_blank" rel="noopener"{% endif %}>{{ e.title }}{% if e.external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% else %}{{ e.title }}{% endif %}</div>
         <div class="ci-meta"><a href="{% url 'site_checklist' e.checklist.site_id %}">{{ e.checklist.site.name }}</a></div>
       </div>
     </li>

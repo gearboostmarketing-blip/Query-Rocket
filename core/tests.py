@@ -1834,3 +1834,234 @@ class ChecklistTests(Base):
         self.client.login(username="tristan", password="pw-12345-long")
         self.assertNotEqual(self.client.get("/checklists/edit/").status_code, 200)
         self.assertEqual(self.client.get(f"/sites/{self.site.id}/checklist/").status_code, 200)
+
+
+class TechChecksTests(Base):
+    """robots.txt changes, llms.txt, AI crawlers, plain-text contact details, mixed content."""
+
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+
+    def test_ai_bot_parsing(self):
+        from core.site_tech import blocked_ai_bots
+        txt = "User-agent: *\nDisallow: /wp-admin/\n\nUser-agent: GPTBot\nDisallow: /\n\nUser-agent: ClaudeBot\nAllow: /\n"
+        self.assertEqual(blocked_ai_bots(txt), ["GPTBot"])
+        self.assertEqual(blocked_ai_bots("User-agent: *\nDisallow: /\n"), [])  # a blanket block isn't an AI rule
+
+    def test_robots_change_and_contact_details_become_issues(self):
+        from core.checks import run_checks
+        from core.site_tech import check_site_tech
+        self.site.profile = {**PROFILE, "phone": "(252) 555-0101"}
+        self.site.save()
+        check_site_tech(self.site)
+        first = self.site.tech
+        self.assertTrue(first["robots_found"])
+        self.assertFalse(first["llms_txt"])
+        self.site.tech = {**first, "robots_hash": "something-else", "robots_text": "User-agent: *\nDisallow:\n"}
+        self.site.save()
+        check_site_tech(self.site)
+        self.assertTrue(self.site.tech["robots_changed_at"])
+        run_checks(self.site)
+        codes = set(self.site.issues.values_list("code", flat=True))
+        self.assertIn("robots_changed", codes)
+        self.assertIn("llms_missing", codes)
+
+    def test_mixed_content_found_by_analyzer(self):
+        from core.analyzer import extract
+        html = '<html><body><img src="http://x.test/a.jpg" alt="a"><script src="https://x.test/b.js"></script></body></html>'
+        self.assertEqual(extract(html, "https://x.test/", "x.test")["mixed_content"], ["http://x.test/a.jpg"])
+
+
+class RankingFlagTests(Base):
+    def test_drops_striking_and_ctr(self):
+        from datetime import date, timedelta
+
+        from core import rankings
+        from core.models import PageDaily, QueryStat
+        end = date(2026, 12, 10)
+        for i in range(56):
+            d = end - timedelta(days=i)
+            pos = 12.0 if i < 28 else 4.0   # recent 28 days much worse
+            PageDaily.objects.create(site=self.site, url=f"{BASE}/brakes/", date=d, clicks=1, impressions=10, position=pos)
+        QueryStat.objects.create(site=self.site, url=f"{BASE}/brakes/", query="brake repair kinston", clicks=6, impressions=300, position=9.4)  # 2%: normal for spot 9
+        QueryStat.objects.create(site=self.site, url=f"{BASE}/", query="auto repair kinston", clicks=3, impressions=900, position=2.1)
+        f = rankings.flags(self.site)
+        self.assertEqual(f["drops"][0]["url"], f"{BASE}/brakes/")
+        self.assertEqual(f["drops"][0]["change"], 8.0)
+        self.assertEqual([s["query"] for s in f["striking"]], ["brake repair kinston"])
+        self.assertEqual([s["query"] for s in f["ctr"]], ["auto repair kinston"])  # 0.3% at spot 2
+
+    def test_ranking_tasks_never_tick_themselves(self):
+        from core import checklists
+        from core.models import QueryStat
+        QueryStat.objects.create(site=self.site, url=f"{BASE}/", query="x y", clicks=0, impressions=50, position=9)
+        Autopilot.objects.create(site=self.site, enabled=True)
+        self.site.seo_tier = "growth"
+        self.site.save()
+        cl = checklists.for_month(self.site)
+        status = checklists.refresh(self.site, cl)
+        e = cl.entries.get(auto_check="striking")
+        self.assertIsNone(status[e.id][0])
+        e.refresh_from_db()
+        self.assertIsNone(e.done_at)
+        self.assertEqual(checklists.link_for(self.site, "rankings"), f"/sites/{self.site.id}/rankings/")
+        self.assertTrue(checklists.link_for(self.site, "gsc_pages").startswith("https://search.google.com/search-console/index"))
+
+
+class MonthlyReportTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.crawl()
+        self.me = User.objects.create_user("chet", password="pw-12345-long", first_name="Chet")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_build_check_and_send(self):
+        from datetime import date
+
+        from django.core import mail
+
+        from core.models import MonthlyReport, PageDaily
+        PageDaily.objects.create(site=self.site, url=f"{BASE}/", date=date(2026, 11, 5), clicks=40, impressions=900, position=6.0)
+        PageDaily.objects.create(site=self.site, url=f"{BASE}/", date=date(2026, 10, 5), clicks=20, impressions=700, position=8.0)
+        url = f"/sites/{self.site.id}/report/action/"
+        self.client.post(url, {"m": "2026-11", "do": "build"})
+        rep = MonthlyReport.objects.get(site=self.site, month=date(2026, 11, 1))
+        self.assertEqual(rep.data["search"]["clicks"]["now"], 40)
+        self.assertEqual(rep.data["search"]["clicks"]["change"]["pct"], 100)
+        self.assertIn("40 clicks", rep.summary)  # AI off: the plain template
+        self.client.post(url, {"m": "2026-11", "do": "send"})
+        self.assertEqual(len(mail.outbox), 0)  # not approved yet
+        self.client.post(url, {"m": "2026-11", "do": "approve"})
+        self.client.post(url, {"m": "2026-11", "do": "send"})
+        self.assertEqual(len(mail.outbox), 0)  # no client email yet
+        self.client.post(url, {"m": "2026-11", "do": "emails", "emails": "owner@joesauto.test"})
+        self.client.post(url, {"m": "2026-11", "do": "send"})
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["owner@joesauto.test"])
+        self.assertIn("November 2026", mail.outbox[0].subject)
+        rep.refresh_from_db()
+        self.assertEqual((rep.status, rep.approved_by), ("sent", self.me))
+        r = self.client.get(f"/sites/{self.site.id}/report/?m=2026-11")
+        self.assertContains(r, "Sent")
+
+    def test_editing_after_approval_needs_another_check(self):
+        from datetime import date
+
+        from core.models import MonthlyReport
+        url = f"/sites/{self.site.id}/report/action/"
+        self.client.post(url, {"m": "2026-11", "do": "build"})
+        self.client.post(url, {"m": "2026-11", "do": "approve"})
+        self.client.post(url, {"m": "2026-11", "do": "save", "summary": "New words.", "next_steps": ""})
+        rep = MonthlyReport.objects.get(site=self.site, month=date(2026, 11, 1))
+        self.assertEqual((rep.status, rep.summary), ("draft", "New words."))
+        self.assertContains(self.client.get("/reports/?m=2026-11"), "Needs a check")
+
+
+@override_settings(STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})
+class TeamTests(TestCase):
+    """Invites by email, and restoring or deleting removed people."""
+
+    def setUp(self):
+        self.owner = User.objects.create_superuser("jared", "jared@gearboost.test", "pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+
+    def _invite(self, email="tristan@gearboost.test", **extra):
+        from django.core import mail
+        self.client.post("/settings/invites/", {"email": email, "name": "Tristan Lee", **extra})
+        return re.search(r"https?://\S+/invite/[\w-]+/", mail.outbox[-1].body).group(0)
+
+    def test_invite_email_lets_them_pick_a_login_once(self):
+        from django.core import mail
+        from core.models import Invite
+        url = self._invite(is_staff="on")
+        self.assertEqual(mail.outbox[-1].to, ["tristan@gearboost.test"])
+        inv = Invite.objects.get()
+        self.assertNotIn(url.rstrip("/").rsplit("/", 1)[1], inv.token_hash)  # only a hash is stored
+        self.client.logout()
+        page = self.client.get(url)
+        self.assertContains(page, "Join the team")
+        self.assertContains(page, 'value="tristan"')
+        r = self.client.post(url, {"first_name": "Tristan", "last_name": "Lee", "username": "tristan",
+                                   "password": "orange-tractor-42", "password2": "orange-tractor-42"})
+        self.assertRedirects(r, "/", fetch_redirect_response=False)
+        u = User.objects.get(username="tristan")
+        self.assertEqual((u.email, u.is_staff, u.is_superuser), ("tristan@gearboost.test", True, False))
+        self.assertTrue(u.check_password("orange-tractor-42"))
+        self.client.logout()
+        self.assertContains(self.client.get(url), "Already used", status_code=410)
+
+    def test_bad_expired_and_replaced_links_dont_work(self):
+        from core.models import Invite
+        old = self._invite()
+        new = self._invite()  # inviting the same address again replaces the first link
+        self.assertEqual(Invite.objects.count(), 1)
+        self.client.logout()
+        self.assertEqual(self.client.get(old).status_code, 404)
+        self.assertEqual(self.client.get("/invite/nonsense/").status_code, 404)
+        Invite.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        r = self.client.post(new, {"first_name": "T", "username": "t", "password": "orange-tractor-42",
+                                   "password2": "orange-tractor-42"})
+        self.assertEqual(r.status_code, 410)
+        self.assertFalse(User.objects.filter(username="t").exists())
+
+    def test_resend_and_cancel(self):
+        from core.models import Invite
+        first = self._invite()
+        inv = Invite.objects.get()
+        self.client.post(f"/settings/invites/{inv.id}/", {"do": "resend"})
+        from django.core import mail
+        second = re.search(r"https?://\S+/invite/[\w-]+/", mail.outbox[-1].body).group(0)
+        self.assertNotEqual(first, second)
+        self.client.post(f"/settings/invites/{inv.id}/", {"do": "cancel"})
+        self.assertFalse(Invite.objects.exists())
+        self.client.logout()
+        self.assertEqual(self.client.get(second).status_code, 404)
+
+    def test_only_staff_can_invite_and_join_checks_passwords(self):
+        User.objects.create_user("moe", password="pw-12345-long")
+        self.client.login(username="moe", password="pw-12345-long")
+        self.client.post("/settings/invites/", {"email": "x@y.test"})
+        from core.models import Invite
+        self.assertFalse(Invite.objects.exists())
+        self.client.login(username="jared", password="pw-12345-long")
+        url = self._invite()
+        self.client.logout()
+        r = self.client.post(url, {"first_name": "T", "username": "jared", "password": "orange-tractor-42",
+                                   "password2": "different-one-99"})
+        self.assertContains(r, "That username is taken")
+        self.assertContains(r, "don&#x27;t match")
+
+    def test_link_is_shown_to_copy(self):
+        self._invite()
+        self.assertContains(self.client.get("/settings/"), "/invite/")
+        self.assertNotContains(self.client.get("/settings/"), 'id="invite-url"')  # shown once
+
+    def test_restore_and_delete_for_good(self):
+        from core.models import Fix  # noqa: F401  (past work keeps working without the person)
+        aymen = User.objects.create_user("aymen", password="pw-12345-long")
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "aymen"})
+        self.assertTrue(User.objects.filter(id=aymen.id).exists())  # must be removed first
+        self.client.post(f"/settings/users/{aymen.id}/remove/")
+        self.assertContains(self.client.get("/settings/"), "Removed people (1)")
+        self.client.post(f"/settings/users/{aymen.id}/restore/")
+        aymen.refresh_from_db()
+        self.assertTrue(aymen.is_active)
+        self.client.post(f"/settings/users/{aymen.id}/remove/")
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "wrong"})
+        self.assertTrue(User.objects.filter(id=aymen.id).exists())
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "Aymen"})
+        self.assertFalse(User.objects.filter(id=aymen.id).exists())
+
+    def test_staff_cant_touch_owners_or_themselves(self):
+        boss = User.objects.create_superuser("boss", "b@x.test", "pw-12345-long", is_active=False)
+        User.objects.create_user("tristan", password="pw-12345-long", is_staff=True)
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.client.post(f"/settings/users/{boss.id}/restore/")
+        self.client.post(f"/settings/users/{boss.id}/delete/", {"confirm": "boss"})
+        boss.refresh_from_db()
+        self.assertFalse(boss.is_active)
+        self.client.post(f"/settings/users/{self.owner.id}/remove/")
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)

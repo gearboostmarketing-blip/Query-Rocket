@@ -46,12 +46,12 @@
         </button>
       </form>
       <div class="ci-body">
-        <div class="ci-title">{{ e.title }}</div>
+        <div class="ci-title">{% if e.href %}<a href="{{ e.href }}" {% if e.external %}target="_blank" rel="noopener"{% endif %}>{{ e.title }}{% if e.external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% else %}{{ e.title }}{% endif %}</div>
         <div class="ci-meta">
           {% if e.done_at %}
             <span>{% if e.done_auto %}Ticked by Query Rocket{% else %}Done by {{ e.done_by.first_name|default:e.done_by.username|default:"someone" }}{% endif %} {{ e.done_at|naturaltime }}</span>
           {% elif e.auto_status %}
-            {% if e.auto_status.0 %}<span class="badge-soft good">Looks done</span> <span>{{ e.auto_status.1 }}</span>{% else %}<span>{{ e.auto_status.1 }}</span>{% endif %}
+            {% if e.auto_status.0 is True %}<span class="badge-soft good">Looks done</span> <span>{{ e.auto_status.1 }}</span>{% elif e.auto_status.0 is None %}<span class="badge-soft accent">Ready to review</span> <span>{{ e.auto_status.1 }}</span>{% else %}<span>{{ e.auto_status.1 }}</span>{% endif %}
           {% elif e.help %}
             <span>{{ e.help }}</span>
           {% endif %}

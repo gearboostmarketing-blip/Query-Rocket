@@ -19,12 +19,14 @@ PAGE_FIELDS = [
     "status_code", "redirect_to", "response_ms", "title", "meta_description", "meta_robots", "canonical",
     "h1s", "headings", "word_count", "content_text", "footer_text", "image_count", "images_missing_alt",
     "internal_links", "external_link_count", "schema_types", "schema_raw", "seo_plugin", "blocked_by_robots",
+    "mixed_content",
 ]
 DEFAULTS = {
     "status_code": None, "redirect_to": "", "response_ms": None, "title": "", "meta_description": "",
     "meta_robots": "", "canonical": "", "h1s": [], "headings": [], "word_count": 0, "content_text": "",
     "footer_text": "", "image_count": 0, "images_missing_alt": [], "internal_links": [],
     "external_link_count": 0, "schema_types": [], "schema_raw": "", "seo_plugin": "", "blocked_by_robots": False,
+    "mixed_content": [],
 }
 
 
@@ -47,6 +49,9 @@ def crawl_site(self, run_id):
         _crawl(run, site)
         _understand(run, site)
         _sync_wordpress(run, site)
+        run.set_stage("Checking robots.txt, llms.txt and HTTPS")
+        from .site_tech import check_site_tech
+        check_site_tech(site)
         run.set_stage("Checking for issues")
         run.issues_found = run_checks(site)
         run.status = CrawlRun.DONE
@@ -57,8 +62,8 @@ def crawl_site(self, run_id):
         if ap and ap.enabled and not conf.get("AUTOPILOT_PAUSED"):
             from .tasks_autopilot import run_autopilot
             run_autopilot.delay(site.id)
-        elif ai.ai_enabled():
-            generate_site_fixes.delay(site.id)
+        else:
+            generate_site_fixes.delay(site.id)  # with AI off it still makes the code-only fixes
     except Exception as exc:
         log.exception("Crawl %s failed", run_id)
         run.status = CrawlRun.FAILED
@@ -216,3 +221,14 @@ def refresh_checklists():
     from .checklists import for_month, refresh
     for site in Site.objects.all():
         refresh(site, for_month(site))
+
+
+@shared_task
+def build_monthly_reports():
+    """On the 1st: draft last month's report for every site, ready for a person to check and send."""
+    from .reports import build_report
+    for site in Site.objects.all():
+        try:
+            build_report(site)
+        except Exception:
+            log.exception("Report for %s failed", site)

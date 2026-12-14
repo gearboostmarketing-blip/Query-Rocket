@@ -639,6 +639,20 @@ PageSpeed works without a key, but it's rate limited. For a higher limit, create
 
 These need the **Query Rocket Connector 1.3.0** plugin. Upload the new `query-rocket-connector.zip` over the old one (Plugins → Add New → Upload). The connection stays. The WordPress screen in Query Rocket shows **Update to 1.3.0** until it's done. Internal links, 301s and canonicals always wait for your approval; links through a redirect can join autopilot once you've approved 10.
 
+### 13. Monthly checklists and plans
+
+Each client has an SEO plan (Essentials, Growth or Authority), set on their **Checklist** tab. Their monthly list holds that plan's tasks; Growth includes Essentials, Authority includes both. Every task links to where it's done (a Query Rocket screen, the live site, or the right Search Console report). Tasks Query Rocket can confirm show **Looks done**, and tick themselves on autopilot sites. Ranking tasks show **Ready to review** with the short list on **Rankings to review**. Edit tasks and plans under **Checklists → Edit the checklist**.
+
+### 14. Monthly client reports
+
+On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
+
+### 15. Inviting and removing people
+
+**Settings → Team → Invite a person.** Enter their email (and name). They get an email with a link to pick their own username and password; the link works once, for 7 days. If email isn't set up, Query Rocket shows the link with a **Copy** button so you can text it. **Resend** sends a fresh link (the old one stops working); **Cancel** kills it.
+
+**Remove** stops someone logging in but keeps their name on past work. Removed people sit under **Removed people**: **Restore** gives them their old login back; **Delete for good** erases the account after you type their username (their name drops off past fixes, tasks and reports). Only owners can change an owner's account.
+
 ### 12. Fix it yourself
 
 Broken links, redirects and links don't have to wait for the AI. On a site's **Fixes** page, open **Fix it yourself**, choose what to fix, and pick the page from the list (start typing an address). Issues that can be fixed this way also have a **Fix it yourself** link that fills the form in for you.

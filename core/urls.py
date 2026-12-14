@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_results, views_settings
+from . import views, views_app, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
@@ -19,6 +19,10 @@ urlpatterns = [
     path("sites/<int:site_id>/seo-tier/", views_checklists.site_set_tier, name="site_set_tier"),
     path("checklist/item/<int:entry_id>/", views_checklists.checklist_action, name="checklist_action"),
     path("checklists/", views_checklists.checklists_home, name="checklists_home"),
+    path("sites/<int:site_id>/rankings/", views_reports.site_rankings, name="site_rankings"),
+    path("sites/<int:site_id>/report/", views_reports.site_report, name="site_report"),
+    path("sites/<int:site_id>/report/action/", views_reports.site_report_action, name="site_report_action"),
+    path("reports/", views_reports.reports_home, name="reports_home"),
     path("checklists/edit/", views_checklists.checklist_template, name="checklist_template"),
     path("sites/<int:site_id>/status/", views.site_status, name="site_status"),
     path("sites/<int:site_id>/profile/", views.profile_edit, name="profile_edit"),
@@ -50,6 +54,11 @@ urlpatterns = [
     path("settings/test/<str:what>/", views_settings.settings_test, name="settings_test"),
     path("settings/users/add/", views_settings.user_add, name="user_add"),
     path("settings/users/<int:user_id>/remove/", views_settings.user_remove, name="user_remove"),
+    path("settings/users/<int:user_id>/restore/", views_settings.user_restore, name="user_restore"),
+    path("settings/users/<int:user_id>/delete/", views_settings.user_delete, name="user_delete"),
+    path("settings/invites/", views_settings.invite_send, name="invite_send"),
+    path("settings/invites/<int:invite_id>/", views_settings.invite_action, name="invite_action"),
+    path("invite/<str:token>/", views_settings.invite_accept, name="invite_accept"),
     path("account/", views_settings.account, name="account"),
     path("learning/", views_learning.learning, name="learning"),
     path("learning/check/", views_learning.lessons_find, name="lessons_find"),

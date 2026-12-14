@@ -19,7 +19,7 @@ def tiers_for(tier):
 
 def _entry(cl, t, assignee_id=None):
     return ChecklistEntry(checklist=cl, template=t, title=t.title, help=t.help, category=t.category, tier=t.tier,
-                          auto_check=t.auto_check, order=t.order, assignee_id=assignee_id or t.default_assignee_id)
+                          auto_check=t.auto_check, link=t.link, order=t.order, assignee_id=assignee_id or t.default_assignee_id)
 
 KEY_TYPES = ("home", "service", "location", "service_location")
 
@@ -113,7 +113,66 @@ def evaluate(site, month):
     link = getattr(site, "google", None)
     synced = bool(link and link.last_synced_at and link.last_synced_at >= timezone.now() - timedelta(days=7) and not link.last_error)
     out["google_sync"] = (synced, "Synced this week" if synced else ("Not linked" if not link else "Hasn't synced this week"))
+
+    # Site-wide technical facts, read after each crawl.
+    tech = site.tech or {}
+    if tech and crawled:
+        changed = tech.get("robots_changed_at") or ""
+        recent = changed and changed >= (timezone.now() - timedelta(days=35)).isoformat()
+        out["robots"] = (not recent, "Changed recently: check it" if recent else "Unchanged")
+        days = tech.get("ssl_days")
+        mixed = site.pages.exclude(mixed_content=[]).count()
+        ok = days is not None and days >= 14 and not mixed
+        out["ssl"] = (ok, "Valid, no mixed content" if ok else ("Certificate needs attention" if days is None or days < 14 else f"{mixed} page{'s' if mixed != 1 else ''} with mixed content"))
+        out["llms"] = (bool(tech.get("llms_txt")), "In place" if tech.get("llms_txt") else "Not found")
+        blocked = tech.get("ai_bots_blocked") or []
+        out["ai_crawlers"] = (not blocked, "None blocked" if not blocked else "Blocks " + ", ".join(blocked[:3]) + (" and more" if len(blocked) > 3 else "") + ": on purpose?")
+        facts = (not tech.get("has_phone") or tech.get("phone_in_text")) and (not tech.get("has_address") or tech.get("address_in_text"))
+        out["core_facts"] = (bool(facts), "Phone and address readable" if facts else "Phone or address missing from the homepage text")
+
+    # Ranking flags: Query Rocket prepares the list, a person reviews it. Never ticks itself.
+    from . import rankings
+    r = rankings.flags(site)
+    if r["has_data"]:
+        out["rank_drops"] = (None, f"{len(r['drops'])} page{'s' if len(r['drops']) != 1 else ''} dropped 5+ positions" if r["drops"] else "No big drops")
+        out["striking"] = (None, f"{len(r['striking'])} search{'es' if len(r['striking']) != 1 else ''} at positions 8 to 15" if r["striking"] else "None right now")
+        out["ctr"] = (None, f"{len(r['ctr'])} search{'es' if len(r['ctr']) != 1 else ''} getting fewer clicks than expected" if r["ctr"] else "No outliers")
+
+    # The monthly report covers last month, written early this month.
+    from .models import MonthlyReport
+    prev_month = (month - timedelta(days=1)).replace(day=1)
+    rep = MonthlyReport.objects.filter(site=site, month=prev_month).first()
+    out["report_ready"] = (bool(rep and rep.summary.strip()), "Written" if rep and rep.summary.strip() else "Not written yet")
+    qa = bool(rep and rep.status in (MonthlyReport.APPROVED, MonthlyReport.SENT))
+    out["report_qa"] = (qa, ("Sent" if rep.status == MonthlyReport.SENT else "Approved") if qa else "Waiting for a check")
     return out
+
+
+def link_for(site, key):
+    """Where a task is done: a Query Rocket screen, the live site, or the right Search Console report."""
+    from urllib.parse import quote
+
+    from django.urls import reverse
+    internal = {"overview": "site_detail", "fixes": "site_fixes", "issues": "site_issues", "rankings": "site_rankings",
+                "google": "site_google", "map": "site_local", "ai": "site_ai", "connect": "site_connect",
+                "report": "site_report"}
+    if key in internal:
+        return reverse(internal[key], args=[site.id])
+    if key == "results":
+        return reverse("results") + f"?site={site.id}"
+    if key == "site":
+        return site.url
+    if key == "wp_updates":
+        return site.url.rstrip("/") + "/wp-admin/update-core.php"
+    if key == "gbp":
+        return "https://business.google.com/locations"
+    if key.startswith("gsc_"):
+        link = getattr(site, "google", None)
+        prop = link.gsc_property if link and link.gsc_property else ""
+        page = {"gsc_pages": "index", "gsc_manual": "manual-actions", "gsc_sitemaps": "sitemaps", "gsc_cwv": "core-web-vitals",
+                "gsc_performance": "performance/search-analytics", "gsc_links": "links"}[key]
+        return f"https://search.google.com/search-console/{page}" + (f"?resource_id={quote(prop, safe='')}" if prop else "")
+    return ""
 
 
 def refresh(site, cl):
@@ -129,7 +188,7 @@ def refresh(site, cl):
             continue
         passed, why = results[e.auto_check]
         status[e.id] = (passed, why)
-        if auto and passed and not e.done_at:
+        if auto and passed is True and not e.done_at:
             e.done_at, e.done_auto, e.done_by = timezone.now(), True, None
             e.save(update_fields=["done_at", "done_auto", "done_by"])
     return status

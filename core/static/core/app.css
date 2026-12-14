@@ -509,6 +509,8 @@ a.stat:hover { background: var(--bg-hover); }
 .tick:hover { border-color: var(--accent); color: var(--accent-line); }
 .is-done .tick, .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .ci-title { color: var(--text-strong); }
+.ci-title a { color: inherit; }
+.ci-title a:hover { color: var(--accent); }
 .is-done .ci-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .ci-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .tier-pick { margin: 0; }
@@ -533,6 +535,9 @@ a.stat:hover { background: var(--bg-hover); }
   .template-items summary { flex-direction: column; gap: 2px; }
   .tick { width: 24px; height: 24px; }
 }
+
+/* ---------- reports ---------- */
+.report-frame { display: block; width: 100%; min-height: 900px; border: 0; background: #f7f7f5; }
 
 /* ---------- fix it yourself ---------- */
 .manual-add > summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
@@ -734,3 +739,16 @@ a.stat:hover { background: var(--bg-hover); }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) { .rail { transition: none; } }
 @media (display-mode: standalone) { .login { padding-top: calc(24px + env(safe-area-inset-top)); } }
+
+/* team: invites and removed people */
+td.right { text-align: right; }
+.nowrap { white-space: nowrap; }
+.linkish.danger { color: var(--bad); }
+details.quiet > summary { cursor: pointer; list-style: none; color: var(--muted); }
+details.quiet > summary::-webkit-details-marker { display: none; }
+details.quiet > summary::before { content: "›"; display: inline-block; width: 1em; transition: transform .15s; }
+details.quiet[open] > summary::before { transform: rotate(90deg); }
+.invite-link { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; background: var(--accent-soft, var(--hover)); }
+.invite-link-row { display: flex; gap: 8px; margin-top: 8px; }
+.invite-link-row input { flex: 1; min-width: 0; font-size: 13px; }
+.join-intro { margin-bottom: 20px; }
