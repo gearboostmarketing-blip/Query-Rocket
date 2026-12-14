@@ -54,6 +54,7 @@ urlpatterns = [
     path("settings/test/<str:what>/", views_settings.settings_test, name="settings_test"),
     path("settings/users/add/", views_settings.user_add, name="user_add"),
     path("settings/users/<int:user_id>/remove/", views_settings.user_remove, name="user_remove"),
+    path("settings/users/<int:user_id>/edit/", views_settings.user_edit, name="user_edit"),
     path("settings/users/<int:user_id>/restore/", views_settings.user_restore, name="user_restore"),
     path("settings/users/<int:user_id>/delete/", views_settings.user_delete, name="user_delete"),
     path("settings/invites/", views_settings.invite_send, name="invite_send"),
