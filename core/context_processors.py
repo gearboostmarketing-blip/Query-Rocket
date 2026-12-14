@@ -24,5 +24,5 @@ def nav(request):
     from .models import ChecklistEntry
     my_items = ChecklistEntry.objects.filter(checklist__month=month_start(), assignee=request.user, done_at=None).count()
     return {"nav_sites": sites, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
-            "nav_setup": setup_progress(),
+            "nav_setup": setup_progress() if request.user.is_superuser else None,
             "nav_lessons": Lesson.objects.filter(status=Lesson.SUGGESTED).count() if request.user.is_superuser else 0}

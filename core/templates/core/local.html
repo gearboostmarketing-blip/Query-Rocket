@@ -16,7 +16,7 @@
 </div>
 
 {% if not configured %}
-<div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add a Google Maps API key in <a href="{% url 'settings' %}#maps">Settings</a> (Google Cloud, with <b>Places API (New)</b> turned on). The grid uses Google's free ID-only search, so scans cost nothing.</div></div>
+<div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add a Google Maps API key in {% if request.user.is_superuser %}<a href="{% url 'master_setup' %}#maps">Master setup</a>{% else %}Master setup (ask an owner){% endif %} (Google Cloud, with <b>Places API (New)</b> turned on). The grid uses Google's free ID-only search, so scans cost nothing.</div></div>
 {% endif %}
 
 {% if configured and not site.place_id %}

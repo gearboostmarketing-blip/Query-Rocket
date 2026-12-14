@@ -12,7 +12,7 @@
 </div>
 
 {% if not engines %}
-<div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add at least one engine key in <a href="{% url 'settings' %}#engines">Settings</a>: OpenAI (ChatGPT), Perplexity, or Gemini. Claude uses your existing Anthropic key.</div></div>
+<div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>Add at least one engine key in {% if request.user.is_superuser %}<a href="{% url 'master_setup' %}#engines">Master setup</a>{% else %}Master setup (ask an owner){% endif %}: OpenAI (ChatGPT), Perplexity, or Gemini. Claude uses your existing Anthropic key.</div></div>
 {% endif %}
 {% if running %}<div class="crawl-strip"><span>Asking {{ engines|join:", " }}</span><span class="track"><span></span></span><span class="muted">{{ running.progress|default:"Starting" }}</span></div>{% endif %}
 {% if failed %}<div class="flash error">The last scan failed: {{ failed.error }}</div>{% endif %}

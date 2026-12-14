@@ -50,6 +50,7 @@ urlpatterns = [
     path("sites/<int:site_id>/autopilot/run/", views_connect.autopilot_run_now, name="autopilot_run_now"),
     path("report/", views_connect.report_preview, name="report_preview"),
     path("setup/", views_settings.setup, name="setup"),
+    path("ops/setup/", views_settings.master_setup, name="master_setup"),
     path("settings/", views_settings.settings_page, name="settings"),
     path("settings/test/<str:what>/", views_settings.settings_test, name="settings_test"),
     path("settings/users/add/", views_settings.user_add, name="user_add"),
