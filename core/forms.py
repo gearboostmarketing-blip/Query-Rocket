@@ -4,10 +4,24 @@ from .models import Site
 
 
 class SiteForm(forms.ModelForm):
+    client_name = forms.CharField(
+        label="Group with client", required=False, max_length=200,
+        help_text="Optional. For a business with more than one site (like a main site and a shop), give them the same client to see their numbers together.",
+        widget=forms.TextInput(attrs={"list": "client-names", "placeholder": "Leave empty for a single site"}))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         from . import conf
         self.fields["max_pages"].initial = conf.get("CRAWL_MAX_PAGES")
+
+    def save(self, commit=True):
+        site = super().save(commit=commit)
+        name = " ".join((self.cleaned_data.get("client_name") or "").split())
+        if commit and name:
+            from .models import Client
+            site.client = Client.objects.get_or_create(name=name[:200])[0]
+            site.save(update_fields=["client"])
+        return site
 
     class Meta:
         model = Site

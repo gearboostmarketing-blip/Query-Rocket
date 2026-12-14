@@ -31,7 +31,7 @@ def dashboard(request):
         start_crawl(site)
         messages.success(request, f"Added {site.name}. First crawl started.")
         return redirect("site_detail", site_id=site.id)
-    sites = list(Site.objects.select_related("connector", "autopilot").order_by("name").annotate(
+    sites = list(Site.objects.select_related("connector", "autopilot", "client").order_by("name").annotate(
         page_total=_count(Page),
         critical=_count(Issue, severity=Issue.CRITICAL),
         warning=_count(Issue, severity=Issue.WARNING),
@@ -44,7 +44,8 @@ def dashboard(request):
         "critical": sum(s.critical for s in sites),
         "connected": sum(1 for s in sites if getattr(getattr(s, "connector", None), "is_connected", False)),
     }
-    return render(request, "core/dashboard.html", {"sites": sites, "form": form, "summary": summary,
+    from .models import Client
+    return render(request, "core/dashboard.html", {"sites": sites, "form": form, "summary": summary, "clients": Client.objects.all(),
                                                    "ai_enabled": ai.ai_enabled()})
 
 

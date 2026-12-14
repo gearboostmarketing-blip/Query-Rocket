@@ -4,8 +4,23 @@ from django.db import models
 from django.utils import timezone
 
 
+class Client(models.Model):
+    """A business with one or more sites (for example a main site and a separate shop on a subdomain).
+    Its sites are crawled and fixed one by one; their search and analytics numbers can be viewed together."""
+    name = models.CharField(max_length=200, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class Site(models.Model):
     name = models.CharField(max_length=200)
+    client = models.ForeignKey(Client, on_delete=models.SET_NULL, null=True, blank=True, related_name="sites",
+                               help_text="Sites of the same client can be viewed together in Results.")
     url = models.URLField(help_text="Homepage URL, e.g. https://example.com/")
     max_pages = models.PositiveIntegerField(default=500)
     # How pages are fetched. "auto" uses the WordPress plugin whenever it's connected and new enough.

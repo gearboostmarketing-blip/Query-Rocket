@@ -2194,3 +2194,120 @@ class TeamTests(TestCase):
         self.client.post(f"/settings/users/{t.id}/edit/", {"first_name": "T"})
         self.owner.refresh_from_db(); t.refresh_from_db()
         self.assertEqual((self.owner.first_name, t.first_name, t.is_staff), ("", "", True))
+
+
+# ------------------------------------------------------------------ clients with more than one site
+
+class MultiDomainTests(Base):
+    """One business, two WordPress sites (main site + shop subdomain), sharing Google properties."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Client
+        self.gcm = Client.objects.create(name="God's Country Maples")
+        self.main = Site.objects.create(name="God's Country Maples", url="https://godscountrymaples.test/", client=self.gcm)
+        self.shop = Site.objects.create(name="God's Country Maples Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.acct = google.save_account("jared@test.com", "rt", "at", 3600)
+
+    def test_property_guesses_cover_a_shop_on_a_subdomain(self):
+        props = ["sc-domain:godscountrymaples.test", "https://shop.godscountrymaples.test/", "sc-domain:joesauto.test"]
+        # The shop's own URL-prefix property wins; without it, the parent domain property covers the shop.
+        self.assertEqual(google.guess_gsc_property(props, "shop.godscountrymaples.test"), "https://shop.godscountrymaples.test/")
+        self.assertEqual(google.guess_gsc_property(props[:1], "shop.godscountrymaples.test"), "sc-domain:godscountrymaples.test")
+        # The main site never picks the shop's URL-prefix property just because its name contains the domain.
+        self.assertEqual(google.guess_gsc_property(props[1:], "godscountrymaples.test"), "")
+        ga4 = [{"id": "properties/7", "name": "GCM"}]
+        self.assertEqual(google.guess_ga4_property(ga4, {"properties/7": {"godscountrymaples.test"}}, "shop.godscountrymaples.test"), ga4[0])
+        self.assertIsNone(google.guess_ga4_property(ga4, {"properties/7": {"godscountrymaples.test"}}, "maples.test"))
+
+    def test_a_shared_search_console_property_is_split_by_site(self):
+        from core.tasks_google import _sync_gsc
+        day = (date.today() - timedelta(days=5)).isoformat()
+        rows = {("page", "date"): [{"keys": ["https://godscountrymaples.test/giveaway/", day], "clicks": 4, "impressions": 40, "position": 3},
+                                   {"keys": ["https://shop.godscountrymaples.test/product/syrup/", day], "clicks": 9, "impressions": 90, "position": 2},
+                                   {"keys": ["https://blog.godscountrymaples.test/post/", day], "clicks": 1, "impressions": 5, "position": 8}],
+                ("page", "query"): [{"keys": ["https://shop.godscountrymaples.test/product/syrup/", "maple syrup"], "clicks": 9, "impressions": 90, "position": 2}]}
+        with mock.patch.object(google, "search_analytics", lambda a, p, s, e, dims, **k: rows[tuple(dims)]):
+            start, end = date.today() - timedelta(days=30), date.today() - timedelta(days=3)
+            _sync_gsc(self.main, self.acct, "sc-domain:godscountrymaples.test", start, end)
+            _sync_gsc(self.shop, self.acct, "sc-domain:godscountrymaples.test", start, end)
+        main_urls = set(PageDaily.objects.filter(site=self.main).values_list("url", flat=True))
+        shop_urls = set(PageDaily.objects.filter(site=self.shop).values_list("url", flat=True))
+        # Each site gets its own pages; a host no Query Rocket site owns stays with the property's site, as before.
+        self.assertEqual(main_urls, {"https://godscountrymaples.test/giveaway/", "https://blog.godscountrymaples.test/post/"})
+        self.assertEqual(shop_urls, {"https://shop.godscountrymaples.test/product/syrup/"})
+        self.assertFalse(self.main.query_stats.exists())
+        self.assertEqual(self.shop.query_stats.get().query, "maple syrup")
+
+    def test_a_shared_ga4_property_is_split_by_host_name(self):
+        from core.models import AnalyticsDaily
+        from core.tasks_google import _sync_ga4
+        GoogleLink.objects.create(site=self.main, account=self.acct, ga4_property="properties/7")
+        GoogleLink.objects.create(site=self.shop, account=self.acct, ga4_property="properties/7")
+        d = (date.today() - timedelta(days=4)).strftime("%Y%m%d")
+        calls = []
+
+        def landing(acct, prop, start, end, with_host=False):
+            calls.append(with_host)
+            row = lambda path, host, n: {"dimensionValues": [{"value": d}, {"value": path}, {"value": host}],
+                                         "metricValues": [{"value": str(n)}, {"value": str(n)}, {"value": "1"}]}
+            return [row("/", "www.godscountrymaples.test", 10), row("/", "shop.godscountrymaples.test", 25)]
+        with mock.patch.object(google, "ga4_landing_pages", landing):
+            start, end = date.today() - timedelta(days=30), date.today()
+            _sync_ga4(self.main, self.acct, "properties/7", start, end)
+            _sync_ga4(self.shop, self.acct, "properties/7", start, end)
+        self.assertEqual(calls, [True, True], "a shared property must be pulled with the host name")
+        self.assertEqual(AnalyticsDaily.objects.get(site=self.main, path="/").sessions, 10)
+        self.assertEqual(AnalyticsDaily.objects.get(site=self.shop, path="/").sessions, 25)
+
+    def test_results_show_a_client_s_sites_together(self):
+        from django.http import QueryDict
+        from core import explore
+        from core.models import AnalyticsDaily
+        end = date.today() - timedelta(days=explore.SEARCH_LAG)
+        PageDaily.objects.create(site=self.main, url="https://godscountrymaples.test/", date=end, clicks=4, impressions=40, position=3)
+        PageDaily.objects.create(site=self.shop, url="https://shop.godscountrymaples.test/", date=end, clicks=6, impressions=60, position=2)
+        PageDaily.objects.create(site=self.site, url=f"{BASE}/", date=end, clicks=100, impressions=1000, position=1)
+        AnalyticsDaily.objects.create(site=self.shop, path="/", date=end, sessions=8, key_events=2)
+        p = explore.parse(QueryDict(f"site=c{self.gcm.id}&range=7"))
+        self.assertEqual((p.client, p.site), (self.gcm, None))
+        kpis = {k["key"]: k["value"] for k in explore.overview(p)["kpis"]}
+        self.assertEqual((kpis["clicks"], kpis["impressions"], kpis["sessions"]), (10, 100, 8), "other clients leaked in")
+        rows = explore.pages(explore.parse(QueryDict(f"site=c{self.gcm.id}&report=pages&range=7")))["rows"]
+        self.assertEqual(sorted(r["site"] for r in rows), ["God's Country Maples", "God's Country Maples Shop"])
+        User.objects.create_user("jared", password="pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+        page = self.client.get(f"/results/?site=c{self.gcm.id}")
+        self.assertContains(page, "God&#x27;s Country Maples (2 sites)")
+        self.assertContains(page, f'value="c{self.gcm.id}" selected')
+        csv = self.client.get(f"/results/?site=c{self.gcm.id}&format=csv")
+        self.assertIn("gods-country-maples", csv["Content-Disposition"])
+
+    def test_sites_are_grouped_from_the_add_form_and_the_google_page(self):
+        from core.models import Client
+        User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+        with mock.patch("core.views.start_crawl"):
+            self.client.post("/", {"name": "Maple Blog", "url": "https://blog.godscountrymaples.test/", "max_pages": 50,
+                                   "client_name": "  God's Country   Maples "})
+        blog = Site.objects.get(name="Maple Blog")
+        self.assertEqual(blog.client, self.gcm, "an existing client is reused, not duplicated")
+        r = self.client.post(f"/sites/{self.site.id}/google/", {"action": "client", "client": "Joe's Garages"})
+        self.assertEqual(r.status_code, 302)
+        self.site.refresh_from_db()
+        self.assertEqual(self.site.client.name, "Joe's Garages")
+        self.client.post(f"/sites/{self.site.id}/google/", {"action": "client", "client": ""})
+        self.site.refresh_from_db()
+        self.assertIsNone(self.site.client)
+        self.assertFalse(Client.objects.filter(name="Joe's Garages").exists(), "an empty client is cleaned up")
+
+    def test_links_to_the_client_s_other_site_are_checked_against_its_crawl(self):
+        from core.models import Page
+        from core.validators import validate_link
+        Page.objects.create(site=self.shop, url="https://shop.godscountrymaples.test/product/syrup/", status_code=200)
+        ctx = {"url": "https://godscountrymaples.test/giveaway/", "live_urls": []}
+        ok = validate_link("https://shop.godscountrymaples.test/product/syrup/", ctx)
+        self.assertTrue(all(c["ok"] for c in ok), ok)
+        self.assertIn("shop.godscountrymaples.test", ok[0]["check"])
+        gone = validate_link("https://shop.godscountrymaples.test/product/gone/", ctx)
+        self.assertFalse(gone[0]["ok"])

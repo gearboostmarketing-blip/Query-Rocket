@@ -159,14 +159,17 @@ def list_ga4_properties(account):
 
 
 def guess_gsc_property(properties, domain):
-    """Prefer the domain property, then an exact URL-prefix property."""
+    """The best Search Console property for a site: its own domain property, then a URL-prefix property for exactly
+    this host, then the parent domain's property (sc-domain:example.com also covers shop.example.com)."""
+    domain = domain.lower().removeprefix("www.")
     for p in properties:
         if p == f"sc-domain:{domain}":
             return p
     for p in properties:
-        if domain in p:
+        if not p.startswith("sc-domain:") and _host(p) == domain:
             return p
-    return ""
+    parents = [p for p in properties if p.startswith("sc-domain:") and domain.endswith("." + p.removeprefix("sc-domain:"))]
+    return max(parents, key=len) if parents else ""
 
 
 def _host(uri):
@@ -189,10 +192,14 @@ def ga4_stream_hosts(account, properties, limit=150):
 
 
 def guess_ga4_property(properties, stream_hosts, domain):
-    """The GA4 property whose website stream is this domain, or None."""
+    """The GA4 property with a website stream for this domain, or else one for its parent domain (a shop on a
+    subdomain is often tracked by the main site's property), or None."""
     domain = domain.lower().removeprefix("www.")
     for p in properties:
         if domain in stream_hosts.get(p["id"], set()):
+            return p
+    for p in properties:
+        if any(h and domain.endswith("." + h) for h in stream_hosts.get(p["id"], set())):
             return p
     return None
 
@@ -215,13 +222,15 @@ def search_analytics(account, prop, start, end, dimensions, row_limit=25000, max
     return rows
 
 
-def ga4_landing_pages(account, prop, start, end):
-    """Organic search sessions, engaged sessions, and key events per landing page per day."""
+def ga4_landing_pages(account, prop, start, end, with_host=False):
+    """Organic search sessions, engaged sessions, and key events per landing page per day.
+    with_host adds the hostName dimension (third), for a property that tracks more than one site."""
     rows, offset, limit = [], 0, 100000
+    dims = [{"name": "date"}, {"name": "landingPage"}] + ([{"name": "hostName"}] if with_host else [])
     while True:
         data = _call(account, "POST", f"{GA_DATA}/{prop}:runReport", json={
             "dateRanges": [{"startDate": start.isoformat(), "endDate": end.isoformat()}],
-            "dimensions": [{"name": "date"}, {"name": "landingPage"}],
+            "dimensions": dims,
             "metrics": [{"name": "sessions"}, {"name": "engagedSessions"}, {"name": "keyEvents"}],
             "dimensionFilter": {"filter": {"fieldName": "sessionDefaultChannelGroup",
                                            "stringFilter": {"value": "Organic Search"}}},

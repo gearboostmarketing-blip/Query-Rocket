@@ -4,10 +4,12 @@ from datetime import date
 
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
+from django.db.models import Count
 from django.shortcuts import render
+from django.utils.text import slugify
 
 from . import explore
-from .models import Fix, Site
+from .models import Client, Fix, Site
 
 
 def _js(value):
@@ -38,12 +40,21 @@ def _qs(get, **changes):
     return q.urlencode()
 
 
+def _clients():
+    """Clients with two or more sites, for the picker. Each carries its picker value ("c<id>")."""
+    out = list(Client.objects.annotate(n_sites=Count("sites")).filter(n_sites__gte=2))
+    for c in out:
+        c.scope = f"c{c.id}"
+    return out
+
+
 @login_required
 def results(request):
     p = explore.parse(request.GET)
     report = explore.RUN[p.report](p)
     if request.GET.get("format") == "csv":
-        name = f"query-rocket-{p.report}-{(p.site.domain if p.site else 'all-sites')}-{p.start}-to-{p.end}.csv"
+        label = p.site.domain if p.site else (slugify(p.client.name) if p.client else "all-sites")
+        name = f"query-rocket-{p.report}-{label}-{p.start}-to-{p.end}.csv"
         resp = HttpResponse(explore.to_csv(report), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="{name}"'
         return resp
@@ -82,7 +93,8 @@ def results(request):
         keep.append(("report", p.report))
     return render(request, "core/results.html", {
         "p": p, "report": report, "headers": headers, "table": table, "total_rows": len(report["rows"]),
-        "limit": explore.TABLE_LIMIT, "chart": chart, "sites": Site.objects.all(), "reports": explore.REPORTS,
+        "limit": explore.TABLE_LIMIT, "chart": chart, "sites": Site.objects.select_related("client"),
+        "clients": _clients(), "scope": explore.scope_value(p), "reports": explore.REPORTS,
         "ranges": explore.RANGES, "metrics": explore.METRICS, "groups": explore.GROUPS, "kinds": Fix.KINDS,
         "statuses": Fix.STATUSES, "csv_url": "?" + _qs(request.GET) + "&format=csv",
         "tabs": [(k, label, "?" + _qs(request.GET, report=k, sort=None, dir=None)) for k, label in explore.REPORTS],

@@ -34,5 +34,20 @@
   </div>
   <button class="btn btn-primary" type="submit">Save and sync</button>
 </form>
+{% if shared %}
+<p class="muted small" style="max-width:720px;margin-top:10px">This site shares a Google property with {% for s in shared %}{{ s.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}. Query Rocket splits the numbers by address, so each site only gets its own pages and nothing is counted twice.</p>
 {% endif %}
+{% endif %}
+
+<form method="post" class="panel" style="max-width:720px;margin-top:14px">{% csrf_token %}
+  <input type="hidden" name="action" value="client">
+  <h2 style="margin-top:0">Client</h2>
+  <p class="muted">Group sites that belong to one business, like a main site and its shop. Each site is still crawled and fixed on its own; in <a href="{% url 'results' %}">Results</a>, pick the client to see their search and analytics numbers together.</p>
+  <div class="field"><label for="client">Client name</label>
+    <input id="client" name="client" list="client-names" value="{{ site.client.name|default:'' }}" placeholder="God's Country Maples" maxlength="200">
+    <datalist id="client-names">{% for c in clients %}<option value="{{ c.name }}">{% endfor %}</datalist>
+    <span class="help">{% if sisters %}Grouped with {% for s in sisters %}{{ s.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Pick an existing client or type a new name. Leave empty to ungroup.</span>
+  </div>
+  <button class="btn" type="submit">Save client</button>
+</form>
 {% endblock %}

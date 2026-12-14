@@ -136,10 +136,34 @@ def _outbound(value, ctx):
             and p.netloc.lower().removeprefix("www.") != site_host)
 
 
+def _sister_page(value, ctx):
+    """If the link goes to another site of the same client (a main site linking to its shop), that site's name and
+    whether Query Rocket saw the page live in its last crawl. None for any other link."""
+    from urllib.parse import urlparse
+    from .analyzer import normalize_url
+    from .models import Site
+    here = urlparse(ctx.get("url") or "").netloc.lower().removeprefix("www.")
+    there = urlparse(value).netloc.lower().removeprefix("www.")
+    if not here or not there or here == there:
+        return None
+    site = next((s for s in Site.objects.select_related("client").exclude(client=None) if s.domain == here), None)
+    sister = next((s for s in site.client.sites.all() if s.domain == there), None) if site else None
+    if not sister:
+        return None
+    url = normalize_url(value) or value
+    page = sister.pages.filter(url=url, status_code=200, redirect_to="").first()
+    return sister, bool(page and not page.is_noindex)
+
+
 def validate_link(value, ctx):
     live = set(ctx.get("live_urls", []))
     if value == "REMOVE" or value in live:
         return [_c("Replacement is a live page on this site (or removal)", True)]
+    sister = _sister_page(value, ctx) if _outbound(value, ctx) else None
+    if sister:
+        site, ok = sister
+        return [_c(f"Replacement is a live page on {site.domain}, this client's other site", ok,
+                   "" if ok else f"Not live in {site.domain}'s last crawl: crawl it again or pick another page")]
     if _outbound(value, ctx):
         return [_c("Replacement is a valid link to another website", True),
                 _c("Outbound link: check it opens the page you meant", False,

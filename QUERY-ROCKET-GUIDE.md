@@ -585,6 +585,15 @@ On the site page, the purple **What Query Rocket understood** card shows the bus
 2. Pick the site's Search Console property and GA4 property. Click **Save and sync**.
 3. Within a few minutes, **Search performance** shows clicks, impressions, position, organic sessions, and key events, plus **Closest wins**: searches the site ranks 5 to 20 for.
 
+#### A client with more than one site (a main site and a shop)
+
+Some clients run two WordPress sites, like `godscountrymaples.com` and `shop.godscountrymaples.com`. Add each one as its own site, so each is crawled, fixed, and connected to WordPress on its own, then group them:
+
+1. When adding the second site, type the same name in **Group with client**. For a site that's already added, open its **Google data** page and set **Client** at the bottom.
+2. Both sites can use the same Google properties. A Search Console domain property (`sc-domain:godscountrymaples.com`) covers the shop too, and one GA4 property can track both. Query Rocket splits the numbers by address, so each site only gets its own pages and nothing is counted twice.
+3. In **Results**, pick the client in the **Site** menu (under *Clients, all their sites together*) to see their search and analytics numbers combined, with a Site column on the Pages and Searches tables. CSV exports follow the same choice.
+4. A fix that links one site to the other (a giveaway page linking to a shop product) is checked against the other site's last crawl, so a dead shop page is caught before it goes live.
+
 ### 5. Connect WordPress
 
 1. On the client's WordPress: **Plugins → Add New → Upload Plugin**, upload `query-rocket-connector.zip`, **Activate**.

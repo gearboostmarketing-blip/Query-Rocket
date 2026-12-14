@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from . import google
-from .models import GoogleAccount, GoogleLink, Site
+from .models import Client, GoogleAccount, GoogleLink, Site
 from .auth import staff_for_changes
 from .tasks_google import sync_site_google
 
@@ -86,6 +86,14 @@ def site_google(request, site_id):
         link.account = accounts[0]
         link.save(update_fields=["account"])
 
+    if request.method == "POST" and request.POST.get("action") == "client":
+        set_client(site, request.POST.get("client", ""))
+        others = [s.domain for s in site.client.sites.exclude(id=site.id)] if site.client else []
+        messages.success(request, (f"{site.domain} is now part of {site.client.name}"
+                                   + (f", with {', '.join(others)}." if others else ". Add its other sites to the same client.")
+                                   if site.client else f"{site.domain} isn't grouped with a client anymore."))
+        return redirect("site_google", site_id=site.id)
+
     if request.method == "POST":
         link.gsc_property = request.POST.get("gsc_property", "")[:300]
         ga = request.POST.get("ga4_property", "")
@@ -103,10 +111,26 @@ def site_google(request, site_id):
         except google.GoogleError as exc:
             error = str(exc)
     suggested = link.gsc_property or google.guess_gsc_property(gsc, site.domain)
+    sisters = list(site.client.sites.exclude(id=site.id)) if site.client else []
+    shared = [s for s in sisters if getattr(s, "google", None) and (
+        (link.gsc_property and s.google.gsc_property == link.gsc_property) or
+        (link.ga4_property and s.google.ga4_property == link.ga4_property))]
     return render(request, "core/site_google.html", {
         "site": site, "link": link, "accounts": accounts, "gsc": gsc, "ga4": ga4,
         "suggested_gsc": suggested, "error": error, "configured": google.configured(),
+        "clients": Client.objects.all(), "sisters": sisters, "shared": shared,
     })
+
+
+def set_client(site, name):
+    """Put a site under a client by name (created if new), or take it out with an empty name.
+    A client left with no sites is removed."""
+    old = site.client
+    name = " ".join((name or "").split())[:200]
+    site.client = Client.objects.get_or_create(name=name)[0] if name else None
+    site.save(update_fields=["client"])
+    if old and old != site.client and not old.sites.exists():
+        old.delete()
 
 
 @login_required

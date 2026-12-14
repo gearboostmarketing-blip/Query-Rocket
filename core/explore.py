@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from django.db.models import F, FloatField, Sum
 from django.db.models.functions import Cast
 
-from .models import AIScan, AnalyticsDaily, Fix, MapScan, Page, PageDaily, QueryStat, Site
+from .models import AIScan, AnalyticsDaily, Client, Fix, MapScan, Page, PageDaily, QueryStat, Site
 
 REPORTS = [("overview", "Overview"), ("pages", "Pages"), ("queries", "Searches"), ("fixes", "Fixes"),
            ("map", "Map pack"), ("ai", "AI visibility")]
@@ -27,6 +27,7 @@ CSV_LIMIT = 100000
 @dataclass
 class Params:
     site: Site = None
+    client: Client = None   # all of a client's sites together (used when no single site is picked)
     start: date = None
     end: date = None
     prev_start: date = None
@@ -66,8 +67,11 @@ def _num(s):
 
 def parse(get):
     p = Params()
-    if get.get("site"):
-        p.site = Site.objects.filter(id=get.get("site")).first() if str(get.get("site")).isdigit() else None
+    scope = str(get.get("site") or "")
+    if scope.isdigit():
+        p.site = Site.objects.filter(id=scope).first()
+    elif scope.startswith("c") and scope[1:].isdigit():
+        p.client = Client.objects.filter(id=scope[1:]).first()
     p.report = get.get("report") if get.get("report") in dict(REPORTS) else "overview"
     p.range_key = get.get("range") if get.get("range") in dict(RANGES) else "28"
     latest = date.today() - timedelta(days=SEARCH_LAG)
@@ -99,7 +103,29 @@ def parse(get):
 
 
 def _sites(p):
-    return [p.site] if p.site else list(Site.objects.all())
+    if p.site:
+        return [p.site]
+    if p.client:
+        return list(p.client.sites.all())
+    return list(Site.objects.all())
+
+
+def _scope(p, qs):
+    """Limit a queryset with a `site` field to the picked site, the picked client's sites, or leave it (all sites)."""
+    if p.site:
+        return qs.filter(site=p.site)
+    if p.client:
+        return qs.filter(site__client=p.client)
+    return qs
+
+
+def scope_value(p):
+    """The value of the site picker for these params: a site id, "c<client id>", or "" for all sites."""
+    return str(p.site.id) if p.site else (f"c{p.client.id}" if p.client else "")
+
+
+def scope_label(p):
+    return p.site.domain if p.site else (p.client.name if p.client else "all-sites")
 
 
 def _path(url):
@@ -116,16 +142,14 @@ def _pct_change(now, before):
 
 def _search_by_day(p, start, end):
     qs = PageDaily.objects.filter(date__gte=start, date__lte=end)
-    if p.site:
-        qs = qs.filter(site=p.site)
+    qs = _scope(p, qs)
     return {r["date"]: {"clicks": r["c"], "impressions": r["i"], "wpos": r["wpos"]} for r in qs.values("date").annotate(
         wpos=Sum(Cast(F("position"), FloatField()) * F("impressions")), c=Sum("clicks"), i=Sum("impressions"))}
 
 
 def _analytics_by_day(p, start, end):
     qs = AnalyticsDaily.objects.filter(date__gte=start, date__lte=end)
-    if p.site:
-        qs = qs.filter(site=p.site)
+    qs = _scope(p, qs)
     return {r["date"]: {"sessions": r["s"], "key_events": r["k"]} for r in qs.values("date").annotate(s=Sum("sessions"), k=Sum("key_events"))}
 
 
@@ -160,8 +184,7 @@ def overview(p):
         better = None if not change else (change < 0 if key == "position" else change > 0)
         kpis.append({"key": key, "label": label, "value": t_now[key], "before": t_before.get(key), "change": change, "better": better})
     fixes = Fix.objects.filter(applied_at__date__gte=p.start, applied_at__date__lte=p.end)
-    if p.site:
-        fixes = fixes.filter(site=p.site)
+    fixes = _scope(p, fixes)
     marks = {}
     for f in fixes.values("applied_at__date"):
         marks[f["applied_at__date"]] = marks.get(f["applied_at__date"], 0) + 1
@@ -182,8 +205,7 @@ def col(key, label, num=False):
 def pages(p):
     def agg(start, end):
         qs = PageDaily.objects.filter(date__gte=start, date__lte=end)
-        if p.site:
-            qs = qs.filter(site=p.site)
+        qs = _scope(p, qs)
         if p.q:
             qs = qs.filter(url__icontains=p.q)
         return {(r["site"], r["url"]): {"clicks": r["c"], "impressions": r["i"], "wpos": r["wpos"]}
@@ -192,8 +214,7 @@ def pages(p):
     now = agg(p.start, p.end)
     before = agg(p.prev_start, p.prev_end) if p.compare else {}
     ga = AnalyticsDaily.objects.filter(date__gte=p.start, date__lte=p.end)
-    if p.site:
-        ga = ga.filter(site=p.site)
+    ga = _scope(p, ga)
     ga = {(r["site"], r["path"]): {"sessions": r["s"], "key_events": r["k"]} for r in ga.values("site", "path").annotate(s=Sum("sessions"), k=Sum("key_events"))}
     page_info = {(pg["site"], pg["url"]): pg for pg in Page.objects.filter(site__in=_sites(p)).values("site", "url", "page_type", "title")}
     fix_counts = {}
