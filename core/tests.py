@@ -1956,3 +1956,112 @@ class MonthlyReportTests(Base):
         rep = MonthlyReport.objects.get(site=self.site, month=date(2026, 11, 1))
         self.assertEqual((rep.status, rep.summary), ("draft", "New words."))
         self.assertContains(self.client.get("/reports/?m=2026-11"), "Needs a check")
+
+
+@override_settings(STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})
+class TeamTests(TestCase):
+    """Invites by email, and restoring or deleting removed people."""
+
+    def setUp(self):
+        self.owner = User.objects.create_superuser("jared", "jared@gearboost.test", "pw-12345-long")
+        self.client.login(username="jared", password="pw-12345-long")
+
+    def _invite(self, email="tristan@gearboost.test", **extra):
+        from django.core import mail
+        self.client.post("/settings/invites/", {"email": email, "name": "Tristan Lee", **extra})
+        return re.search(r"https?://\S+/invite/[\w-]+/", mail.outbox[-1].body).group(0)
+
+    def test_invite_email_lets_them_pick_a_login_once(self):
+        from django.core import mail
+        from core.models import Invite
+        url = self._invite(is_staff="on")
+        self.assertEqual(mail.outbox[-1].to, ["tristan@gearboost.test"])
+        inv = Invite.objects.get()
+        self.assertNotIn(url.rstrip("/").rsplit("/", 1)[1], inv.token_hash)  # only a hash is stored
+        self.client.logout()
+        page = self.client.get(url)
+        self.assertContains(page, "Join the team")
+        self.assertContains(page, 'value="tristan"')
+        r = self.client.post(url, {"first_name": "Tristan", "last_name": "Lee", "username": "tristan",
+                                   "password": "orange-tractor-42", "password2": "orange-tractor-42"})
+        self.assertRedirects(r, "/", fetch_redirect_response=False)
+        u = User.objects.get(username="tristan")
+        self.assertEqual((u.email, u.is_staff, u.is_superuser), ("tristan@gearboost.test", True, False))
+        self.assertTrue(u.check_password("orange-tractor-42"))
+        self.client.logout()
+        self.assertContains(self.client.get(url), "Already used", status_code=410)
+
+    def test_bad_expired_and_replaced_links_dont_work(self):
+        from core.models import Invite
+        old = self._invite()
+        new = self._invite()  # inviting the same address again replaces the first link
+        self.assertEqual(Invite.objects.count(), 1)
+        self.client.logout()
+        self.assertEqual(self.client.get(old).status_code, 404)
+        self.assertEqual(self.client.get("/invite/nonsense/").status_code, 404)
+        Invite.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        r = self.client.post(new, {"first_name": "T", "username": "t", "password": "orange-tractor-42",
+                                   "password2": "orange-tractor-42"})
+        self.assertEqual(r.status_code, 410)
+        self.assertFalse(User.objects.filter(username="t").exists())
+
+    def test_resend_and_cancel(self):
+        from core.models import Invite
+        first = self._invite()
+        inv = Invite.objects.get()
+        self.client.post(f"/settings/invites/{inv.id}/", {"do": "resend"})
+        from django.core import mail
+        second = re.search(r"https?://\S+/invite/[\w-]+/", mail.outbox[-1].body).group(0)
+        self.assertNotEqual(first, second)
+        self.client.post(f"/settings/invites/{inv.id}/", {"do": "cancel"})
+        self.assertFalse(Invite.objects.exists())
+        self.client.logout()
+        self.assertEqual(self.client.get(second).status_code, 404)
+
+    def test_only_staff_can_invite_and_join_checks_passwords(self):
+        User.objects.create_user("moe", password="pw-12345-long")
+        self.client.login(username="moe", password="pw-12345-long")
+        self.client.post("/settings/invites/", {"email": "x@y.test"})
+        from core.models import Invite
+        self.assertFalse(Invite.objects.exists())
+        self.client.login(username="jared", password="pw-12345-long")
+        url = self._invite()
+        self.client.logout()
+        r = self.client.post(url, {"first_name": "T", "username": "jared", "password": "orange-tractor-42",
+                                   "password2": "different-one-99"})
+        self.assertContains(r, "That username is taken")
+        self.assertContains(r, "don&#x27;t match")
+
+    def test_link_is_shown_to_copy(self):
+        self._invite()
+        self.assertContains(self.client.get("/settings/"), "/invite/")
+        self.assertNotContains(self.client.get("/settings/"), 'id="invite-url"')  # shown once
+
+    def test_restore_and_delete_for_good(self):
+        from core.models import Fix  # noqa: F401  (past work keeps working without the person)
+        aymen = User.objects.create_user("aymen", password="pw-12345-long")
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "aymen"})
+        self.assertTrue(User.objects.filter(id=aymen.id).exists())  # must be removed first
+        self.client.post(f"/settings/users/{aymen.id}/remove/")
+        self.assertContains(self.client.get("/settings/"), "Removed people (1)")
+        self.client.post(f"/settings/users/{aymen.id}/restore/")
+        aymen.refresh_from_db()
+        self.assertTrue(aymen.is_active)
+        self.client.post(f"/settings/users/{aymen.id}/remove/")
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "wrong"})
+        self.assertTrue(User.objects.filter(id=aymen.id).exists())
+        self.client.post(f"/settings/users/{aymen.id}/delete/", {"confirm": "Aymen"})
+        self.assertFalse(User.objects.filter(id=aymen.id).exists())
+
+    def test_staff_cant_touch_owners_or_themselves(self):
+        boss = User.objects.create_superuser("boss", "b@x.test", "pw-12345-long", is_active=False)
+        User.objects.create_user("tristan", password="pw-12345-long", is_staff=True)
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.client.post(f"/settings/users/{boss.id}/restore/")
+        self.client.post(f"/settings/users/{boss.id}/delete/", {"confirm": "boss"})
+        boss.refresh_from_db()
+        self.assertFalse(boss.is_active)
+        self.client.post(f"/settings/users/{self.owner.id}/remove/")
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_active)

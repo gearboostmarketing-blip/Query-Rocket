@@ -68,26 +68,94 @@
 
 <section class="panel" id="team">
   <div class="panel-head"><h2>Team</h2></div>
-  <p class="muted small">Everyone can see every site, run crawls, and approve fixes; fixes record who approved them. Only people who can change settings can also connect WordPress or Google, turn autopilot on or off, remove sites, and add people.</p>
+  <p class="muted small">Everyone can see every site, run crawls, and approve fixes; fixes record who approved them. Only people who can change settings can also connect WordPress or Google, turn autopilot on or off, remove sites, and invite people.</p>
+
+  {% if fresh_link %}
+  <div class="invite-link">
+    <div class="small"><strong>{% if fresh_link.emailed %}Invite link for {{ fresh_link.email }}{% else %}Send this link to {{ fresh_link.email }}{% endif %}</strong> <span class="muted">· works once, for 7 days</span></div>
+    <div class="invite-link-row"><input type="text" readonly value="{{ fresh_link.url }}" id="invite-url" onclick="this.select()"><button class="btn" type="button" data-copy="#invite-url">Copy</button></div>
+  </div>
+  {% endif %}
+
   <div class="table-wrap" style="margin-bottom:16px">
     <table>
       <thead><tr><th>Person</th><th>Email</th><th>Can change settings</th><th>Last login</th><th></th></tr></thead>
       <tbody>{% for u in users %}
-        <tr{% if not u.is_active %} class="muted"{% endif %}>
+        <tr>
           <td>{{ u.get_full_name|default:u.username }}{% if u.get_full_name %} <span class="muted small">{{ u.username }}</span>{% endif %}{% if u == request.user %} <span class="tag">You</span>{% endif %}</td>
           <td>{{ u.email|default:"–" }}</td>
-          <td>{% if u.is_staff %}Yes{% else %}No{% endif %}</td>
-          <td>{% if not u.is_active %}Removed{% elif u.last_login %}{{ u.last_login|timesince }} ago{% else %}Never{% endif %}</td>
-          <td>{% if u != request.user and u.is_active %}<form method="post" action="{% url 'user_remove' u.id %}" onsubmit="return confirm('Remove {{ u.username|escapejs }}? They won\'t be able to log in.');">{% csrf_token %}<button class="linkish" type="submit">Remove</button></form>{% endif %}</td>
+          <td>{% if u.is_superuser %}Owner{% elif u.is_staff %}Yes{% else %}No{% endif %}</td>
+          <td>{% if u.last_login %}{{ u.last_login|timesince }} ago{% else %}Never{% endif %}</td>
+          <td class="right">{% if u != request.user %}{% if not u.is_superuser or request.user.is_superuser %}<form method="post" action="{% url 'user_remove' u.id %}" onsubmit="return confirm('Remove {{ u.username|escapejs }}? They won\'t be able to log in. You can restore them later.');">{% csrf_token %}<button class="linkish" type="submit">Remove</button></form>{% endif %}{% endif %}</td>
+        </tr>{% endfor %}
+        {% for i in invites %}
+        <tr class="muted">
+          <td>{{ i.name|default:"Invited" }} <span class="tag">{% if i.expired %}Invite expired{% else %}Invited{% endif %}</span></td>
+          <td>{{ i.email }}</td>
+          <td>{% if i.is_staff %}Yes{% else %}No{% endif %}</td>
+          <td>{% if i.expired %}Link expired{% else %}Sent {{ i.created_at|timesince }} ago{% endif %}</td>
+          <td class="right nowrap">
+            <form method="post" action="{% url 'invite_action' i.id %}" style="display:inline">{% csrf_token %}<button class="linkish" name="do" value="resend" type="submit">{% if i.expired %}Send a new link{% else %}Resend{% endif %}</button></form>
+            <span class="muted">·</span>
+            <form method="post" action="{% url 'invite_action' i.id %}" style="display:inline" onsubmit="return confirm('Cancel the invite for {{ i.email|escapejs }}?');">{% csrf_token %}<button class="linkish" name="do" value="cancel" type="submit">Cancel</button></form>
+          </td>
         </tr>{% endfor %}</tbody>
     </table>
   </div>
+
   <details>
-    <summary class="btn btn-ghost">Add a person</summary>
-    <form method="post" action="{% url 'user_add' %}" style="margin-top:14px">{% csrf_token %}
-      <div class="form-grid">{% for f in add_user %}{% include "core/_field.html" %}{% endfor %}</div>
-      <button class="btn btn-primary" type="submit">Add</button>
+    <summary class="btn btn-primary">Invite a person</summary>
+    <form method="post" action="{% url 'invite_send' %}" style="margin-top:14px">{% csrf_token %}
+      <div class="form-grid">{% for f in invite_form %}{% include "core/_field.html" %}{% endfor %}</div>
+      <p class="muted small">They get an email with a link to pick their own username and password. The link works once, for 7 days.</p>
+      <button class="btn btn-primary" type="submit">Send the invite</button>
     </form>
+    <details class="quiet" style="margin-top:14px">
+      <summary class="small muted">Or add someone without email</summary>
+      <form method="post" action="{% url 'user_add' %}" style="margin-top:12px">{% csrf_token %}
+        <div class="form-grid">{% for f in add_user %}{% include "core/_field.html" %}{% endfor %}</div>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </details>
   </details>
+
+  {% if removed %}
+  <details class="quiet removed-people" style="margin-top:18px">
+    <summary class="small">Removed people ({{ removed|length }})</summary>
+    <p class="muted small" style="margin:10px 0">They can't log in. Restore gives them their old login back. Delete for good erases the account; their name drops off past fixes, tasks and reports.</p>
+    <div class="table-wrap">
+      <table>
+        <tbody>{% for u in removed %}
+          <tr>
+            <td>{{ u.get_full_name|default:u.username }}{% if u.get_full_name %} <span class="muted small">{{ u.username }}</span>{% endif %}</td>
+            <td class="muted">{{ u.email|default:"–" }}</td>
+            <td class="right nowrap">{% if not u.is_superuser or request.user.is_superuser %}
+              <form method="post" action="{% url 'user_restore' u.id %}" style="display:inline">{% csrf_token %}<button class="linkish" type="submit">Restore</button></form>
+              <span class="muted">·</span>
+              <form method="post" action="{% url 'user_delete' u.id %}" style="display:inline" data-delete-user="{{ u.username }}">{% csrf_token %}<input type="hidden" name="confirm" value=""><button class="linkish danger" type="submit">Delete for good</button></form>
+            {% else %}<span class="muted small">Owner</span>{% endif %}</td>
+          </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
 </section>
+<script>
+document.querySelectorAll("[data-copy]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var i = document.querySelector(b.dataset.copy); i.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).catch(function () { document.execCommand("copy"); });
+    b.textContent = "Copied";
+    setTimeout(function () { b.textContent = "Copy"; }, 1600);
+  });
+});
+document.querySelectorAll("form[data-delete-user]").forEach(function (f) {
+  f.addEventListener("submit", function (e) {
+    var name = f.dataset.deleteUser;
+    var typed = prompt("This can't be undone. Type " + name + " to delete their account for good.");
+    if (typed === null) { e.preventDefault(); return; }
+    f.querySelector("[name=confirm]").value = typed;
+  });
+});
+</script>
 {% endblock %}

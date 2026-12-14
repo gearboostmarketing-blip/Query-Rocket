@@ -8,13 +8,15 @@ from django.contrib.auth.models import User
 from django.core.mail import send_mail
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import ai, conf, google
 from .crypto import encrypt
+from . import invites, security
 from .forms import (AccountForm, AddUserForm, AISettingsForm, CrawlSettingsForm, EmailSettingsForm,
-                    EnginesSettingsForm, GoogleSettingsForm, MapsSettingsForm)
-from .models import AppSettings, GoogleAccount, GoogleLink, Site, SiteConnector
+                    EnginesSettingsForm, GoogleSettingsForm, InviteForm, JoinForm, MapsSettingsForm)
+from .models import AppSettings, GoogleAccount, GoogleLink, Invite, SecurityEvent, Site, SiteConnector
 
 staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 
@@ -204,7 +206,11 @@ def settings_page(request):
     for f in forms.values():
         _placeholders(f)
     return render(request, "core/settings.html", {
-        "forms": forms, "app": app, "users": User.objects.order_by("username"), "add_user": AddUserForm(),
+        "forms": forms, "app": app, "add_user": AddUserForm(), "invite_form": InviteForm(),
+        "users": User.objects.filter(is_active=True).order_by("first_name", "username"),
+        "removed": User.objects.filter(is_active=False).order_by("first_name", "username"),
+        "invites": Invite.objects.filter(accepted_at__isnull=True).select_related("invited_by"),
+        "fresh_link": request.session.pop("invite_link", None),
         "key_source": conf.source("ANTHROPIC_API_KEY"), "google_secret_source": conf.source("GOOGLE_CLIENT_SECRET"),
         "smtp_password_source": conf.source("EMAIL_HOST_PASSWORD"),
         "key_status": {name: conf.source(name) for name in ("GOOGLE_MAPS_API_KEY", "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "GEMINI_API_KEY")},
@@ -270,20 +276,146 @@ def user_add(request):
     return redirect(reverse("settings") + "#team")
 
 
+def _manage_error(request, u):
+    """Why the signed-in person can't restore, remove or delete this account (or "" if they can)."""
+    if u == request.user:
+        return "You can't change your own account here."
+    if u.is_superuser and not request.user.is_superuser:
+        return "Only an owner can change an owner's account."
+    return ""
+
+
+def _team():
+    return redirect(reverse("settings") + "#team")
+
+
 @login_required
 @staff_required
 @require_POST
 def user_remove(request, user_id):
     u = get_object_or_404(User, id=user_id)
-    if u == request.user:
-        messages.error(request, "You can't remove yourself.")
+    err = _manage_error(request, u)
+    if err:
+        messages.error(request, err)
     elif u.is_superuser and User.objects.filter(is_superuser=True, is_active=True).count() <= 1:
         messages.error(request, "That's the only owner account.")
     else:
         u.is_active = False  # keeps their name on fixes they approved
         u.save(update_fields=["is_active"])
-        messages.success(request, f"{u.username} can no longer log in.")
-    return redirect(reverse("settings") + "#team")
+        security.action(request, "Removed a person", username=u.username)
+        messages.success(request, f"{u.get_full_name() or u.username} can no longer log in. You can restore them later.")
+    return _team()
+
+
+@login_required
+@staff_required
+@require_POST
+def user_restore(request, user_id):
+    u = get_object_or_404(User, id=user_id, is_active=False)
+    err = _manage_error(request, u)
+    if err:
+        messages.error(request, err)
+    else:
+        u.is_active = True
+        u.save(update_fields=["is_active"])
+        security.action(request, "Restored a person", username=u.username)
+        messages.success(request, f"{u.get_full_name() or u.username} can log in again with their old password.")
+    return _team()
+
+
+@login_required
+@staff_required
+@require_POST
+def user_delete(request, user_id):
+    """Permanent. Only for people already removed; their name drops off past fixes, tasks and reports."""
+    u = get_object_or_404(User, id=user_id, is_active=False)
+    err = _manage_error(request, u)
+    if err:
+        messages.error(request, err)
+    elif request.POST.get("confirm", "").strip().lower() != u.username.lower():
+        messages.error(request, f"Type {u.username} to confirm. Nothing was deleted.")
+    else:
+        name = u.get_full_name() or u.username
+        security.action(request, "Deleted a person for good", username=u.username)
+        u.delete()
+        messages.success(request, f"{name} was deleted for good.")
+    return _team()
+
+
+# ---------------------------------------------------------------- invites
+
+def _deliver(request, inv, token):
+    url = invites.link(request, token)
+    try:
+        emailed = invites.send(inv, url)
+    except Exception as exc:
+        emailed = False
+        messages.error(request, f"Couldn't email the invite ({exc}). Copy the link and send it yourself.")
+    else:
+        if emailed:
+            messages.success(request, f"Invite sent to {inv.email}.")
+        else:
+            messages.info(request, "No mail server is set up yet, so copy the link and send it yourself.")
+    request.session["invite_link"] = {"email": inv.email, "url": url, "emailed": emailed}
+
+
+@login_required
+@staff_required
+@require_POST
+def invite_send(request):
+    form = InviteForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Couldn't invite: " + "; ".join(e for errs in form.errors.values() for e in errs))
+        return _team()
+    d = form.cleaned_data
+    inv, token = invites.create(d["email"], d["name"], d["is_staff"], request.user)
+    security.action(request, f"Invited {inv.email}" + (" (can change settings)" if inv.is_staff else ""))
+    _deliver(request, inv, token)
+    return _team()
+
+
+@login_required
+@staff_required
+@require_POST
+def invite_action(request, invite_id):
+    inv = get_object_or_404(Invite, id=invite_id, accepted_at__isnull=True)
+    if request.POST.get("do") == "cancel":
+        inv.delete()
+        security.action(request, f"Cancelled the invite for {inv.email}")
+        messages.success(request, f"Cancelled the invite for {inv.email}. The link no longer works.")
+    else:
+        token = invites.new_token(inv)
+        inv.save(update_fields=["token_hash", "expires_at"])
+        _deliver(request, inv, token)
+    return _team()
+
+
+def invite_accept(request, token):
+    """Public page behind the emailed link: the new person picks their login."""
+    from django.contrib.auth import login
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    inv = invites.find(token)
+    if not inv or not inv.usable:
+        state = "used" if inv and inv.accepted_at else "expired" if inv else "missing"
+        return render(request, "core/invite_accept.html", {"state": state}, status=410 if inv else 404)
+    if security.lockdown_on():
+        return render(request, "core/invite_accept.html", {"state": "lockdown"}, status=503)
+    first, _, last = inv.name.partition(" ")
+    form = JoinForm(request.POST or None, initial={"first_name": first, "last_name": last,
+                                                   "username": invites.suggest_username(inv)})
+    if request.method == "POST" and form.is_valid():
+        d = form.cleaned_data
+        u = User.objects.create_user(d["username"], inv.email, d["password"], first_name=d["first_name"],
+                                     last_name=d["last_name"], is_staff=inv.is_staff)
+        inv.accepted_at, inv.user = timezone.now(), u
+        inv.save(update_fields=["accepted_at", "user"])
+        security.record(SecurityEvent.ACTION, request, username=u.username, actor=u.username,
+                        detail=f"Joined from an invite ({inv.email})")
+        login(request, u, backend="django.contrib.auth.backends.ModelBackend")
+        messages.success(request, f"Welcome, {u.first_name or u.username}.")
+        return redirect("dashboard")
+    return render(request, "core/invite_accept.html", {"state": "ok", "form": form, "invite": inv})
 
 
 # ---------------------------------------------------------------- account

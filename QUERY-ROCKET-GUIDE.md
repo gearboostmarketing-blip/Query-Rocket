@@ -647,6 +647,12 @@ Each client has an SEO plan (Essentials, Growth or Authority), set on their **Ch
 
 On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
 
+### 15. Inviting and removing people
+
+**Settings → Team → Invite a person.** Enter their email (and name). They get an email with a link to pick their own username and password; the link works once, for 7 days. If email isn't set up, Query Rocket shows the link with a **Copy** button so you can text it. **Resend** sends a fresh link (the old one stops working); **Cancel** kills it.
+
+**Remove** stops someone logging in but keeps their name on past work. Removed people sit under **Removed people**: **Restore** gives them their old login back; **Delete for good** erases the account after you type their username (their name drops off past fixes, tasks and reports). Only owners can change an owner's account.
+
 ### 12. Fix it yourself
 
 Broken links, redirects and links don't have to wait for the AI. On a site's **Fixes** page, open **Fix it yourself**, choose what to fix, and pick the page from the list (start typing an address). Issues that can be fixed this way also have a **Fix it yourself** link that fills the form in for you.

@@ -1,0 +1,8 @@
+{% autoescape off %}{% if invite.name %}Hi {{ invite.name }},{% else %}Hi,{% endif %}
+
+{{ who }} invited you to Query Rocket, GearBoost's SEO hub. Open this link to pick your username and password:
+
+{{ url }}
+
+The link works once and expires in {{ days }} days. Not expecting this? You can ignore it.
+{% endautoescape %}

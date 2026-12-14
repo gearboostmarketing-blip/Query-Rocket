@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% block title %}Join Query Rocket{% endblock %}
+{% block body %}
+<div class="login">
+  <div class="panel">
+    <div class="brand">{% include "core/_mark.html" %}<span class="brand-name">Query Rocket<span class="brand-by">by GearBoost</span></span></div>
+    {% if state == "ok" %}
+      <h1>Join the team</h1>
+      <p class="muted join-intro">{% if invite.invited_by %}{{ invite.invited_by.get_full_name|default:invite.invited_by.username }} invited{% else %}You're invited as{% endif %} {{ invite.email }}. Pick how you'll log in.</p>
+      {% if form.non_field_errors %}<div class="flash error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      <form method="post">{% csrf_token %}
+        {% for f in form %}{% include "core/_field.html" %}{% endfor %}
+        <button class="btn btn-primary" style="width:100%" type="submit">Create my login</button>
+      </form>
+    {% elif state == "used" %}
+      <h1>Already used</h1>
+      <p class="muted">This invite link has been used. <a href="{% url 'login' %}">Log in</a> instead.</p>
+    {% elif state == "expired" %}
+      <h1>This link expired</h1>
+      <p class="muted">Invite links work for 7 days. Ask whoever invited you to send a new one.</p>
+    {% elif state == "lockdown" %}
+      <h1>Not right now</h1>
+      <p class="muted">Query Rocket is in lockdown, so new people can't join. Try the link again later; it still works until it expires.</p>
+    {% else %}
+      <h1>Link not found</h1>
+      <p class="muted">This invite link doesn't work. It may have been cancelled or replaced by a newer one. Ask for a new invite.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

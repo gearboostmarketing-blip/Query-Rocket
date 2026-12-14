@@ -764,3 +764,31 @@ class MonthlyReport(models.Model):
     class Meta:
         ordering = ["-month"]
         constraints = [models.UniqueConstraint(fields=["site", "month"], name="one_report_per_site_month")]
+
+
+# ---------------------------------------------------------------- team invites
+
+class Invite(models.Model):
+    """An emailed link that lets a new person pick their own username and password. Only a hash of the link is kept."""
+    DAYS = 7
+    email = models.EmailField()
+    name = models.CharField(max_length=150, blank=True)
+    is_staff = models.BooleanField(default=False)
+    token_hash = models.CharField(max_length=64, unique=True)
+    invited_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def expired(self):
+        return self.expires_at <= timezone.now()
+
+    @property
+    def usable(self):
+        return self.accepted_at is None and not self.expired
