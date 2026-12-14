@@ -2,19 +2,14 @@
 {% load humanize %}
 {% block title %}{{ site.name }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="{% url 'dashboard' %}">All sites</a></div>
 <div class="page-head">
   <div>
-    <h1>{{ site.name }}</h1>
-    <p class="sub"><a href="{{ site.url }}" target="_blank" rel="noopener">{{ site.domain }}</a>{% if plugins %}, running {{ plugins|join:" and " }}{% endif %}{% if site.last_crawled_at %}. Crawled {{ site.last_crawled_at|naturaltime }}.{% endif %}</p>
+    <h1>Overview</h1>
+    <p class="sub">{% if plugins %}Running {{ plugins|join:" and " }}. {% endif %}{% if site.last_crawled_at %}Crawled {{ site.last_crawled_at|naturaltime }}.{% else %}Not crawled yet.{% endif %}</p>
   </div>
-  <div style="display:flex;gap:10px;flex-wrap:wrap">
-  <a class="btn btn-ghost" href="{% url 'site_connect' site.id %}">{% if connector and connector.is_connected %}WordPress connected{% else %}Connect WordPress{% endif %}</a>
-  <a class="btn btn-ghost" href="{% url 'site_autopilot' site.id %}">Autopilot {% if autopilot and autopilot.enabled %}on{% else %}off{% endif %}</a>
-  <a class="btn btn-ghost" href="{% url 'results' %}?site={{ site.id }}">Results</a>
-  <a class="btn btn-ghost" href="{% url 'site_local' site.id %}">Map pack</a>
-  <a class="btn btn-ghost" href="{% url 'site_ai' site.id %}">AI visibility</a>
-  <a class="btn btn-ghost" href="{% url 'site_fixes' site.id %}">Fixes{% if fixes_waiting %} ({{ fixes_waiting }} waiting){% endif %}</a>
+  <div class="actions">
+  {% if fixes_waiting %}<a class="btn" href="{% url 'site_fixes' site.id %}">Review fixes <span class="count">{{ fixes_waiting }}</span></a>{% endif %}
+  {% if request.user.is_staff and not connector.is_connected %}<a class="btn" href="{% url 'site_connect' site.id %}">Connect WordPress</a>{% endif %}
   <form method="post" action="{% url 'site_crawl' site.id %}">{% csrf_token %}
     <button class="btn btn-primary" type="submit" {% if active_crawl %}disabled{% endif %}>{% if active_crawl %}Crawling…{% else %}Crawl again{% endif %}</button>
   </form>
@@ -74,7 +69,7 @@
   <p class="muted small" style="margin-bottom:10px">Searches this site already ranks 5 to 20 for. The fastest traffic gains are usually here.</p>
   <div class="table-wrap">
     <table><thead><tr><th>Search</th><th>Page</th><th class="num">Position</th><th class="num">Impressions</th><th class="num">Clicks</th></tr></thead>
-    <tbody>{% for w in wins %}<tr><td>{{ w.query }}</td><td class="cell-url"><span class="t" style="color:var(--text)">{{ w.path }}</span></td><td class="num">{{ w.position|floatformat:1 }}</td><td class="num">{{ w.impressions|intcomma }}</td><td class="num">{{ w.clicks|intcomma }}</td></tr>{% endfor %}</tbody></table>
+    <tbody>{% for w in wins %}<tr><td>{{ w.query }}</td><td class="cell-url"><span class="t" >{{ w.path }}</span></td><td class="num">{{ w.position|floatformat:1 }}</td><td class="num">{{ w.impressions|intcomma }}</td><td class="num">{{ w.clicks|intcomma }}</td></tr>{% endfor %}</tbody></table>
   </div>
   {% endif %}
   {% elif google_link and google_link.gsc_property %}
@@ -119,7 +114,7 @@
       {% if profile.notes and not site.profile_confirmed %}<div class="note">{{ profile.notes }}</div>{% endif %}
       <div class="state">
         {% if site.profile_confirmed %}
-          <span class="confirmed"><i class="dot" style="background:#22c55e"></i>Confirmed by you</span>
+          <span class="confirmed"><i class="dot good"></i>Confirmed by you</span>
           <a class="btn btn-ghost" href="{% url 'profile_edit' site.id %}">Edit</a>
         {% else %}
           <span class="unconfirmed"><i class="dot warning"></i>Not confirmed yet{% if profile.confidence %}, AI confidence {{ profile.confidence }}{% endif %}</span>

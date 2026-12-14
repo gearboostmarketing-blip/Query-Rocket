@@ -1397,3 +1397,32 @@ class StaticBuildTests(TestCase):
                 STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
                           "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}}):
             call_command("collectstatic", interactive=False, verbosity=0)
+
+
+class RedesignTests(Base):
+    """The Lavaflo-style shell: per-site tabs, honest counts, staff-only tabs hidden."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Fix, Issue, Page, Site
+        self.site = Site.objects.create(name="Acme Brakes", url="https://acme.test/")
+        pages = [Page.objects.create(site=self.site, url=f"https://acme.test/p{i}/", status_code=200) for i in range(3)]
+        for p in pages:  # 3 pages x 2 issues each: a joined count would report 18, not 6
+            Issue.objects.create(site=self.site, page=p, code="title_missing", severity=Issue.CRITICAL, title="Missing title")
+            Issue.objects.create(site=self.site, page=p, code="meta_long", severity=Issue.WARNING, title="Long description")
+        Fix.objects.create(site=self.site, page=pages[0], kind=Fix.TITLE, new_value="New title", validation=[])
+        User.objects.create_user("chet", password="pw-12345-long")
+        self.client.login(username="chet", password="pw-12345-long")
+
+    def test_dashboard_counts_are_not_multiplied(self):
+        r = self.client.get("/")
+        s = r.context["sites"][0]
+        self.assertEqual((s.page_total, s.critical, s.warning, s.waiting), (3, 3, 3, 1))
+        self.assertEqual(r.context["summary"]["waiting"], 1)
+
+    def test_site_tabs_and_staff_only_links(self):
+        r = self.client.get(f"/sites/{self.site.id}/")
+        self.assertContains(r, 'class="sitebar"')
+        self.assertContains(r, f"/sites/{self.site.id}/fixes/")
+        self.assertNotContains(r, f"/sites/{self.site.id}/wordpress/")  # not staff
+        self.assertEqual(r.context["nav_waiting"], 1)

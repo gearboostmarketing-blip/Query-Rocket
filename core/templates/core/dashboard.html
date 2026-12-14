@@ -7,35 +7,53 @@
     <h1>Client sites</h1>
     <p class="sub">Every site Query Rocket watches. Nothing changes on a site until you approve it, or autopilot applies a fix type you've unlocked.</p>
   </div>
+  <div class="actions"><a class="btn btn-primary" href="#add-site">Add a site</a></div>
 </div>
 
 {% if nav_setup %}
-<div class="setup-nudge"><div><b style="color:var(--white)">Finish setting up Query Rocket</b><br><span class="small muted">{{ nav_setup.left }} step{{ nav_setup.left|pluralize }} left: AI, Google, email, and each site's plugin and profile.</span></div><a class="btn btn-primary" href="{% url 'setup' %}">Continue setup</a></div>
+<div class="setup-nudge"><div><b>Finish setting up Query Rocket</b><br><span class="small muted">{{ nav_setup.left }} step{{ nav_setup.left|pluralize }} left: AI, Google, email, and each site's plugin and profile.</span></div><a class="btn btn-primary" href="{% url 'setup' %}">Continue setup</a></div>
 {% endif %}
 
 {% if not ai_enabled %}
-<div class="notice-bar"><span class="dot warning" style="margin-top:7px"></span><div>AI is off because no Anthropic API key is set. Crawls and checks still run, and pages are sorted with URL rules instead of AI. {% if request.user.is_staff %}<a href="{% url 'settings' %}#ai">Add your Anthropic key in Settings</a> to turn it on.{% else %}Ask an owner to add the Anthropic key in Settings.{% endif %}</div></div>
+<div class="notice-bar"><span class="dot warning"></span><div>AI is off because no Anthropic API key is set. Crawls and checks still run, and pages are sorted with URL rules instead of AI. {% if request.user.is_staff %}<a href="{% url 'settings' %}#ai">Add your Anthropic key in Settings</a> to turn it on.{% else %}Ask an owner to add the Anthropic key in Settings.{% endif %}</div></div>
 {% endif %}
 
 {% if sites %}
+<div class="stats">
+  <div class="stat"><span class="k">Sites</span><span class="v">{{ summary.sites }}</span></div>
+  <a class="stat" href="{% url 'all_fixes' %}"><span class="k">Fixes waiting for you</span><span class="v" {% if summary.waiting %}style="color:var(--accent)"{% endif %}>{{ summary.waiting|intcomma }}</span></a>
+  <div class="stat"><span class="k">Critical issues</span><span class="v" {% if summary.critical %}style="color:var(--bad)"{% endif %}>{{ summary.critical|intcomma }}</span></div>
+  <div class="stat"><span class="k">WordPress connected</span><span class="v">{{ summary.connected }}<span class="muted" style="font-size:15px;font-weight:400"> / {{ summary.sites }}</span></span></div>
+</div>
+
 <div class="panel site-list">
-  <div class="site-head"><span>Site</span><span>Pages</span><span>Issues</span><span>Last crawl</span></div>
+  <div class="site-head"><span>Site</span><span class="num">Pages</span><span>Issues</span><span class="col-status">Status</span><span>Last crawl</span></div>
   {% for s in sites %}
   <a class="site-row" href="{% url 'site_detail' s.id %}">
-    <span><span class="name">{{ s.name }}</span><br><span class="dom">{{ s.domain }}</span></span>
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ s.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ s.name }}</span><span class="dom">{{ s.domain }}</span></span></span>
     <span class="col-pages num">{{ s.page_total|intcomma }}</span>
     <span class="sev-counts">
-      <span class="{% if not s.critical %}zero{% endif %}"><i class="dot critical"></i>{{ s.critical }}</span>
-      <span class="{% if not s.warning %}zero{% endif %}"><i class="dot warning"></i>{{ s.warning }}</span>
-      <span class="{% if not s.notice %}zero{% endif %}"><i class="dot notice"></i>{{ s.notice }}</span>
+      <span class="{% if not s.critical %}zero{% endif %}" title="Critical"><i class="dot critical"></i>{{ s.critical }}</span>
+      <span class="{% if not s.warning %}zero{% endif %}" title="Warnings"><i class="dot warning"></i>{{ s.warning }}</span>
+      <span class="{% if not s.notice %}zero{% endif %}" title="Notices"><i class="dot notice"></i>{{ s.notice }}</span>
+    </span>
+    <span class="col-status chips">
+      {% if s.waiting %}<span class="badge-soft accent">{{ s.waiting }} to review</span>{% endif %}
+      {% if s.connector.is_connected %}<span class="badge-soft good">WordPress</span>{% else %}<span class="badge-soft">Not connected</span>{% endif %}
+      {% if s.autopilot.enabled %}<span class="badge-soft accent">Autopilot</span>{% endif %}
     </span>
     <span class="col-when muted small">{% if s.active_crawl %}<span class="running-pill">Crawling</span>{% elif s.last_crawled_at %}{{ s.last_crawled_at|naturaltime }}{% else %}Never{% endif %}</span>
   </a>
   {% endfor %}
 </div>
+{% else %}
+<div class="panel empty">
+  <h2>No sites yet</h2>
+  <p>Add a client's homepage below. Query Rocket crawls it like Google and shows what needs fixing.</p>
+</div>
 {% endif %}
 
-<div class="panel" style="margin-top:18px">
+<div class="panel" id="add-site" style="margin-top:16px;scroll-margin-top:24px">
   <div class="panel-head"><h2>{% if sites %}Add another site{% else %}Add your first site{% endif %}</h2></div>
   <form method="post" class="inline-form" novalidate>{% csrf_token %}
     {% for f in form %}
