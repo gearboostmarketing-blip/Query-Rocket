@@ -52,10 +52,12 @@
 {% endwith %}</form>
 
 <form method="post" class="panel" id="email">{% csrf_token %}{% with form=forms.email %}{{ form.section }}
-  <div class="panel-head"><h2>Weekly report email</h2><span class="small muted">{% if smtp_password_source == "app" %}Password saved here{% elif smtp_password_source == "env" %}Password from .env{% endif %}</span></div>
+  <div class="panel-head"><h2>Weekly report email</h2><span class="small muted">{% if email_provider == "google" %}Sending from Gmail{% elif email_provider %}Sending through {{ email_provider|cut:"_eu"|title }} API{% if email_api_source == "env" %} (key from .env){% endif %}{% elif smtp_password_source == "app" %}SMTP password saved here{% elif smtp_password_source == "env" %}SMTP password from .env{% endif %}</span></div>
   <p class="muted small">Sent Monday at 7 a.m. Each person can also turn it on or off for themselves on their Account page.</p>
+  <p class="small">{% if gmail_senders %}Google accounts allowed to send: {% for a in gmail_senders %}<strong>{{ a.email }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}. Choose "Your Google account" below and put that address in "Sent from".{% else %}<span class="muted">To send from your own Google address with no email service, allow sending once, then choose "Your Google account" below.</span>{% endif %}</p>
   <div class="form-grid">{% for f in form %}{% if not f.is_hidden %}{% include "core/_field.html" %}{% endif %}{% endfor %}</div>
   <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button>
+    {% if google_configured %}<a class="btn btn-ghost" href="{% url 'google_connect' %}?send=1">{% if gmail_senders %}Allow another Google account{% else %}Allow sending from Google{% endif %}</a>{% endif %}
     <button class="btn btn-ghost" type="submit" form="test-email">Send me a test</button>
     <a class="btn btn-ghost" href="{% url 'report_preview' %}">Preview the report</a></div>
 {% endwith %}</form>

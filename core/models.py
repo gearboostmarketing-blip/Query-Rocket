@@ -242,6 +242,7 @@ class GoogleAccount(models.Model):
     access_expires_at = models.DateTimeField(null=True, blank=True)
     connected_at = models.DateTimeField(auto_now_add=True)
     last_error = models.TextField(blank=True)
+    can_send_mail = models.BooleanField(default=False)  # granted gmail.send, so reports can go out from this address
 
     def __str__(self):
         return self.email
@@ -441,6 +442,8 @@ class AppSettings(models.Model):
     smtp_user = models.CharField(max_length=200, blank=True)
     smtp_password_enc = models.TextField(blank=True)
     smtp_tls = models.BooleanField(null=True, blank=True)
+    email_provider = models.CharField(max_length=20, blank=True)  # postmark, mailgun, mailgun_eu, resend, sendgrid, smtp
+    email_api_key_enc = models.TextField(blank=True)
 
     crawl_interval_days = models.PositiveIntegerField(null=True, blank=True)
     crawl_delay_seconds = models.FloatField(null=True, blank=True)

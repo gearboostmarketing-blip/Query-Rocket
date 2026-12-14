@@ -26,6 +26,8 @@ FIELDS = {
     "EMAIL_HOST_USER": ("smtp_user", False),
     "EMAIL_HOST_PASSWORD": ("smtp_password_enc", True),
     "EMAIL_USE_TLS": ("smtp_tls", False),
+    "EMAIL_PROVIDER": ("email_provider", False),
+    "EMAIL_API_KEY": ("email_api_key_enc", True),
     "CRAWL_INTERVAL_DAYS": ("crawl_interval_days", False),
     "CRAWL_DELAY_SECONDS": ("crawl_delay_seconds", False),
     "CRAWL_MAX_PAGES": ("default_max_pages", False),
@@ -81,9 +83,40 @@ def get(name):
     return getattr(settings, name)
 
 
+# Email providers that send over their HTTPS API (port 443), so DigitalOcean's SMTP block doesn't matter.
+# name -> (Anymail backend, keyword the backend takes for the key, extra options)
+API_PROVIDERS = {
+    "postmark": ("anymail.backends.postmark.EmailBackend", "server_token", {}),
+    "mailgun": ("anymail.backends.mailgun.EmailBackend", "api_key", {}),
+    "mailgun_eu": ("anymail.backends.mailgun.EmailBackend", "api_key", {"api_url": "https://api.eu.mailgun.net/v3"}),
+    "resend": ("anymail.backends.resend.EmailBackend", "api_key", {}),
+    "sendgrid": ("anymail.backends.sendgrid.EmailBackend", "api_key", {}),
+}
+
+
+def email_provider():
+    """The API provider in use ('google', 'postmark', ...), or '' for SMTP / not set up."""
+    p = (get("EMAIL_PROVIDER") or "").strip().lower()
+    if p == "google":
+        from .mail_google import sending_account
+        return "google" if sending_account(get("DEFAULT_FROM_EMAIL")) else ""
+    return p if p in API_PROVIDERS and get("EMAIL_API_KEY") else ""
+
+
+def email_configured():
+    """True when emails actually leave the server (an API provider with a key, or an SMTP server)."""
+    return bool(email_provider()) or bool(get("EMAIL_HOST"))
+
+
 def mail_connection():
-    """An email connection using the Settings page's SMTP server (or .env's)."""
+    """An email connection: the API provider if one is set, else the SMTP server (Settings page's or .env's)."""
     from django.core.mail import get_connection
+    provider = email_provider()
+    if provider == "google":
+        return get_connection("core.mail_google.GmailBackend")
+    if provider:
+        backend, key_arg, extra = API_PROVIDERS[provider]
+        return get_connection(backend, **{key_arg: get("EMAIL_API_KEY")}, **extra)
     if source("EMAIL_HOST") != "app":
         return get_connection()  # .env's email settings, exactly as before
     host = get("EMAIL_HOST")

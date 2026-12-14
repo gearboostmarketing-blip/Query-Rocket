@@ -191,6 +191,10 @@ EMAIL_PORT = env_int("EMAIL_PORT", 587)
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+# Email over HTTPS (DigitalOcean blocks SMTP ports): google (a connected Google account), postmark, mailgun,
+# mailgun_eu, resend or sendgrid.
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "").strip().lower()
+EMAIL_API_KEY = os.environ.get("EMAIL_API_KEY", "").strip()
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend" if EMAIL_HOST else "django.core.mail.backends.console.EmailBackend"
 CELERY_BEAT_SCHEDULE["find-lessons"] = {"task": "core.tasks.find_lessons", "schedule": crontab(hour=22, minute=0, day_of_week=0)}
 CELERY_BEAT_SCHEDULE["evaluate-outcomes"] = {"task": "core.tasks_autopilot.evaluate_outcomes", "schedule": crontab(hour=6, minute=0)}

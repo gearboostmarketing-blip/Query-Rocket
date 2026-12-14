@@ -23,7 +23,7 @@ staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 DEFAULTS = {  # what .env (or the built-in default) gives, shown as placeholders
     "ai_model_profile": "AI_MODEL_PROFILE", "ai_model_classify": "AI_MODEL_CLASSIFY",
     "google_client_id": "GOOGLE_CLIENT_ID", "report_email_to": "REPORT_EMAIL_TO", "email_from": "DEFAULT_FROM_EMAIL",
-    "smtp_host": "EMAIL_HOST", "smtp_port": "EMAIL_PORT", "smtp_user": "EMAIL_HOST_USER",
+    "smtp_host": "EMAIL_HOST", "smtp_port": "EMAIL_PORT", "smtp_user": "EMAIL_HOST_USER", "email_provider": "EMAIL_PROVIDER",
     "crawl_interval_days": "CRAWL_INTERVAL_DAYS", "crawl_delay_seconds": "CRAWL_DELAY_SECONDS",
     "default_max_pages": "CRAWL_MAX_PAGES", "fix_max_per_run": "FIX_MAX_PER_RUN",
     "openai_model": "OPENAI_MODEL", "perplexity_model": "PERPLEXITY_MODEL", "gemini_model": "GEMINI_MODEL",
@@ -62,7 +62,7 @@ def setup_steps():
     worker_ok, worker_note = _worker_status()
     ai_err = Site.objects.exclude(ai_error="").values_list("ai_error", flat=True).first()
     has_key = bool(conf.get("ANTHROPIC_API_KEY"))
-    email_ready = bool(conf.get("REPORT_EMAIL_TO")) and bool(conf.get("EMAIL_HOST"))
+    email_ready = bool(conf.get("REPORT_EMAIL_TO")) and conf.email_configured()
     g_accounts = GoogleAccount.objects.all()
     steps = [
         {"title": "Background worker running", "done": worker_ok, "note": worker_note,
@@ -77,7 +77,7 @@ def setup_steps():
          "note": ", ".join(a.email for a in g_accounts) or "Connect the agency Google account",
          "why": "One account with access to every client's Search Console and GA4.", "url": reverse("google_home")},
         {"title": "Weekly report email", "done": email_ready,
-         "note": ", ".join(conf.get("REPORT_EMAIL_TO")) if email_ready else "Add recipients and an SMTP server",
+         "note": ", ".join(conf.get("REPORT_EMAIL_TO")) if email_ready else "Add recipients and an email provider",
          "why": "Monday summary of what changed and what's waiting.", "url": reverse("master_setup") + "#email"},
         {"title": "First client site added", "done": n > 0, "note": f"{n} site{'s' if n != 1 else ''}",
          "why": "Adding a site crawls it right away.", "url": reverse("dashboard")},
@@ -106,7 +106,7 @@ def setup_progress():
     sites = Site.objects.count()
     checks = [
         bool(conf.get("ANTHROPIC_API_KEY")), google.configured(), GoogleAccount.objects.filter(last_error="").exists(),
-        bool(conf.get("REPORT_EMAIL_TO")) and bool(conf.get("EMAIL_HOST")), sites > 0,
+        bool(conf.get("REPORT_EMAIL_TO")) and conf.email_configured(), sites > 0,
         sites > 0 and SiteConnector.objects.filter(last_ok_at__isnull=False, last_error="").exclude(secret_enc="").count() >= sites,
         sites > 0 and GoogleLink.objects.exclude(gsc_property="", ga4_property="").count() >= sites,
         sites > 0 and Site.objects.filter(profile_confirmed=True).count() >= sites,
@@ -174,8 +174,11 @@ def _save_section(request, app, section, form):
     elif section == "email":
         if d["smtp_password"]:
             app.smtp_password_enc = encrypt(d["smtp_password"])
+        if d["email_api_key"].strip():
+            app.email_api_key_enc = encrypt(d["email_api_key"].strip())
         app.smtp_tls = d["smtp_tls"]
-        changed = ["report_email_to", "email_from", "smtp_host", "smtp_port", "smtp_user", "smtp_password_enc", "smtp_tls"]
+        changed = ["report_email_to", "email_from", "smtp_host", "smtp_port", "smtp_user", "smtp_password_enc", "smtp_tls",
+                   "email_provider", "email_api_key_enc"]
     elif section == "crawl":
         changed = ["crawl_interval_days", "crawl_delay_seconds", "default_max_pages", "fix_max_per_run"]
     elif section in ("maps", "engines"):
@@ -259,6 +262,8 @@ def master_setup(request):
         "steps": steps, "done": done, "total": len(steps), "pct": round(done / len(steps) * 100),
         "key_source": conf.source("ANTHROPIC_API_KEY"), "google_secret_source": conf.source("GOOGLE_CLIENT_SECRET"),
         "smtp_password_source": conf.source("EMAIL_HOST_PASSWORD"),
+        "email_api_source": conf.source("EMAIL_API_KEY"), "email_provider": conf.email_provider(),
+        "gmail_senders": list(GoogleAccount.objects.filter(can_send_mail=True)), "google_configured": google.configured(),
         "key_status": {name: conf.source(name) for name in ("GOOGLE_MAPS_API_KEY", "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "GEMINI_API_KEY")},
         "redirect_uri": settings.GOOGLE_REDIRECT_URI, "models_now": (conf.get("AI_MODEL_PROFILE"), conf.get("AI_MODEL_CLASSIFY")),
     })
@@ -297,8 +302,10 @@ def settings_test(request, what):
             try:
                 send_mail("Query Rocket test email", "Email from Query Rocket works. The Monday report will arrive the same way.",
                           conf.get("DEFAULT_FROM_EMAIL"), [to], connection=conf.mail_connection())
-                messages.success(request, f"Test email sent to {to}." + ("" if conf.get("EMAIL_HOST") else
-                                 " (No SMTP server is set, so it only went to the server log.)"))
+                via = conf.email_provider()
+                messages.success(request, f"Test email sent to {to}" + (f" through {via.split('_')[0].title()}." if via else ".")
+                                 + ("" if conf.email_configured() else
+                                    " (No email provider is set, so it only went to the server log.)"))
             except Exception as exc:
                 messages.error(request, f"Couldn't send: {exc}")
         return redirect(reverse("master_setup") + "#email")

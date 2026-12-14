@@ -779,6 +779,85 @@ class SettingsTests(Base):
         self.post("ai", anthropic_key="", ai_model_profile="", ai_model_classify="")
         self.assertEqual(conf.get("ANTHROPIC_API_KEY"), "sk-ant-test-123")
 
+    def test_email_api_provider_sends_over_https(self):
+        from anymail.backends.mailgun import EmailBackend as MailgunBackend
+        from anymail.backends.postmark import EmailBackend as PostmarkBackend
+        from core import conf
+        from core.models import AppSettings
+        with override_settings(EMAIL_HOST="", EMAIL_PROVIDER="", EMAIL_API_KEY=""):
+            self.assertFalse(conf.email_configured())
+            self.post("email", report_email_to="a@x.com", email_from="QR <qr@x.com>", email_provider="postmark",
+                      email_api_key="pm-token-123", smtp_host="", smtp_port="", smtp_user="", smtp_password="")
+            self.assertTrue(conf.email_configured())
+            self.assertEqual(conf.email_provider(), "postmark")
+            conn = conf.mail_connection()
+            self.assertIsInstance(conn, PostmarkBackend)
+            self.assertEqual(conn.server_token, "pm-token-123")
+            self.assertNotIn("pm-token-123", AppSettings.load().email_api_key_enc, "API key stored in plain text")
+            self.assertNotContains(self.client.get("/ops/setup/"), "pm-token-123")
+            self.assertContains(self.client.get("/ops/setup/"), "Sending through Postmark API")
+            # Blank key on re-save keeps the saved one; EU Mailgun gets the EU endpoint
+            self.post("email", report_email_to="a@x.com", email_from="QR <qr@x.com>", email_provider="mailgun_eu",
+                      email_api_key="", smtp_host="", smtp_port="", smtp_user="", smtp_password="")
+            conn = conf.mail_connection()
+            self.assertIsInstance(conn, MailgunBackend)
+            self.assertEqual(conn.api_key, "pm-token-123")
+            self.assertIn("api.eu.mailgun.net", conn.api_url)
+            # Choosing SMTP turns the API off
+            self.post("email", report_email_to="a@x.com", email_from="QR <qr@x.com>", email_provider="smtp",
+                      email_api_key="", smtp_host="", smtp_port="", smtp_user="", smtp_password="")
+            self.assertEqual(conf.email_provider(), "")
+            self.assertFalse(conf.email_configured())
+
+    def test_email_through_connected_google_account(self):
+        import base64
+        from django.core import mail as djmail
+        from core import conf
+        from core.mail_google import GmailBackend
+        sent = []
+
+        def handler(req):
+            u = str(req.url)
+            if "oauth2.googleapis.com/token" in u:
+                return httpx.Response(200, json={"access_token": "at", "expires_in": 3600})
+            if "gmail.googleapis.com" in u:
+                sent.append(base64.urlsafe_b64decode(json.loads(req.content)["raw"]).decode())
+                return httpx.Response(200, json={"id": "m1"})
+            return httpx.Response(404)
+
+        google.TRANSPORT = httpx.MockTransport(handler)
+        with override_settings(EMAIL_HOST="", EMAIL_PROVIDER="", EMAIL_API_KEY="", GOOGLE_CLIENT_ID="cid",
+                               GOOGLE_CLIENT_SECRET="sec"):
+            # The "Allow sending" link asks Google for gmail.send; a plain connect doesn't
+            r = self.client.get("/google/connect/?send=1")
+            self.assertIn("gmail.send", r["Location"])
+            self.assertNotIn("gmail.send", google.auth_url("s"))
+            google.save_account("ops@x.com", "rt", "at", 3600, scopes="openid email")
+            self.post("email", report_email_to="a@x.com", email_from="QR <jared@x.com>", email_provider="google",
+                      email_api_key="", smtp_host="", smtp_port="", smtp_user="", smtp_password="")
+            self.assertFalse(conf.email_configured(), "no account allowed to send yet")
+            google.save_account("ops@x.com", "rt", "at", 3600, scopes=f"openid email {google.GMAIL_SEND_SCOPE}")
+            google.save_account("jared@x.com", "rt2", "at2", 3600, scopes=f"email {google.GMAIL_SEND_SCOPE}")
+            self.assertTrue(conf.email_configured())
+            self.assertIsInstance(conf.mail_connection(), GmailBackend)
+            self.assertContains(self.client.get("/ops/setup/"), "Sending from Gmail")
+            n = djmail.send_mail("Hi", "Report body", conf.get("DEFAULT_FROM_EMAIL"), ["a@x.com"],
+                                 connection=conf.mail_connection())
+            self.assertEqual(n, 1)
+            self.assertIn("Subject: Hi", sent[0])
+            self.assertIn("jared@x.com", sent[0])
+            from core.mail_google import sending_account
+            self.assertEqual(sending_account("QR <jared@x.com>").email, "jared@x.com", "should match the From address")
+            self.assertEqual(sending_account("nobody@x.com").email, "ops@x.com")
+
+    def test_email_api_provider_from_env(self):
+        from anymail.backends.resend import EmailBackend as ResendBackend
+        from core import conf
+        with override_settings(EMAIL_HOST="", EMAIL_PROVIDER="resend", EMAIL_API_KEY="re_123"):
+            conf.clear()
+            self.assertTrue(conf.email_configured())
+            self.assertIsInstance(conf.mail_connection(), ResendBackend)
+
     def test_crawl_email_and_autopilot_settings(self):
         from core import conf
         self.post("crawl", crawl_interval_days="3", crawl_delay_seconds="1.5", default_max_pages="200", fix_max_per_run="10")

@@ -28,7 +28,9 @@ def _connect(request):
     state = secrets.token_urlsafe(24)
     request.session["google_oauth_state"] = state
     request.session["google_return_site"] = request.GET.get("site", "")
-    return redirect(google.auth_url(state))
+    send_mail = request.GET.get("send") == "1" and request.user.is_superuser  # email is owner-only (master setup)
+    request.session["google_return_email"] = send_mail
+    return redirect(google.auth_url(state, send_mail=send_mail))
 
 
 def _callback(request):
@@ -46,6 +48,13 @@ def _callback(request):
         return redirect("google_home")
     from .tasks_google import autolink_sites
     autolink_sites.delay(acct.id)
+    if request.session.pop("google_return_email", False):
+        from django.urls import reverse
+        if acct.can_send_mail:
+            messages.success(request, f"{acct.email} can now send Query Rocket's emails. Click 'Send me a test' to check.")
+        else:
+            messages.error(request, "Google didn't grant sending permission. Try again and tick the 'Send email on your behalf' box.")
+        return redirect(reverse("master_setup") + "#email")
     messages.success(request, f"Connected {acct.email}. Matching your sites to their Search Console and GA4 properties "
                               "and pulling data now. Anything it can't match shows below for you to pick.")
     site_id = request.session.pop("google_return_site", "")

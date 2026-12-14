@@ -143,8 +143,17 @@ class GoogleSettingsForm(_Section):
 class EmailSettingsForm(_Section):
     report_email_to = forms.CharField(required=False, label="Weekly report goes to",
                                       help_text="Email addresses, separated by commas")
-    email_from = forms.CharField(required=False, label="Sent from", help_text='e.g. Query Rocket <reports@gearboostmarketing.com>')
-    smtp_host = forms.CharField(required=False, label="SMTP server", help_text="e.g. smtp.gmail.com")
+    email_from = forms.CharField(required=False, label="Sent from",
+                                 help_text="e.g. Query Rocket <reports@gearboostmarketing.com>. Use the domain you verified with your provider.")
+    email_provider = forms.ChoiceField(required=False, label="Send with", choices=[
+        ("", "Use .env setting"), ("google", "Your Google account (Gmail)"), ("postmark", "Postmark (API)"), ("mailgun", "Mailgun (API, US region)"),
+        ("mailgun_eu", "Mailgun (API, EU region)"), ("resend", "Resend (API)"), ("sendgrid", "SendGrid (API)"),
+        ("smtp", "SMTP server (fields below)")],
+        help_text="Google and the API providers send over HTTPS, so they work on DigitalOcean, which blocks SMTP ports.")
+    email_api_key = forms.CharField(required=False, label="Provider API key (not needed for Google)",
+                                    widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+                                    help_text="Postmark: the Server API Token. Mailgun: a sending API key. Leave blank to keep the saved one.")
+    smtp_host = forms.CharField(required=False, label="SMTP server (SMTP only)", help_text="e.g. smtp.gmail.com")
     smtp_port = forms.IntegerField(required=False, min_value=1, max_value=65535, label="Port")
     smtp_user = forms.CharField(required=False, label="SMTP username")
     smtp_password = forms.CharField(required=False, label="SMTP password",

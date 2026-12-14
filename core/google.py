@@ -1,6 +1,7 @@
 """Google sign-in plus the three APIs Query Rocket reads: Search Console, GA4 Admin, GA4 Data.
 
-Plain HTTP with httpx, no Google SDK. Read-only scopes only: Query Rocket never changes anything in Google.
+Plain HTTP with httpx, no Google SDK. Read-only scopes, plus one optional extra: permission to send
+email as the account (gmail.send), asked for only when you turn on "Send with your Google account".
 """
 from datetime import timedelta
 from urllib.parse import quote, urlencode
@@ -24,6 +25,9 @@ SCOPES = [
     "https://www.googleapis.com/auth/analytics.readonly",
 ]
 
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+GMAIL_SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+
 # Tests swap this for httpx.MockTransport.
 TRANSPORT = None
 
@@ -40,12 +44,13 @@ def _http():
     return httpx.Client(timeout=60, transport=TRANSPORT)
 
 
-def auth_url(state):
+def auth_url(state, send_mail=False):
+    scopes = SCOPES + ([GMAIL_SEND_SCOPE] if send_mail else [])
     return AUTH_URL + "?" + urlencode({
         "client_id": conf.get("GOOGLE_CLIENT_ID"),
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "response_type": "code",
-        "scope": " ".join(SCOPES),
+        "scope": " ".join(scopes),
         "access_type": "offline",
         "prompt": "consent",          # always returns a refresh token
         "include_granted_scopes": "true",
@@ -54,7 +59,7 @@ def auth_url(state):
 
 
 def exchange_code(code):
-    """Returns (email, refresh_token, access_token, expires_in)."""
+    """Returns (email, refresh_token, access_token, expires_in, granted_scopes)."""
     with _http() as h:
         r = h.post(TOKEN_URL, data={
             "code": code, "client_id": conf.get("GOOGLE_CLIENT_ID"), "client_secret": conf.get("GOOGLE_CLIENT_SECRET"),
@@ -66,18 +71,37 @@ def exchange_code(code):
         info = h.get(USERINFO_URL, headers={"Authorization": f"Bearer {tok['access_token']}"}).json()
     if not tok.get("refresh_token"):
         raise GoogleError("Google didn't return a refresh token. Remove Query Rocket at myaccount.google.com/permissions and connect again.")
-    return info.get("email", ""), tok["refresh_token"], tok["access_token"], tok.get("expires_in", 3600)
+    return (info.get("email", ""), tok["refresh_token"], tok["access_token"], tok.get("expires_in", 3600),
+            tok.get("scope", ""))
 
 
-def save_account(email, refresh_token, access_token, expires_in):
+def save_account(email, refresh_token, access_token, expires_in, scopes=None):
     from .models import GoogleAccount
-    acct, _ = GoogleAccount.objects.update_or_create(email=email, defaults={
+    defaults = {
         "refresh_token_enc": encrypt(refresh_token),
         "access_token_enc": encrypt(access_token),
         "access_expires_at": timezone.now() + timedelta(seconds=expires_in - 120),
         "last_error": "",
-    })
+    }
+    if scopes is not None:  # Google lists every scope this sign-in holds (include_granted_scopes)
+        defaults["can_send_mail"] = GMAIL_SEND_SCOPE in scopes.split()
+    acct, _ = GoogleAccount.objects.update_or_create(email=email, defaults=defaults)
     return acct
+
+
+def send_raw_email(account, raw_bytes):
+    """Send one RFC 822 message through Gmail's API (HTTPS, so DigitalOcean's SMTP block doesn't apply)."""
+    import base64
+    with _http() as h:
+        r = h.post(GMAIL_SEND_URL, headers={"Authorization": f"Bearer {access_token(account)}"},
+                   json={"raw": base64.urlsafe_b64encode(raw_bytes).decode()})
+    if r.status_code == 403 and "insufficient" in r.text.lower():
+        raise GoogleError(f"{account.email} hasn't allowed Query Rocket to send email. Click 'Allow sending' in Master setup, Email.")
+    if r.status_code == 403 and "gmail.googleapis.com" in r.text and "disabled" in r.text.lower():
+        raise GoogleError("The Gmail API is turned off in your Google Cloud project. Enable it (APIs & Services, Library, Gmail API).")
+    if r.status_code >= 400:
+        raise GoogleError(f"Gmail refused the email ({r.status_code}): {r.text[:300]}")
+    return r.json()
 
 
 def access_token(account):

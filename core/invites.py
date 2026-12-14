@@ -55,7 +55,7 @@ def send(invite, url):
     msg.send()
     invite.sent_at = timezone.now()
     invite.save(update_fields=["sent_at"])
-    return bool(conf.get("EMAIL_HOST"))
+    return conf.email_configured()
 
 
 def suggest_username(invite):
