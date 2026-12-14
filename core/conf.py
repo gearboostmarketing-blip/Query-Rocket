@@ -31,6 +31,7 @@ FIELDS = {
     "CRAWL_MAX_PAGES": ("default_max_pages", False),
     "FIX_MAX_PER_RUN": ("fix_max_per_run", False),
     "AUTOPILOT_PAUSED": ("autopilot_paused", False),
+    "PAGESPEED_API_KEY": ("pagespeed_key_enc", True),
     "GOOGLE_MAPS_API_KEY": ("google_maps_key_enc", True),
     "OPENAI_API_KEY": ("openai_key_enc", True),
     "PERPLEXITY_API_KEY": ("perplexity_key_enc", True),

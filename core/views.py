@@ -92,8 +92,13 @@ def site_detail(request, site_id):
     type_counts = site.pages.exclude(page_type="").values("page_type").annotate(n=Count("id")).order_by("-n")
     type_labels = dict(Page.PAGE_TYPES)
 
+    from django.core.cache import cache
+
+    from .index_speed import summary as index_speed_summary
     return render(request, "core/site_detail.html", {
         "site": site,
+        "gview": index_speed_summary(site),
+        "gview_notes": [n for n in (cache.get(f"qr-index-note:{site.id}"), cache.get(f"qr-speed-note:{site.id}")) if n],
         "page_obj": page_obj,
         "groups": groups,
         "totals": totals,
@@ -222,3 +227,18 @@ def page_detail(request, page_id):
         "title_pct": min(100, round(title_width(page.title) / TITLE_MAX_PX * 100)) if page.title else 0,
         "desc_pct": min(100, round(description_width(page.meta_description) / DESCRIPTION_MAX_PX * 100)) if page.meta_description else 0,
     })
+
+
+@login_required
+@require_POST
+def site_google_check(request, site_id, what):
+    """Check Google indexing or mobile speed now, in the background."""
+    from .tasks_google import check_site_index, check_site_speed
+    site = get_object_or_404(Site, id=site_id)
+    if what == "index":
+        check_site_index.delay(site.id, force=True)
+        messages.success(request, "Asking Google about each page. Results show here in a few minutes.")
+    else:
+        check_site_speed.delay(site.id, force=True)
+        messages.success(request, "Testing mobile speed on the key pages. This takes a minute or two per page.")
+    return redirect("site_detail", site_id=site.id)

@@ -10,7 +10,7 @@
     {% if conn.is_connected %}
       <dl class="facts" style="margin-bottom:16px">
         <dt>SEO plugin</dt><dd>{% if conn.seo_plugin == "rankmath" %}Rank Math{% elif conn.seo_plugin == "yoast" %}Yoast{% else %}None found (the connector handles titles and descriptions itself){% endif %}</dd>
-        <dt>Connector</dt><dd>Version {{ conn.plugin_version }} on WordPress {{ conn.wp_version }}</dd>
+        <dt>Connector</dt><dd>Version {{ conn.plugin_version }} on WordPress {{ conn.wp_version }}{% if plugin_outdated %} <span class="badge-soft warn">Update to {{ latest_plugin }}</span><span class="muted small" style="display:block">Internal link, redirect and canonical fixes need it. Upload the new zip over the old plugin; the connection stays.</span>{% endif %}</dd>
         <dt>Last check</dt><dd>{{ conn.last_ok_at|timesince }} ago</dd>
       </dl>
     {% elif conn.last_error %}<div class="flash error">{{ conn.last_error }}</div>{% endif %}

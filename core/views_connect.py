@@ -45,9 +45,12 @@ def site_connect(request, site_id):
             conn.refresh_from_db()
             messages.error(request, f"Couldn't connect: {conn.last_error}")
         return redirect("site_connect", site_id=site.id)
+    from .connector import PLUGIN_13, _plugin_at_least
     from .plugin_fetch import plugin_can_crawl
+    outdated = bool(conn and conn.is_connected and not _plugin_at_least(site, PLUGIN_13))
     return render(request, "core/connect.html", {
         "site": site, "conn": conn, "alt_trust": trust(Fix.ALT), "can_crawl": plugin_can_crawl(conn),
+        "plugin_outdated": outdated, "latest_plugin": PLUGIN_13,
         "crawl_choices": Site.CRAWL_CHOICES, "last_crawl": site.crawls.exclude(status__in=["queued", "running"]).first(),
     })
 

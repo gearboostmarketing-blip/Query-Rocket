@@ -500,6 +500,30 @@ a.stat:hover { background: var(--bg-hover); }
 .explore-table td { white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .kpi-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
+/* ---------- fix it yourself ---------- */
+.manual-add > summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.manual-add > summary::-webkit-details-marker { display: none; }
+.manual-add > summary h2::before { content: "+"; display: inline-block; width: 16px; color: var(--muted); font-weight: 400; }
+.manual-add[open] > summary h2::before { content: "–"; }
+.manual-add[open] > summary { margin-bottom: 14px; }
+.manual-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; max-width: 760px; }
+.manual-form .field:first-child, .manual-form .form-actions { grid-column: 1 / -1; }
+.manual-form [hidden] { display: none; }
+@media (max-width: 760px) { .manual-form { grid-template-columns: 1fr; } }
+
+.manual-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; }
+
+/* ---------- Google index and speed ---------- */
+.speed-mini { width: 100%; border-collapse: collapse; }
+.speed-mini td { padding: 5px 0; border: 0; vertical-align: middle; }
+.speed-mini tr:hover td { background: none; }
+.speed-mini td.num { width: 52px; text-align: right; padding-right: 12px; }
+.speed-mini .cell-url { max-width: 220px; }
+.score-chip { display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px; border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.score-chip.good { background: var(--good-soft); color: var(--good); }
+.score-chip.ok { background: var(--warn-soft); color: var(--warn); }
+.score-chip.weak { background: var(--bad-soft); color: var(--bad); }
+
 /* ---------- calm workflow ---------- */
 .mini-bar { display: block; width: 120px; max-width: 100%; height: 4px; border-radius: 2px; background: var(--bg-active); margin: 6px 0 4px; overflow: hidden; }
 .mini-bar span { display: block; height: 100%; max-width: 100%; background: var(--accent); border-radius: 2px; }

@@ -163,6 +163,23 @@ class Page(models.Model):
     rm_focus_keyword = models.CharField(max_length=300, blank=True)
     wp_synced_at = models.DateTimeField(null=True, blank=True)
 
+    # Google's own view of the page (Search Console URL Inspection), checked weekly.
+    index_verdict = models.CharField(max_length=12, blank=True)       # PASS, PARTIAL, FAIL, NEUTRAL
+    index_coverage = models.CharField(max_length=200, blank=True)     # e.g. "Crawled - currently not indexed"
+    index_fetch = models.CharField(max_length=40, blank=True)         # e.g. SUCCESSFUL, SOFT_404
+    google_canonical = models.URLField(max_length=1000, blank=True)
+    google_last_crawl = models.DateTimeField(null=True, blank=True)
+    index_checked_at = models.DateTimeField(null=True, blank=True)
+
+    # Mobile speed (PageSpeed Insights), checked monthly on the pages that matter most.
+    psi_score = models.PositiveSmallIntegerField(null=True, blank=True)   # Lighthouse performance, 0-100
+    psi_field = models.CharField(max_length=10, blank=True)               # real visitors: FAST, AVERAGE, SLOW
+    psi_lcp_ms = models.PositiveIntegerField(null=True, blank=True)
+    psi_inp_ms = models.PositiveIntegerField(null=True, blank=True)
+    psi_cls = models.FloatField(null=True, blank=True)
+    psi_opportunities = models.JSONField(default=list, blank=True)        # [{"title", "ms"}]
+    psi_checked_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["url"]
         constraints = [models.UniqueConstraint(fields=["site", "url"], name="unique_page_per_site")]
@@ -286,13 +303,17 @@ class AnalyticsDaily(models.Model):
 class Fix(models.Model):
     TITLE, META, ALT, FOCUS, SCHEMA, LINK, NOINDEX = (
         "title", "meta_description", "image_alt", "focus_keyword", "schema_local_business", "broken_link", "noindex")
+    INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL = "internal_link", "redirected_link", "redirect_301", "canonical"
     KINDS = [
         (TITLE, "Title"), (META, "Meta description"), (ALT, "Image alt text"),
         (FOCUS, "Focus keyword"), (SCHEMA, "LocalBusiness schema"), (LINK, "Broken link"),
-        (NOINDEX, "Noindex page"),
+        (NOINDEX, "Noindex page"), (INTERNAL_LINK, "Internal link"), (REDIRECTED_LINK, "Link through a redirect"),
+        (REDIRECT, "301 redirect"), (CANONICAL, "Canonical"),
     ]
     # Never applied by autopilot, whatever the track record.
-    HUMAN_ONLY = (LINK, NOINDEX)
+    HUMAN_ONLY = (LINK, NOINDEX, INTERNAL_LINK, REDIRECT, CANONICAL)
+    # Need the 1.3 plugin to apply.
+    NEEDS_PLUGIN_13 = (INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL)
     PROPOSED, REJECTED, APPROVED, APPLYING, APPLIED, VERIFIED, FAILED, REVERTED, SUPERSEDED = (
         "proposed", "rejected", "approved", "applying", "applied", "verified", "failed", "reverted", "superseded")
     STATUSES = [
@@ -417,6 +438,7 @@ class AppSettings(models.Model):
     default_max_pages = models.PositiveIntegerField(null=True, blank=True)
     fix_max_per_run = models.PositiveIntegerField(null=True, blank=True)
     autopilot_paused = models.BooleanField(null=True, blank=True)
+    pagespeed_key_enc = models.TextField(blank=True)
     lockdown = models.BooleanField(default=False)  # only owners (superusers) can sign in; autopilot stops
 
     setup_hidden = models.BooleanField(default=False)

@@ -147,8 +147,8 @@ def checks():
     unsigned = SiteConnector.objects.filter(secret_enc="").count()
     if unsigned:
         out.append(_c("info", f"{unsigned} site{'s' if unsigned != 1 else ''} without the WordPress plugin connected"))
-    out.append(_c("info", "Back up the droplet", "Query Rocket doesn't make its own backups. Turn on DigitalOcean's weekly droplet "
-                  "backups so the database can be restored."))
+    out.append(_c("info", "Backups", "Keep the nightly database backup from the guide (Step 12) running, and turn on "
+                  "DigitalOcean's droplet backups for a second copy."))
     order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
     out.sort(key=lambda c: order[c["level"]])
     return out

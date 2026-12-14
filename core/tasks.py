@@ -11,7 +11,7 @@ from django.utils import timezone
 from . import ai, conf
 from .checks import run_checks
 from .crawler import Crawler
-from .models import CrawlRun, Page, Site
+from .models import Fix, CrawlRun, Page, Site
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +105,9 @@ def _crawl(run, site):
     with transaction.atomic():
         if not result.hit_limit:
             # Full crawl: anything we didn't see this time no longer exists on the site.
-            site.pages.exclude(url__in=list(result.pages)).delete()
+            # Keep pages that carry live or pending fixes, so a fix can always be rolled back.
+            site.pages.exclude(url__in=list(result.pages)).exclude(
+                fixes__status__in=[*Fix.OPEN, Fix.VERIFIED]).delete()
         for url, data in result.pages.items():
             values = {f: data.get(f, DEFAULTS[f]) for f in PAGE_FIELDS}
             values.update(

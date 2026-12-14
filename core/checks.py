@@ -69,6 +69,48 @@ def run_checks(site):
             add(p, "canonical_missing", Issue.NOTICE, "No canonical tag",
                 "Not required, but Rank Math normally adds a self-referencing canonical.", "google.canonical")
 
+    # ---- Google's own view (Search Console URL Inspection), on pages that should be indexed
+    from .analyzer import normalize_url
+    for p in indexable:
+        if not p.index_checked_at:
+            continue
+        cov = p.index_coverage or ""
+        if p.index_fetch == "SOFT_404":
+            add(p, "google_soft_404", Issue.CRITICAL, "Google treats this page as missing (soft 404)",
+                "The page loads, but Google thinks it's empty or an error page. Give it real content, or redirect it.",
+                "google.http-status")
+        elif p.index_verdict in ("FAIL", "NEUTRAL"):
+            low = cov.lower()
+            if "unknown" in low:
+                title, hint = "Google hasn't found this page yet", "Link to it from related pages and keep it in the sitemap."
+            elif "discovered" in low:
+                title, hint = "Not in Google's index", "Google knows the address but hasn't crawled it. More internal links help."
+            elif "crawled" in low:
+                title, hint = "Not in Google's index", "Google crawled it and chose not to index it. Usually thin or near-duplicate content."
+            else:
+                title, hint = "Not in Google's index", ""
+            key = p.page_type in ("home", "service", "location", "service_location") and "unknown" not in low
+            add(p, "not_indexed", Issue.CRITICAL if key else Issue.WARNING, title,
+                f"Search Console: {cov or p.index_verdict}. {hint}".strip(), "google.indexing")
+        if p.google_canonical and normalize_url(p.google_canonical) not in (p.url, None) and p.index_verdict != "PASS":
+            add(p, "google_canonical_differs", Issue.WARNING, "Google picked a different canonical",
+                f"Google treats {p.google_canonical} as the main version, usually because the pages are near-duplicates.",
+                "google.canonical")
+
+    # ---- mobile speed (PageSpeed Insights)
+    for p in indexable:
+        if not p.psi_checked_at:
+            continue
+        tips = "; ".join(f"{o['title']} (~{o['ms'] / 1000:.1f}s)" for o in (p.psi_opportunities or [])[:3])
+        if p.psi_field == "SLOW":
+            parts = [f"LCP {p.psi_lcp_ms / 1000:.1f}s" if p.psi_lcp_ms else "", f"INP {p.psi_inp_ms} ms" if p.psi_inp_ms else "",
+                     f"CLS {p.psi_cls}" if p.psi_cls is not None else ""]
+            add(p, "cwv_poor", Issue.WARNING, "Slow for real visitors on phones (Core Web Vitals)",
+                ", ".join(x for x in parts if x) + (f". Biggest wins: {tips}" if tips else ""), "google.page-experience")
+        elif p.psi_score is not None and p.psi_score < 50:
+            add(p, "speed_low", Issue.NOTICE, f"Slow on phones (PageSpeed {p.psi_score})",
+                f"Biggest wins: {tips}" if tips else "", "google.page-experience")
+
     # ---- titles and descriptions (indexable pages only)
     titles, descriptions = defaultdict(list), defaultdict(list)
     for p in indexable:

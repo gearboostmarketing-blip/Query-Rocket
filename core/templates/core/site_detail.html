@@ -129,6 +129,41 @@
   </section>
 </div>
 
+<section class="panel" aria-label="In Google">
+  <div class="panel-head"><h2>In Google</h2><span class="muted small">Checked weekly (index) and monthly (speed)</span></div>
+  <div class="grid-2" style="margin:0;align-items:start">
+    <div>
+      {% if not gview.gsc_linked %}
+        <p class="muted small" style="margin:0">Link this site's Search Console property to see which pages Google has indexed.{% if request.user.is_staff %} <a href="{% url 'site_google' site.id %}">Link Search Console</a>{% endif %}</p>
+      {% elif not gview.inspected %}
+        <p class="muted small" style="margin:0 0 10px">Not checked yet. Google is asked about each page once a week.</p>
+      {% else %}
+        <div class="health-line"><b>{{ gview.indexed }}</b> of {{ gview.inspected }} page{{ gview.inspected|pluralize }} indexed{% if gview.not_indexed %} · <a href="{% url 'site_issues' site.id %}?code=not_indexed">{{ gview.not_indexed }} not</a>{% endif %}</div>
+        <p class="muted small" style="margin:0 0 10px">Last asked {{ gview.last_index|naturaltime }}{% if gview.never_checked %} · {{ gview.never_checked }} still to check{% endif %}</p>
+      {% endif %}
+      {% if gview.gsc_linked %}<form method="post" action="{% url 'site_google_check' site.id 'index' %}">{% csrf_token %}<button class="btn btn-sm btn-quiet" type="submit">Check indexing now</button></form>{% endif %}
+    </div>
+    <div>
+      {% if gview.speed %}
+        <table class="speed-mini">
+          {% for p in gview.speed %}
+          <tr>
+            <td class="cell-url"><a href="{% url 'page_detail' p.id %}">{{ p.path }}</a></td>
+            <td class="num">{% if p.psi_score is not None %}<span class="score-chip {% if p.psi_score >= 90 %}good{% elif p.psi_score >= 50 %}ok{% else %}weak{% endif %}">{{ p.psi_score }}</span>{% else %}–{% endif %}</td>
+            <td class="muted small">{% if p.psi_field == "FAST" %}Fast for visitors{% elif p.psi_field == "AVERAGE" %}Needs work{% elif p.psi_field == "SLOW" %}Slow for visitors{% else %}Not enough visitor data{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        <p class="muted small" style="margin:8px 0 10px">Mobile PageSpeed · tested {{ gview.last_speed|naturaltime }}</p>
+      {% else %}
+        <p class="muted small" style="margin:0 0 10px">Mobile speed hasn't been tested yet.</p>
+      {% endif %}
+      <form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<button class="btn btn-sm btn-quiet" type="submit">Test speed now</button></form>
+    </div>
+  </div>
+  {% for n in gview_notes %}<p class="small" style="margin:12px 0 0;color:var(--warn)">{{ n }}</p>{% endfor %}
+</section>
+
 <section style="margin-top:28px">
   <div class="panel-head"><h2>Pages</h2><span class="muted small">{{ page_obj.paginator.count|intcomma }} shown</span></div>
   <form class="filters" method="get">

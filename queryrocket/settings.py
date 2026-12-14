@@ -199,3 +199,10 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Operator console: a health reading every 5 minutes (also the worker's heartbeat).
 CELERY_BEAT_SCHEDULE["collect-health"] = {"task": "core.tasks.collect_health", "schedule": crontab(minute="*/5")}
+
+# Google index and mobile speed checks.
+PAGESPEED_API_KEY = os.environ.get("PAGESPEED_API_KEY", "")
+INDEX_CHECKS_PER_RUN = env_int("INDEX_CHECKS_PER_RUN", 150)   # Search Console allows 2,000 a day per property
+SPEED_PAGES_PER_SITE = env_int("SPEED_PAGES_PER_SITE", 8)
+CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_all_index", "schedule": crontab(hour=4, minute=20, day_of_week=0)}
+CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}

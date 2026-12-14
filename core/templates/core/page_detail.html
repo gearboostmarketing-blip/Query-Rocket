@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load humanize %}
+{% load humanize qr %}
 {% block title %}{{ page.path }} · {{ site.name }}{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="{% url 'dashboard' %}">All sites</a> / <a href="{% url 'site_detail' site.id %}">{{ site.name }}</a></div>
@@ -44,6 +44,7 @@
       <div class="it"><i class="dot {{ i.obj.severity }}"></i>{{ i.obj.title }}</div>
       <div style="margin-top:6px"><a class="rule-chip {{ i.rule_info.tier }}" href="{{ i.rule_info.url }}" target="_blank" rel="noopener">{{ i.rule_info.name }}</a></div>
       {% if i.obj.detail %}<pre>{{ i.obj.detail }}</pre>{% endif %}
+      {% manual_fixes i.obj as mf %}{% if mf %}<div class="manual-links">{% for label, href in mf %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</div>{% endif %}
     </div>
     {% empty %}
     <p class="muted">No issues on this page.</p>
@@ -78,6 +79,23 @@
       {% if page.suggested_focus_query %}<dt>Likely search</dt><dd>{{ page.suggested_focus_query }}</dd>{% endif %}
       {% if page.intent %}<dt>Search intent</dt><dd>{{ page.get_intent_display }}</dd>{% endif %}
     </dl>
+    {% if page.index_checked_at or page.psi_checked_at %}
+    <div class="panel-head" style="margin-top:18px"><h2>In Google</h2></div>
+    <dl class="facts">
+      {% if page.index_checked_at %}
+      <dt>Indexed</dt><dd>{% if page.index_verdict == "PASS" %}<span class="up">Yes</span>{% else %}<span class="down">No</span>{% endif %}{% if page.index_coverage %} <span class="muted">· {{ page.index_coverage }}</span>{% endif %}</dd>
+      {% if page.google_last_crawl %}<dt>Google last crawled</dt><dd>{{ page.google_last_crawl|naturaltime }}</dd>{% endif %}
+      {% if page.google_canonical %}<dt>Google's canonical</dt><dd class="url">{{ page.google_canonical }}</dd>{% endif %}
+      <dt>Asked</dt><dd class="muted">{{ page.index_checked_at|naturaltime }}</dd>
+      {% endif %}
+      {% if page.psi_checked_at %}
+      <dt>Mobile speed</dt><dd>{% if page.psi_score is not None %}<span class="score-chip {% if page.psi_score >= 90 %}good{% elif page.psi_score >= 50 %}ok{% else %}weak{% endif %}">{{ page.psi_score }}</span>{% endif %}
+        {% if page.psi_field %} <span class="muted">· real visitors: {% if page.psi_field == "FAST" %}fast{% elif page.psi_field == "AVERAGE" %}needs work{% else %}slow{% endif %}</span>{% endif %}</dd>
+      <dt>Loading (LCP)</dt><dd>{{ page.psi_lcp_ms|seconds }}{% if page.psi_inp_ms %} · INP {{ page.psi_inp_ms }} ms{% endif %}{% if page.psi_cls is not None %} · CLS {{ page.psi_cls }}{% endif %}</dd>
+      {% if page.psi_opportunities %}<dt>Biggest wins</dt><dd>{% for o in page.psi_opportunities %}<span style="display:block">{{ o.title }} <span class="muted">(~{{ o.ms|seconds }})</span></span>{% endfor %}</dd>{% endif %}
+      {% endif %}
+    </dl>
+    {% endif %}
   </section>
 
   <section class="panel">

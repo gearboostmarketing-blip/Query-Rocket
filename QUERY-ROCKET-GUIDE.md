@@ -441,7 +441,10 @@ git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
 docker compose exec web python manage.py collectstatic --noinput
+docker compose restart worker beat
 ```
+
+The last line makes sure the scheduler picks up new scheduled jobs (like the weekly index check).
 
 ---
 
@@ -617,6 +620,30 @@ After your first few fixes, open the client's pages in a private browser window,
 ### 9. Roll back if you need to
 
 Any live fix has a **Roll back** button. The previous value returns immediately. The client's WordPress also keeps its own log under **Settings → Query Rocket**.
+
+### 10. Indexing and speed
+
+Each site's **Overview** has an **In Google** panel:
+
+- **Indexing:** once a week, Query Rocket asks Search Console about each page that should be in Google (up to 150 pages a run, inside Google's 2,000 a day). Pages that aren't indexed show up as issues with Google's reason, like "Crawled, currently not indexed". **Check indexing now** asks again straight away.
+- **Mobile speed:** once a month, the homepage and the pages with the most search clicks (8 per site) go through Google's PageSpeed Insights. You see the score, whether real visitors find it fast, and the biggest wins. **Test speed now** runs it again.
+
+PageSpeed works without a key, but it's rate limited. For a higher limit, create a free PageSpeed Insights API key in Google Cloud and add it in **Settings**, or as `PAGESPEED_API_KEY=` in `.env`.
+
+### 11. New fix types (plugin 1.3)
+
+- **Internal link:** for orphan pages, pages Google hasn't found yet, and service pages with few links. Query Rocket picks a related page, and the AI chooses words that are *already on it* to turn into the link. No text is added or reworded.
+- **Link through a redirect:** links that hop through a redirect get pointed straight at the final page. Worked out by code, so it runs even with AI off.
+- **301 redirect:** missing pages that still get links or clicks are redirected to the closest live page. The redirect only fires while the address is still "not found", so a real page always wins.
+- **Canonical:** a canonical pointing at a broken, redirecting, or noindex page is set back to the page itself.
+
+These need the **Query Rocket Connector 1.3.0** plugin. Upload the new `query-rocket-connector.zip` over the old one (Plugins → Add New → Upload). The connection stays. The WordPress screen in Query Rocket shows **Update to 1.3.0** until it's done. Internal links, 301s and canonicals always wait for your approval; links through a redirect can join autopilot once you've approved 10.
+
+### 12. Fix it yourself
+
+Broken links, redirects and links don't have to wait for the AI. On a site's **Fixes** page, open **Fix it yourself**, choose what to fix, and pick the page from the list (start typing an address). Issues that can be fixed this way also have a **Fix it yourself** link that fills the form in for you.
+
+Code still checks your change, then it goes straight to the site. Fixes you write yourself don't count toward autopilot. When editing a waiting fix for a link or redirect, the box also suggests the site's pages as you type.
 
 ---
 

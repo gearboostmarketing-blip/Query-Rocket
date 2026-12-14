@@ -159,7 +159,59 @@ def validate_noindex(value, ctx):
     ]
 
 
+GENERIC_ANCHORS = {"click here", "read more", "learn more", "here", "this page", "more", "this", "link", "find out more", "see more"}
+
+
+def _squash(text):
+    return re.sub(r"\s+", " ", (text or "").lower()).strip()
+
+
+def validate_internal_link(value, ctx):
+    phrase = _squash(value)
+    words = phrase.split()
+    content = _squash(ctx.get("content"))
+    in_headings = sum(_squash(h).count(phrase) for h in ctx.get("headings", []) if phrase)
+    body_hits = content.count(phrase) - in_headings if phrase else 0
+    return [
+        _c("2 to 8 words", 2 <= len(words) <= 8),
+        _c("Already in the page's body text, word for word", body_hits > 0,
+           "" if body_hits > 0 else ("Only in a heading" if in_headings else "Not found on the page")),
+        _c("Descriptive link text, not \"click here\"", phrase not in GENERIC_ANCHORS),
+        _c("Destination is a live, indexable page", ctx.get("target") in set(ctx.get("live_urls", []))),
+        _c("Not linking the page to itself", ctx.get("target") != ctx.get("url")),
+        _c("This page doesn't already link there", not ctx.get("already_linked")),
+    ]
+
+
+def validate_redirected_link(value, ctx):
+    return [
+        _c("New link is the live page at the end of the redirect", value in set(ctx.get("live_urls", []))),
+        _c("Different from the old link", value != ctx.get("target")),
+    ]
+
+
+def validate_redirect(value, ctx):
+    from urllib.parse import urlparse
+    live = set(ctx.get("live_urls", []))
+    home = (urlparse(value).path or "/") == "/"
+    return [
+        _c("Destination is a live page on this site", value in live),
+        _c("Not redirecting to itself", value != ctx.get("url")),
+        _c("More specific than the homepage", not home,
+           "Google can treat a redirect to the homepage like a missing page" if home else "", hard=False),
+    ]
+
+
+def validate_canonical(value, ctx):
+    return [
+        _c("Points at this page's own address", value == ctx.get("url")),
+        _c("This page is live and indexable", value in set(ctx.get("live_urls", []))),
+    ]
+
+
 VALIDATORS = {
+    "internal_link": validate_internal_link, "redirected_link": validate_redirected_link,
+    "redirect_301": validate_redirect, "canonical": validate_canonical,
     "title": validate_title, "meta_description": validate_meta, "image_alt": validate_alt,
     "focus_keyword": validate_focus, "schema_local_business": validate_schema, "broken_link": validate_link,
     "noindex": validate_noindex,

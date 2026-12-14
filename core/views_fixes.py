@@ -49,7 +49,98 @@ def site_fixes(request, site_id):
                    "blocker": override_blockers(f)} for f in fixes[:200]],
         "ai_enabled": ai.ai_enabled(),
         "connected": bool(getattr(site, "connector", None) and site.connector.is_connected),
+        "live_pages": _live_pages(site),
+        "manual": {k: request.GET.get(k, "") for k in ("manual", "page", "target", "from", "to")},
     })
+
+
+# ---------------------------------------------------------------- fixes you write yourself
+
+MANUAL_KINDS = {
+    Fix.REDIRECT: "Redirect a missing address",
+    Fix.LINK: "Replace or remove a broken link",
+    Fix.REDIRECTED_LINK: "Point a link straight at its final page",
+    Fix.INTERNAL_LINK: "Add a link to another page",
+}
+
+
+def _live_pages(site):
+    return [p for p in site.pages.filter(status_code=200, redirect_to="").order_by("url") if not p.is_noindex]
+
+
+def _site_url(site, raw):
+    """Accept a full URL or just a path like /old-page/, and keep it on this site."""
+    from urllib.parse import urljoin, urlparse
+
+    from .analyzer import normalize_url
+    raw = (raw or "").strip()
+    if not raw:
+        return ""
+    url = normalize_url(urljoin(site.url, raw)) or ""
+    same = urlparse(url).netloc.lower().removeprefix("www.") == urlparse(site.url).netloc.lower().removeprefix("www.")
+    return url if same else ""
+
+
+@login_required
+@require_POST
+def fix_manual(request, site_id):
+    """You choose the change; code checks it, and it goes straight to the site. No AI involved, and it doesn't count toward autopilot."""
+    from .models import Page
+    site = get_object_or_404(Site, id=site_id)
+    kind = request.POST.get("kind", "")
+    back = f"/sites/{site.id}/fixes/?tab=live"
+    if kind not in MANUAL_KINDS:
+        messages.error(request, "Pick what you want to fix.")
+        return redirect("site_fixes", site_id=site.id)
+    live = _live_pages(site)
+    live_urls = [p.url for p in live]
+    on_page = None
+    if kind == Fix.REDIRECT:
+        old = _site_url(site, request.POST.get("from"))
+        new = _site_url(site, request.POST.get("to"))
+        if not old:
+            messages.error(request, "The missing address has to be on this site, like /old-page/.")
+            return redirect("site_fixes", site_id=site.id)
+        on_page = site.pages.filter(url=old).first()
+        if on_page and on_page.is_ok and not on_page.redirect_to:
+            messages.error(request, f"{on_page.path} is a live page, so it can't be redirected from here. Unpublish it in WordPress first.")
+            return redirect("site_fixes", site_id=site.id)
+        if not on_page:
+            on_page = Page.objects.create(site=site, url=old, status_code=404)
+        target, value, before = "", new, old
+    else:
+        on_page = site.pages.filter(id=request.POST.get("page") or 0).first()
+        if not on_page:
+            messages.error(request, "Pick the page to change.")
+            return redirect("site_fixes", site_id=site.id)
+        if kind == Fix.INTERNAL_LINK:
+            target, value, before = _site_url(site, request.POST.get("to")), request.POST.get("words", "").strip(), ""
+        else:
+            target = _site_url(site, request.POST.get("target")) or request.POST.get("target", "").strip()
+            choice = request.POST.get("to", "").strip()
+            value = "REMOVE" if choice == "REMOVE" else _site_url(site, choice) or choice
+            before = target
+
+    others = list(site.pages.filter(status_code=200).only("id", "title", "meta_description"))
+    ctx = build_context(site, on_page, others)
+    ctx.update(live_urls=live_urls, live_pages=[(p.url, p.title[:80]) for p in live], target=target,
+               already_linked=kind == Fix.INTERNAL_LINK and target in {l.get("url") for l in (on_page.internal_links or [])})
+    checks = validate(kind, value, ctx)
+    if failures(checks):
+        messages.error(request, "That change didn't pass the safety checks: " + "; ".join(
+            c["check"] + (f" ({c['note']})" if c["note"] else "") for c in failures(checks)))
+        return redirect(f"/sites/{site.id}/fixes/?manual={kind}&page={on_page.id}&target={target}#add")
+
+    fix = Fix.objects.create(
+        site=site, page=on_page, kind=kind, target=target[:1000], old_value=before, new_value=value,
+        rationale=f"Added by hand by {request.user.get_full_name() or request.user.get_username()}.",
+        rules={Fix.REDIRECT: ["google.redirects"], Fix.INTERNAL_LINK: ["google.anchor-text"]}.get(kind, ["google.links"]),
+        confidence=1.0, validation=checks, source_issue="manual", risk=Fix.APPROVAL,
+        reviewer_notes="Written by a person, so no AI review.", status=Fix.APPROVED,
+        decided_by="manual", decided_user=request.user, decided_at=timezone.now())
+    sent = after_approval(fix)
+    messages.success(request, f"{MANUAL_KINDS[kind]}: saved and {'sent to the site' if sent else 'waiting for the WordPress plugin'}.")
+    return redirect(back)
 
 
 @login_required

@@ -174,3 +174,50 @@ def _sync_ga4(site, acct, prop, start, end):
 def sync_all_google():
     for link in GoogleLink.objects.exclude(account=None):
         sync_site_google.delay(link.site_id)
+
+
+# ---------------------------------------------------------------- index and speed checks
+
+@shared_task(acks_late=True, time_limit=60 * 60)
+def check_site_index(site_id, force=False):
+    from .checks import run_checks
+    from .index_speed import check_index
+    from .models import Site
+    site = Site.objects.get(id=site_id)
+    out = check_index(site, force=force)
+    if out.get("checked"):
+        run_checks(site)
+    _note(site, "index", out)
+    return out
+
+
+@shared_task(acks_late=True, time_limit=60 * 60)
+def check_site_speed(site_id, force=False):
+    from .checks import run_checks
+    from .index_speed import check_speed
+    from .models import Site
+    site = Site.objects.get(id=site_id)
+    out = check_speed(site, force=force)
+    if out.get("checked"):
+        run_checks(site)
+    _note(site, "speed", out)
+    return out
+
+
+def _note(site, what, out):
+    """Keep the last error where the overview can show it quietly, instead of only in the logs."""
+    from django.core.cache import cache
+    cache.set(f"qr-{what}-note:{site.id}", out.get("error") or out.get("skipped") or "", 60 * 60 * 24 * 8)
+
+
+@shared_task
+def check_all_index():
+    for link in GoogleLink.objects.exclude(account=None).exclude(gsc_property=""):
+        check_site_index.delay(link.site_id)
+
+
+@shared_task
+def check_all_speed():
+    from .models import Site
+    for site_id in Site.objects.values_list("id", flat=True):
+        check_site_speed.delay(site_id)
