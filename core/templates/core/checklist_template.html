@@ -27,6 +27,7 @@
           <div class="field"><label>Plan</label><select name="tier">{% for k, l in tiers %}<option value="{{ k }}" {% if it.tier == k %}selected{% endif %}>{{ l }} and up</option>{% endfor %}</select></div>
           <div class="field"><label>Section</label><select name="category">{% for k, l in categories %}<option value="{{ k }}" {% if it.category == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
           <div class="field"><label>Query Rocket checks it</label><select name="auto_check">{% for k, l in autos %}<option value="{{ k }}" {% if it.auto_check == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Open when clicked</label><select name="link">{% for k, l in links %}<option value="{{ k }}" {% if it.link == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
           <div class="field"><label>Usually done by</label><select name="default_assignee"><option value="">Anyone</option>{% for p in people %}<option value="{{ p.id }}" {% if it.default_assignee_id == p.id %}selected{% endif %}>{{ p.first_name|default:p.username }}</option>{% endfor %}</select></div>
           <div class="field"><label>Order</label><input type="number" name="order" value="{{ it.order }}" min="0" max="32000"></div>
           <div class="form-actions" style="grid-column:1/-1">
@@ -50,6 +51,7 @@
     <div class="field"><label for="n-tier">Plan</label><select id="n-tier" name="tier">{% for k, l in tiers %}<option value="{{ k }}">{{ l }} and up</option>{% endfor %}</select></div>
     <div class="field"><label for="n-cat">Section</label><select id="n-cat" name="category">{% for k, l in categories %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label for="n-auto">Query Rocket checks it</label><select id="n-auto" name="auto_check">{% for k, l in autos %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="n-link">Open when clicked</label><select id="n-link" name="link">{% for k, l in links %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label for="n-who">Usually done by</label><select id="n-who" name="default_assignee"><option value="">Anyone</option>{% for p in people %}<option value="{{ p.id }}">{{ p.first_name|default:p.username }}</option>{% endfor %}</select></div>
     <div class="form-actions" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Add the task</button></div>
   </form>

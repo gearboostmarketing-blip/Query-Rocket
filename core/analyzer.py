@@ -110,6 +110,17 @@ def extract(html, url, site_host):
         else:
             external += 1
 
+    # Mixed content: http:// files loaded on an https page (browsers block or warn)
+    mixed = []
+    if url.startswith("https://"):
+        for tag, attr in (("img", "src"), ("script", "src"), ("iframe", "src"), ("source", "src"), ("link", "href")):
+            for el in soup.find_all(tag):
+                if tag == "link" and "stylesheet" not in (el.get("rel") or []):
+                    continue
+                v = (el.get(attr) or "").strip()
+                if v.lower().startswith("http://"):
+                    mixed.append(v[:300])
+
     # Images
     images = soup.find_all("img")
     missing_alt = []
@@ -155,4 +166,5 @@ def extract(html, url, site_host):
         "schema_types": sorted(types),
         "schema_raw": "\n\n".join(raw_blocks)[:8000],
         "seo_plugin": detect_seo_plugin(html),
+        "mixed_content": mixed[:20],
     }

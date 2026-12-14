@@ -1,0 +1,88 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Report · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ month|date:"F Y" }} report</h1>
+    <p class="sub">
+      {% if not rep %}Not written yet. Reports are drafted on the 1st for the month before.
+      {% elif rep.status == "sent" %}Sent {{ rep.sent_at|naturaltime }} to {{ rep.sent_to }}.
+      {% elif rep.status == "approved" %}Checked by {{ rep.approved_by.first_name|default:rep.approved_by.username }}. Ready to send.
+      {% else %}Draft. Read it, adjust the words, then approve.{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    {% if history %}
+    <select aria-label="Month" data-month-pick>
+      <option value="">{{ month|date:"F Y" }}</option>
+      {% for m, st in history %}<option value="{{ m|date:'Y-n' }}">{{ m|date:"F Y" }}{% if st == "sent" %} · sent{% endif %}</option>{% endfor %}
+    </select>
+    {% endif %}
+    {% if not rep or rep.status != "sent" %}
+    <form method="post" action="{% url 'site_report_action' site.id %}">{% csrf_token %}<input type="hidden" name="m" value="{{ month|date:'Y-n' }}"><input type="hidden" name="do" value="build">
+      <button class="btn {% if not rep %}btn-primary{% endif %}" type="submit">{% if rep %}Refresh the numbers{% else %}Write the report{% endif %}</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)">
+  <div>
+    <section class="panel">
+      <div class="panel-head"><h2>Who gets it</h2></div>
+      <form method="post" action="{% url 'site_report_action' site.id %}" class="kw-add" style="margin:0">{% csrf_token %}
+        <input type="hidden" name="m" value="{{ month|date:'Y-n' }}"><input type="hidden" name="do" value="emails">
+        <input type="text" name="emails" value="{{ site.report_emails }}" placeholder="owner@client.com, manager@client.com" aria-label="Client emails">
+        <button class="btn" type="submit">Save</button>
+      </form>
+      <p class="muted small" style="margin:8px 0 0">Replies come back to your report address in Settings, and you get a copy.</p>
+    </section>
+
+    {% if rep %}
+    <section class="panel">
+      <div class="panel-head"><h2>The words</h2></div>
+      <form method="post" action="{% url 'site_report_action' site.id %}">{% csrf_token %}
+        <input type="hidden" name="m" value="{{ month|date:'Y-n' }}"><input type="hidden" name="do" value="save">
+        <div class="field"><label for="summary">Summary</label><textarea id="summary" name="summary" rows="5" {% if rep.status == "sent" %}readonly{% endif %}>{{ rep.summary }}</textarea><span class="help">2 or 3 plain sentences. No jargon.</span></div>
+        <div class="field"><label for="next">Next month (one per line)</label><textarea id="next" name="next_steps" rows="4" {% if rep.status == "sent" %}readonly{% endif %}>{{ rep.next_steps }}</textarea></div>
+        {% if rep.status != "sent" %}<button class="btn" type="submit">Save the words</button>{% endif %}
+      </form>
+    </section>
+
+    {% if rep.status != "sent" %}
+    <section class="panel switch-card">
+      <div class="row"><h2>Check, then send</h2>{% if rep.status == "approved" %}<span class="badge-soft good">Checked</span>{% endif %}</div>
+      <p>Read the preview like the client will. Numbers fine? Words right? Then approve and send.</p>
+      <div class="form-actions">
+        {% if rep.status == "draft" %}
+        <form method="post" action="{% url 'site_report_action' site.id %}">{% csrf_token %}<input type="hidden" name="m" value="{{ month|date:'Y-n' }}"><input type="hidden" name="do" value="approve"><button class="btn btn-primary" type="submit">It looks right, approve</button></form>
+        {% else %}
+        <form method="post" action="{% url 'site_report_action' site.id %}" onsubmit="return confirm('Email the {{ month|date:"F" }} report to {{ recipients|join:", "|default:"nobody yet" }}?')">{% csrf_token %}<input type="hidden" name="m" value="{{ month|date:'Y-n' }}"><input type="hidden" name="do" value="send"><button class="btn btn-primary" type="submit" {% if not recipients %}disabled title="Add the client's email first"{% endif %}>Send to the client</button></form>
+        {% endif %}
+      </div>
+      {% if rep.error %}<p class="small" style="color:var(--bad);margin:0">Last try: {{ rep.error }}</p>{% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+  </div>
+
+  <section class="panel" style="padding:0;overflow:hidden">
+    {% if preview %}
+    <iframe title="Report preview" class="report-frame" srcdoc="{{ preview|force_escape }}"></iframe>
+    {% else %}
+    <div class="empty"><h2>Nothing to preview yet</h2><p class="muted">Write the report to see what the client gets.</p></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var pick = document.querySelector("[data-month-pick]");
+  if (pick) pick.addEventListener("change", function () { if (pick.value) location.href = "?m=" + pick.value; });
+  var f = document.querySelector(".report-frame");
+  function fit() { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) {} }
+  if (f) { f.addEventListener("load", fit); fit(); setTimeout(fit, 300); }
+})();
+</script>
+{% endblock %}

@@ -36,6 +36,18 @@ RULES = {
         "url": "https://developers.google.com/search/docs/crawling-indexing/links-crawlable",
         "summary": "Pages should be reachable through crawlable internal links that resolve.",
     },
+    "google.robots": {
+        "tier": "google",
+        "name": "robots.txt introduction",
+        "url": "https://developers.google.com/search/docs/crawling-indexing/robots/intro",
+        "summary": "robots.txt tells crawlers which parts of a site they may visit; a wrong rule can hide pages from Google.",
+    },
+    "google.https": {
+        "tier": "google",
+        "name": "HTTPS and secure pages",
+        "url": "https://developers.google.com/search/docs/crawling-indexing/http-network-errors",
+        "summary": "Pages should load over valid HTTPS with every file on https.",
+    },
     "google.anchor-text": {
         "tier": "google",
         "name": "Anchor text placement",

@@ -19,6 +19,10 @@ class Site(models.Model):
     # The client's SEO plan: decides which monthly checklist tasks GearBoost does for them.
     seo_tier = models.CharField(max_length=12, default="essentials",
                                 choices=[("essentials", "Essentials"), ("growth", "Growth"), ("authority", "Authority")])
+    # robots.txt, llms.txt, HTTPS and AI-crawler rules, read after each crawl (see site_tech.py).
+    tech = models.JSONField(default=dict, blank=True)
+    # Who gets the monthly report, comma separated.
+    report_emails = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_crawled_at = models.DateTimeField(null=True, blank=True)
 
@@ -165,6 +169,8 @@ class Page(models.Model):
     rm_description_raw = models.TextField(blank=True)
     rm_focus_keyword = models.CharField(max_length=300, blank=True)
     wp_synced_at = models.DateTimeField(null=True, blank=True)
+
+    mixed_content = models.JSONField(default=list, blank=True)  # http:// files on an https page
 
     # Google's own view of the page (Search Console URL Inspection), checked weekly.
     index_verdict = models.CharField(max_length=12, blank=True)       # PASS, PARTIAL, FAIL, NEUTRAL
@@ -668,12 +674,32 @@ class ChecklistTemplateItem(models.Model):
         ("fixes_reviewed", "No fixes waiting more than 7 days"),
         ("plugin", "WordPress plugin connected and up to date"),
         ("google_sync", "Google data synced this week"),
+        ("robots", "robots.txt unchanged in the last month"),
+        ("ssl", "HTTPS valid, no mixed content"),
+        ("llms", "llms.txt in place"),
+        ("ai_crawlers", "AI crawlers not blocked"),
+        ("core_facts", "Phone and address in plain text"),
+        ("rank_drops", "List of pages that dropped (to review)"),
+        ("striking", "List of striking-distance searches (to review)"),
+        ("ctr", "List of low-CTR searches (to review)"),
+        ("report_ready", "Monthly report written"),
+        ("report_qa", "Monthly report approved or sent"),
+    ]
+    LINKS = [
+        ("", "No link"), ("overview", "Site overview"), ("fixes", "Fixes"), ("issues", "Issues & pages"),
+        ("rankings", "Rankings to review"), ("results", "Results"), ("google", "Google tab"), ("map", "Map pack"),
+        ("ai", "AI visibility"), ("connect", "WordPress tab"), ("report", "Monthly report"), ("site", "The live site"),
+        ("wp_updates", "WordPress updates screen"), ("gsc_pages", "Search Console: Pages"),
+        ("gsc_manual", "Search Console: Manual actions"), ("gsc_sitemaps", "Search Console: Sitemaps"),
+        ("gsc_cwv", "Search Console: Core Web Vitals"), ("gsc_performance", "Search Console: Performance"),
+        ("gsc_links", "Search Console: Links"), ("gbp", "Google Business Profile"),
     ]
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
     category = models.CharField(max_length=20, choices=CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")  # the lowest tier that includes it
     auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
+    link = models.CharField(max_length=30, choices=LINKS, blank=True)  # where the task is done
     default_assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     order = models.PositiveSmallIntegerField(default=100)
     active = models.BooleanField(default=True)
@@ -704,6 +730,7 @@ class ChecklistEntry(models.Model):
     category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
     auto_check = models.CharField(max_length=30, blank=True)
+    link = models.CharField(max_length=30, blank=True)
     order = models.PositiveSmallIntegerField(default=100)
     assignee = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="checklist_entries")
     done_at = models.DateTimeField(null=True, blank=True)
@@ -712,3 +739,28 @@ class ChecklistEntry(models.Model):
 
     class Meta:
         ordering = ["order", "id"]
+
+
+
+# ---------------------------------------------------------------- monthly client reports
+
+class MonthlyReport(models.Model):
+    """One client report per site per month: built from Query Rocket's data, checked by a person, then emailed."""
+    DRAFT, APPROVED, SENT = "draft", "approved", "sent"
+    STATUSES = [(DRAFT, "Draft"), (APPROVED, "Approved"), (SENT, "Sent")]
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="reports")
+    month = models.DateField()  # first day of the month it covers
+    status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
+    summary = models.TextField(blank=True)   # 2-3 plain-English sentences; AI drafts, a person edits
+    next_steps = models.TextField(blank=True)
+    data = models.JSONField(default=dict, blank=True)  # the numbers and lists, frozen when built
+    built_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    sent_to = models.CharField(max_length=500, blank=True)
+    error = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-month"]
+        constraints = [models.UniqueConstraint(fields=["site", "month"], name="one_report_per_site_month")]

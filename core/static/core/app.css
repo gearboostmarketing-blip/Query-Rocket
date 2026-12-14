@@ -509,6 +509,8 @@ a.stat:hover { background: var(--bg-hover); }
 .tick:hover { border-color: var(--accent); color: var(--accent-line); }
 .is-done .tick, .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .ci-title { color: var(--text-strong); }
+.ci-title a { color: inherit; }
+.ci-title a:hover { color: var(--accent); }
 .is-done .ci-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .ci-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .tier-pick { margin: 0; }
@@ -533,6 +535,9 @@ a.stat:hover { background: var(--bg-hover); }
   .template-items summary { flex-direction: column; gap: 2px; }
   .tick { width: 24px; height: 24px; }
 }
+
+/* ---------- reports ---------- */
+.report-frame { display: block; width: 100%; min-height: 900px; border: 0; background: #f7f7f5; }
 
 /* ---------- fix it yourself ---------- */
 .manual-add > summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }

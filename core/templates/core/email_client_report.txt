@@ -1,0 +1,27 @@
+{% autoescape off %}{{ d.business }}: your website in {{ month|date:"F Y" }}
+GearBoost Marketing
+
+{{ r.summary }}
+
+FROM GOOGLE SEARCH
+Visits from Google: {{ d.search.clicks.now }}{% if d.search.clicks.change %} ({{ d.search.clicks.change.pct|stringformat:"+d" }}% vs last month){% endif %}
+Times you showed up: {{ d.search.impressions.now }}{% if d.search.impressions.change %} ({{ d.search.impressions.change.pct|stringformat:"+d" }}%){% endif %}
+Average spot in results: {{ d.search.position.now|default:"–" }}
+{% if d.top_searches %}
+WHAT PEOPLE SEARCHED TO FIND YOU
+{% for q in d.top_searches %}- {{ q.query }} ({{ q.clicks }})
+{% endfor %}{% endif %}{% if d.fix_total or d.work %}
+WHAT WE DID THIS MONTH
+{% for what, n in d.fix_counts.items %}- {{ what }}{% if n > 1 %} x {{ n }}{% endif %}
+{% endfor %}{% for t in d.work %}- {{ t }}
+{% endfor %}{% endif %}
+SITE HEALTH
+{% if d.health.critical %}{{ d.health.critical }} urgent issue(s) we're working on.{% else %}No urgent issues.{% endif %}
+{% if d.health.inspected %}{{ d.health.indexed }} of {{ d.health.inspected }} key pages are in Google.
+{% endif %}{% if next_steps %}
+NEXT MONTH
+{% for s in next_steps %}- {{ s }}
+{% endfor %}{% endif %}
+Questions? Just reply to this email.
+GearBoost Marketing · gearboostmarketing.com
+{% endautoescape %}
