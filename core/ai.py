@@ -1,6 +1,6 @@
 """AI understanding of a site: the business profile and what each page is for.
 
-Every call uses a forced tool (structured JSON), so the output is always machine-checkable.
+Every call asks for a tool call (structured JSON), so the output is always machine-checkable.
 If there's no API key, everything falls back to rule-based guesses and the dashboard says so.
 """
 import json
@@ -74,20 +74,36 @@ def _client():
     return anthropic.Anthropic(api_key=conf.get("ANTHROPIC_API_KEY"), max_retries=3, timeout=120)
 
 
+# Newer Claude models (the 5.5 generation) reject forced tool use
+# (tool_choice "tool"/"any") with a 400, and think by default. So we let the
+# model choose (tool_choice "auto"), tell it plainly to answer with the tool,
+# give it room to think, and retry once if it answers in plain text instead.
+THINKING_HEADROOM = 4000
+
+
+def _with_tool_instruction(system, tool_name):
+    note = f"Always respond by calling the {tool_name} tool exactly once. Do not reply in plain text."
+    if isinstance(system, list):
+        return system + [{"type": "text", "text": note}]
+    return f"{system}\n\n{note}" if system else note
+
+
 def _call_tool(model, system, prompt, tool, max_tokens=4000):
     """system may be a string or a list of text blocks (used for prompt caching)."""
-    resp = _client().messages.create(
-        model=model,
-        max_tokens=max_tokens,
-        system=system,
-        tools=[tool],
-        tool_choice={"type": "tool", "name": tool["name"]},
-        messages=[{"role": "user", "content": prompt}],  # prompt may be a string or a list of content blocks
-    )
-    for block in resp.content:
-        if block.type == "tool_use":
-            return block.input
-    raise ValueError("Model returned no structured output")
+    for _attempt in range(2):
+        resp = _client().messages.create(
+            model=model,
+            max_tokens=max_tokens + THINKING_HEADROOM,
+            system=_with_tool_instruction(system, tool["name"]),
+            tools=[tool],
+            tool_choice={"type": "auto"},
+            messages=[{"role": "user", "content": prompt}],  # prompt may be a string or a list of content blocks
+        )
+        for block in resp.content:
+            if block.type == "tool_use" and block.name == tool["name"]:
+                return block.input
+        log.warning("AI answered without calling %s (stop_reason=%s); retrying", tool["name"], resp.stop_reason)
+    raise ValueError(f"The AI didn't return a structured answer ({tool['name']}). Try again.")
 
 
 # ---------------------------------------------------------------- business profile
