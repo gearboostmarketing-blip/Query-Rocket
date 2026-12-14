@@ -163,6 +163,24 @@ class InviteForm(forms.Form):
         return e
 
 
+class TeamEditForm(forms.Form):
+    first_name = forms.CharField(required=False, max_length=150, label="First name")
+    last_name = forms.CharField(required=False, max_length=150, label="Last name")
+    email = forms.EmailField(required=False)
+    is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+
+    def __init__(self, *args, user=None, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean_email(self):
+        from django.contrib.auth.models import User
+        e = self.cleaned_data["email"].strip()
+        if e and User.objects.filter(email__iexact=e, is_active=True).exclude(id=getattr(self.user, "id", None)).exists():
+            raise forms.ValidationError("Someone else on the team already uses that email.")
+        return e
+
+
 class JoinForm(forms.Form):
     first_name = forms.CharField(max_length=150, label="First name")
     last_name = forms.CharField(required=False, max_length=150, label="Last name")

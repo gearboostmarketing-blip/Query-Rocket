@@ -2065,3 +2065,25 @@ class TeamTests(TestCase):
         self.client.post(f"/settings/users/{self.owner.id}/remove/")
         self.owner.refresh_from_db()
         self.assertTrue(self.owner.is_active)
+
+    def test_edit_a_person(self):
+        moe = User.objects.create_user("moe", "moe@old.test", "pw-12345-long")
+        self.client.post(f"/settings/users/{moe.id}/edit/", {"first_name": "Moe", "last_name": "K",
+                                                             "email": "moe@gearboost.test", "is_staff": "on"})
+        moe.refresh_from_db()
+        self.assertEqual((moe.get_full_name(), moe.email, moe.is_staff), ("Moe K", "moe@gearboost.test", True))
+        self.client.post(f"/settings/users/{moe.id}/edit/", {"first_name": "Moe", "email": "moe@gearboost.test"})
+        moe.refresh_from_db()
+        self.assertFalse(moe.is_staff)  # unticking takes it away
+        self.client.post(f"/settings/users/{moe.id}/edit/", {"email": "jared@gearboost.test"})
+        moe.refresh_from_db()
+        self.assertEqual(moe.email, "moe@gearboost.test")  # can't take someone else's email
+
+    def test_staff_cant_edit_themselves_or_owners(self):
+        User.objects.create_user("tristan", password="pw-12345-long", is_staff=True)
+        t = User.objects.get(username="tristan")
+        self.client.login(username="tristan", password="pw-12345-long")
+        self.client.post(f"/settings/users/{self.owner.id}/edit/", {"first_name": "X"})
+        self.client.post(f"/settings/users/{t.id}/edit/", {"first_name": "T"})
+        self.owner.refresh_from_db(); t.refresh_from_db()
+        self.assertEqual((self.owner.first_name, t.first_name, t.is_staff), ("", "", True))

@@ -651,7 +651,7 @@ On the 1st, Query Rocket drafts last month's report for every client (GearBoost-
 
 **Settings → Team → Invite a person.** Enter their email (and name). They get an email with a link to pick their own username and password; the link works once, for 7 days. If email isn't set up, Query Rocket shows the link with a **Copy** button so you can text it. **Resend** sends a fresh link (the old one stops working); **Cancel** kills it.
 
-**Remove** stops someone logging in but keeps their name on past work. Removed people sit under **Removed people**: **Restore** gives them their old login back; **Delete for good** erases the account after you type their username (their name drops off past fixes, tasks and reports). Only owners can change an owner's account.
+**Edit** (next to each person) changes their name, email, or whether they can change settings; **Remove from team** is in there too. **Remove** stops someone logging in but keeps their name on past work. Removed people sit under **Removed people**: **Restore** gives them their old login back; **Delete for good** erases the account after you type their username (their name drops off past fixes, tasks and reports). Only owners can change an owner's account.
 
 ### 12. Fix it yourself
 

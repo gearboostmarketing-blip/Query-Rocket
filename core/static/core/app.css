@@ -752,3 +752,6 @@ details.quiet[open] > summary::before { transform: rotate(90deg); }
 .invite-link-row { display: flex; gap: 8px; margin-top: 8px; }
 .invite-link-row input { flex: 1; min-width: 0; font-size: 13px; }
 .join-intro { margin-bottom: 20px; }
+tr.edit-row > td { background: var(--accent-soft); padding: 16px; }
+.edit-row-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.edit-row-actions .spacer { flex: 1; }

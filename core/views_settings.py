@@ -15,7 +15,7 @@ from . import ai, conf, google
 from .crypto import encrypt
 from . import invites, security
 from .forms import (AccountForm, AddUserForm, AISettingsForm, CrawlSettingsForm, EmailSettingsForm,
-                    EnginesSettingsForm, GoogleSettingsForm, InviteForm, JoinForm, MapsSettingsForm)
+                    EnginesSettingsForm, GoogleSettingsForm, InviteForm, JoinForm, MapsSettingsForm, TeamEditForm)
 from .models import AppSettings, GoogleAccount, GoogleLink, Invite, SecurityEvent, Site, SiteConnector
 
 staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
@@ -304,6 +304,31 @@ def user_remove(request, user_id):
         u.save(update_fields=["is_active"])
         security.action(request, "Removed a person", username=u.username)
         messages.success(request, f"{u.get_full_name() or u.username} can no longer log in. You can restore them later.")
+    return _team()
+
+
+@login_required
+@staff_required
+@require_POST
+def user_edit(request, user_id):
+    u = get_object_or_404(User, id=user_id, is_active=True)
+    err = _manage_error(request, u)
+    if err:
+        messages.error(request, err)
+        return _team()
+    form = TeamEditForm(request.POST, user=u)
+    if not form.is_valid():
+        messages.error(request, "Couldn't save: " + "; ".join(e for errs in form.errors.values() for e in errs))
+        return _team()
+    d = form.cleaned_data
+    was_staff = u.is_staff
+    u.first_name, u.last_name, u.email = d["first_name"], d["last_name"], d["email"]
+    if not u.is_superuser:
+        u.is_staff = d["is_staff"]
+    u.save(update_fields=["first_name", "last_name", "email", "is_staff"])
+    if u.is_staff != was_staff:
+        security.action(request, "Can change settings: " + ("yes" if u.is_staff else "no"), username=u.username)
+    messages.success(request, f"Saved {u.get_full_name() or u.username}.")
     return _team()
 
 
