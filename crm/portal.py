@@ -89,6 +89,18 @@ def lead(request, lead_id):
                 ld.value_cents = value
                 ld.save(update_fields=["value_cents"])
                 messages.success(request, "Job value saved.")
+        elif do in ("text", "email"):
+            from . import messaging
+            try:
+                if do == "text":
+                    messaging.send_text(ld, request.POST.get("body", ""), by=request.user)
+                else:
+                    messaging.send_email(ld, request.POST.get("subject", ""), request.POST.get("body", ""), by=request.user)
+                messages.success(request, "Sent.")
+            except messaging.CantSend as exc:
+                messages.error(request, str(exc))
+            except Exception:
+                messages.error(request, "It didn't send. Try again in a minute.")
         elif do == "task":
             title = request.POST.get("title", "").strip()[:200]
             try:
@@ -108,7 +120,12 @@ def lead(request, lead_id):
     timeline = [{"at": a.at, "kind": a.get_kind_display(), "body": a.body, "by": a.by} for a in p.crm_activity.filter(client=client).select_related("by")[:200]]
     return _render(request, "portal/lead.html", {
         "lead": ld, "p": p, "timeline": timeline, "tasks": ld.tasks.all(), "calls": ld.calls.filter(client=client)[:20],
-        "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS, "next": leads.next_action(ld)})
+        "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS, "next": leads.next_action(ld), **_compose(ld)})
+
+
+def _compose(ld):
+    from .views import _compose_ctx
+    return _compose_ctx(ld)
 
 
 @login_required

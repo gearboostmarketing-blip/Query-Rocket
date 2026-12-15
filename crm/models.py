@@ -34,6 +34,8 @@ class Lead(models.Model):
     closed_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    alerted_at = models.DateTimeField(null=True, blank=True)   # when the new-lead alert went out (once)
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["client", "stage", "created_at"])]
@@ -139,3 +141,24 @@ class Call(models.Model):
     @property
     def missed(self):
         return self.status in ("missed", "busy", "failed")
+
+
+class AlertSettings(models.Model):
+    """Who hears about a new lead the moment it arrives, and how."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="lead_alerts")
+    emails = models.JSONField(default=list, blank=True)       # addresses to email
+    texts = models.JSONField(default=list, blank=True)        # phone numbers to text (needs registered texting)
+    portal_users = models.BooleanField(default=True)          # also email everyone with client access
+    calls_too = models.BooleanField(default=False)            # missed calls count as new leads for alerts
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class SavedReply(models.Model):
+    """A reply someone uses again and again ("Thanks for reaching out…"). {first_name} and {business} fill in."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, null=True, blank=True, related_name="saved_replies")
+    title = models.CharField(max_length=80)
+    body = models.TextField()
+    created_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = ["title"]

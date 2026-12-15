@@ -13,6 +13,7 @@ urlpatterns = [
     path("sites/<int:site_id>/calls/", views.calls, name="calls"),
     path("sites/<int:site_id>/setup/", views.setup, name="setup"),
     path("leads/<int:lead_id>/", views.lead, name="lead"),
+    path("leads/<int:lead_id>/move/", views.move, name="move"),
     path("calls/<int:call_id>/recording/", views.recording, name="recording"),
     path("twilio/voice/", webhooks.voice, name="tw_voice"),
     path("twilio/dial/", webhooks.dial_done, name="tw_dial"),

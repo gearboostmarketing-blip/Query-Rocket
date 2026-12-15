@@ -20,6 +20,7 @@
   {% empty %}<p class="muted small">None yet.</p>{% endfor %}
   {% if acc.can_edit %}<form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="task"><input name="title" placeholder="Call back Tuesday with a quote" aria-label="Follow-up"><input type="datetime-local" name="due" aria-label="When"><button class="btn btn-sm" type="submit">Add</button></form>{% endif %}
 </section></div>
+{% if acc.can_edit %}{% include "crm/_compose.html" %}{% endif %}
 {% if acc.can_edit %}<section class="panel"><form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="log">
   <select name="kind" aria-label="What you did"><option value="call_out">I called them</option><option value="text">I texted</option><option value="email">I emailed</option><option value="note">Note</option></select>
   <input name="body" placeholder="What happened (optional)" aria-label="Details" style="flex:1"><button class="btn btn-primary" type="submit">Save</button></form></section>{% endif %}

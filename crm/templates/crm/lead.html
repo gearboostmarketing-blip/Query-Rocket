@@ -35,6 +35,7 @@
   </section>
 </div>
 
+{% include "crm/_compose.html" %}
 <section class="panel">
   <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="log">
     <select name="kind" aria-label="What you did"><option value="call_out">Called them</option><option value="text">Texted</option><option value="email">Emailed</option><option value="note">Note</option></select>

@@ -107,7 +107,7 @@ def pipeline(request, site_id):
     for r in by_source:
         r["label"] = sources.MEDIUM_LABELS.get(r["medium"], r["medium"] or "Unknown")
     return render(request, "crm/pipeline.html", {
-        "site": site, "client": client, "cols": cols, "stages": Lead.STAGES,
+        "site": site, "client": client, "cols": cols, "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS,
         "m_leads": m_leads.count(), "won_n": won.count(), "won_v": won.aggregate(v=Sum("value_cents"))["v"] or 0,
         "median_response": sorted(responded)[len(responded) // 2] if responded else None, "by_source": by_source,
     })
@@ -160,6 +160,19 @@ def lead(request, lead_id):
                 Task.objects.create(client=client, person=p, lead=ld, title=title, due_at=due,
                                     assignee=User.objects.filter(id=uid, is_active=True).first() if uid else request.user)
                 messages.success(request, "Task added.")
+        elif do in ("text", "email"):
+            from . import messaging
+            try:
+                if do == "text":
+                    messaging.send_text(ld, request.POST.get("body", ""), by=request.user)
+                    messages.success(request, "Text sent.")
+                else:
+                    messaging.send_email(ld, request.POST.get("subject", ""), request.POST.get("body", ""), by=request.user)
+                    messages.success(request, "Email sent. Their reply goes to the business's inbox.")
+            except messaging.CantSend as exc:
+                messages.error(request, str(exc))
+            except Exception as exc:
+                messages.error(request, f"It didn't send: {exc}")
         elif do == "task_done":
             t = get_object_or_404(Task, id=request.POST.get("task"), client=client)
             t.done_at = None if t.done_at else timezone.now()
@@ -185,8 +198,40 @@ def lead(request, lead_id):
         "site": site, "client": client, "lead": ld, "p": p, "brief": leads.briefing(ld), "next": leads.next_action(ld),
         "timeline": timeline, "tasks": ld.tasks.all(), "calls": ld.calls.select_related("tracking")[:20],
         "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS, "people": _people(),
-        "other_leads": p.leads.exclude(id=ld.id)[:10],
+        "other_leads": p.leads.exclude(id=ld.id)[:10], **_compose_ctx(ld),
     })
+
+
+def _compose_ctx(ld):
+    from . import messaging
+    from .models import SavedReply
+    from django.db.models import Q as _Q
+    return {"thread": messaging.thread(ld), "can_text": messaging.text_ready(ld.client)[0], "can_email": messaging.email_ready(ld.client)[0],
+            "replies": SavedReply.objects.filter(_Q(client=ld.client) | _Q(client=None))}
+
+
+@login_required
+@require_POST
+def move(request, lead_id):
+    """The pipeline board: drop a card on a stage."""
+    import json as _json
+    from django.http import JsonResponse
+    ld = get_object_or_404(Lead, id=lead_id)
+    try:
+        data = _json.loads(request.body or b"{}")
+    except ValueError:
+        data = {}
+    stage = data.get("stage")
+    if stage not in dict(Lead.STAGES):
+        return JsonResponse({"error": "Unknown stage."}, status=400)
+    value = None
+    if data.get("value") not in (None, ""):
+        value = _cents(str(data["value"]))
+    if stage == Lead.LOST and data.get("lost_reason") not in dict(Lead.LOST_REASONS):
+        return JsonResponse({"need": "lost_reason", "reasons": Lead.LOST_REASONS}, status=409)
+    leads.set_stage(ld, stage, by=request.user, value_cents=value, lost_reason=data.get("lost_reason", ""))
+    ld.refresh_from_db()
+    return JsonResponse({"ok": True, "stage": ld.get_stage_display(), "value_cents": ld.value_cents})
 
 
 @login_required
@@ -312,6 +357,33 @@ def setup(request, site_id):
                 messages.success(request, f"Released {twilio.pretty(tn.number)}. Twilio stops billing for it.")
             except twilio.TwilioError as exc:
                 messages.error(request, str(exc))
+        elif do == "alerts":
+            from .models import AlertSettings
+            from django.core.validators import validate_email
+            al, _ = AlertSettings.objects.get_or_create(client=client)
+            emails = []
+            for e in request.POST.get("emails", "").replace(";", ",").replace("\n", ",").split(","):
+                e = e.strip()
+                try:
+                    validate_email(e)
+                    emails.append(e)
+                except Exception:
+                    pass
+            al.emails = emails[:10]
+            al.texts = [t for t in (twilio.e164(x) for x in request.POST.get("texts", "").replace(";", ",").split(",")) if t][:5]
+            al.portal_users = request.POST.get("portal_users") == "1"
+            al.save()
+            messages.success(request, "New-lead alerts saved.")
+        elif do == "reply_add":
+            from .models import SavedReply
+            title, body = request.POST.get("title", "").strip()[:80], request.POST.get("body", "").strip()[:2000]
+            if title and body:
+                SavedReply.objects.create(client=None if request.POST.get("shared") == "1" and request.user.is_superuser else client,
+                                          title=title, body=body, created_by=request.user.get_username())
+                messages.success(request, "Saved reply added.")
+        elif do == "reply_del":
+            from .models import SavedReply
+            SavedReply.objects.filter(id=request.POST.get("id")).filter(Q(client=client) | Q(client=None) if request.user.is_superuser else Q(client=client)).delete()
         elif do == "portal_invite":
             from django.core.validators import validate_email
             from core import invites
@@ -355,7 +427,9 @@ def setup(request, site_id):
         if do != "search":
             return redirect("crm:setup", site_id=site.id)
     from core.models import ClientAccess, Invite
+    from .models import AlertSettings, SavedReply
     return render(request, "crm/setup.html", {
+        "alerts": AlertSettings.objects.filter(client=client).first(), "replies": SavedReply.objects.filter(Q(client=client) | Q(client=None)),
         "portal_users": ClientAccess.objects.filter(client=client).select_related("user"),
         "portal_invites": Invite.objects.filter(client=client, accepted_at__isnull=True),
         "site": site, "client": client, "ps": ps, "numbers": client.tracking_numbers.filter(active=True),
