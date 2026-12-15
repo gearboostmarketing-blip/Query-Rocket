@@ -72,6 +72,10 @@ def apply(event):
     elif kind == "Click":
         row.clicked_at = row.clicked_at or now
         row.opened_at = row.opened_at or now
+        link = str((event.get("click") or {}).get("link") or "")[:2000]
+        if link.startswith(("http://", "https://")):
+            from .models import Click
+            Click.objects.create(send=row, url=link, at=now)
     elif kind == "Bounce":
         if (event.get("bounce") or {}).get("bounceType") == "Permanent":
             row.bounced, suppress = True, Subscription.BOUNCED

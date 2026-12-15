@@ -494,3 +494,4 @@ function mount(opts) {
 }
 
 export { mount, analyze, toMarkdown, mdToHtml };
+export { mountMail } from "./mail.js";

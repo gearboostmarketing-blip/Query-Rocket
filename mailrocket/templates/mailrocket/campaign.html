@@ -2,31 +2,66 @@
 {% block title %}{{ c.name }}{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="{% url 'email:home' site.id %}">Email</a> / {{ c.name }}</div>
-<form method="post">{% csrf_token %}
+<form method="post" id="mb-form">{% csrf_token %}
 <div class="page-head">
-  <div><h1>{% if editable %}<input class="title-input" type="text" name="name" value="{{ c.name }}" aria-label="Campaign name">{% else %}{{ c.name }}{% endif %}</h1>
-    <p class="sub">{{ c.get_status_display }}{% if c.send_at and c.status == "scheduled" %} for {{ c.send_at|date:"D M j, g:i a" }}{% endif %}{% if c.approved_by %} · approved by {{ c.approved_by.first_name|default:c.approved_by.username }}{% endif %}</p></div>
+  <div><h1>{% if editable %}<input class="title-input" type="text" name="name" value="{{ c.name }}" aria-label="Campaign name" maxlength="200">{% else %}{{ c.name }}{% endif %}</h1>
+    <p class="sub">{% if c.ab_test_sent_at and not c.ab_winner and c.status == "sending" %}A/B testing the subject; the winner goes out about {{ c.ab_test_sent_at|date:"g:i a" }} + {{ c.ab_hours }}h{% else %}{{ c.get_status_display }}{% endif %}{% if c.send_at and c.status == "scheduled" %} for {{ c.send_at|date:"D M j, g:i a" }}{% endif %}{% if c.sent_at %} · {{ c.sent_at|date:"M j, g:i a" }}{% endif %}{% if c.approved_by %} · approved by {{ c.approved_by.first_name|default:c.approved_by.username }}{% endif %}{% if c.resend_of %} · resend of “{{ c.resend_of.name }}” to people who didn't open it{% endif %}</p></div>
 </div>
-{% if stats.n %}<div class="stats">
-  <div class="stat"><span class="k">Sent</span><span class="v">{{ stats.n }}</span></div>
-  <div class="stat"><span class="k">Opened</span><span class="v">{{ stats.o }}</span></div>
-  <div class="stat"><span class="k">Clicked</span><span class="v">{{ stats.k }}</span></div>
-  <div class="stat"><span class="k">Bounced / spam</span><span class="v">{{ stats.b }} / {{ stats.x }}</span></div>
-</div>{% endif %}
+
+{% if stats.n %}
+<section class="panel">
+  <div class="stats">
+    <div class="stat"><span class="k">Sent</span><span class="v">{{ stats.n }}</span></div>
+    <div class="stat"><span class="k">Opened</span><span class="v">{{ stats.open_pct }}%</span><span class="muted small">{{ stats.o }} people</span></div>
+    <div class="stat"><span class="k">Clicked</span><span class="v">{{ stats.click_pct }}%</span><span class="muted small">{{ stats.k }} people · {{ stats.ctor }}% of openers</span></div>
+    <div class="stat"><span class="k">Unsubscribed</span><span class="v">{{ stats.unsubs }}</span></div>
+    <div class="stat"><span class="k">Bounced / spam</span><span class="v">{{ stats.b }} / {{ stats.x }}</span></div>
+    {% if stats.f %}<div class="stat"><span class="k">Couldn't send</span><span class="v">{{ stats.f }}</span></div>{% endif %}
+  </div>
+  <p class="muted small">Opens are estimates: Apple Mail opens every email on its own, and some apps block the signal. Clicks are the number to trust.</p>
+  {% if ab %}<div class="kv"><span>A: “{{ design.subject }}”</span><span>{{ ab.a.0 }} sent · {{ ab.a.1 }} opened · {{ ab.a.2 }} clicked{% if c.ab_winner == "a" %} <span class="badge-soft good">Winner</span>{% endif %}</span></div>
+  <div class="kv"><span>B: “{{ c.subject_b }}”</span><span>{{ ab.b.0 }} sent · {{ ab.b.1 }} opened · {{ ab.b.2 }} clicked{% if c.ab_winner == "b" %} <span class="badge-soft good">Winner</span>{% endif %}</span></div>{% endif %}
+  {% if links %}<h3 class="small" style="margin-top:14px">Links people clicked</h3>
+  {% for l in links %}<div class="kv"><a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.url|truncatechars:80 }}</a><span>{{ l.people }} {{ l.people|pluralize:"person,people" }}</span></div>{% endfor %}{% endif %}
+  {% if c.status == "sent" and request.user.is_staff %}<div class="form-actions"><button class="btn btn-sm" type="submit" formaction="{% url 'email:campaign_resend' c.id %}">Resend to people who didn't open</button></div>{% endif %}
+</section>
+{% endif %}
+
 <section class="panel">
   <div class="form-grid">
-    <div class="field"><label>Send to</label><select name="audience"{% if not editable %} disabled{% endif %}>{% for k, l in audiences %}<option value="{{ k }}"{% if c.audience == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><span class="help">{{ audience_n }} subscribed {{ audience_n|pluralize:"person,people" }} right now</span></div>
-    <div class="field"><label>Tag (when sending to a tag)</label><input type="text" name="tag" value="{{ c.tag }}"{% if not editable %} disabled{% endif %}></div>
-    <div class="field"><label>From</label><select name="domain"{% if not editable %} disabled{% endif %}>{% for d in domains %}<option value="{{ d.id }}"{% if c.domain_id == d.id %} selected{% endif %}>{{ d.from_name }} &lt;{{ d.from_address }}&gt;</option>{% empty %}<option value="">No verified domain yet</option>{% endfor %}</select></div>
+    <div class="field"><label>Send to</label><select name="audience" id="mb-aud"{% if not editable %} disabled{% endif %}>{% for k, l in audiences %}<option value="{{ k }}"{% if c.audience == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><span class="help">{{ audience_n }} subscribed {{ audience_n|pluralize:"person,people" }} match right now (after saving)</span></div>
+    <div class="field" id="mb-tagf"><label>Tag</label><input type="text" name="tag" value="{{ c.tag }}" list="mb-tags"{% if not editable %} disabled{% endif %}><datalist id="mb-tags">{% for t in tags %}<option value="{{ t }}">{% endfor %}</datalist></div>
+    <div class="field"><label>From</label><select name="domain"{% if not editable %} disabled{% endif %}>{% for d in domains %}<option value="{{ d.id }}"{% if c.domain_id == d.id %} selected{% endif %}>{{ d.from_name }} &lt;{{ d.from_address }}&gt;</option>{% empty %}<option value="">No verified domain yet (Email → Setup)</option>{% endfor %}</select></div>
   </div>
+  <div id="mb-rules" class="mb-rules"{% if c.audience != "custom" %} hidden{% endif %}>
+    <input type="hidden" name="rules" value="{{ rules_json }}">
+    <p class="small"><b>People who match all of these:</b></p><div id="mb-rule-list"></div>
+    {% if editable %}<button type="button" class="btn btn-sm btn-quiet" id="mb-rule-add">+ Add a rule</button>{% endif %}
+  </div>
+  {{ rules_def|json_script:"mb-rules-def" }}
+  <script id="mb-campaigns" type="application/json">[{% for p in past %}{"id": {{ p.id }}, "name": "{{ p.name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>
+  <details class="mb-ab"{% if c.subject_b %} open{% endif %}><summary>A/B test the subject line</summary>
+    <input type="hidden" name="ab" value="{% if c.subject_b %}1{% else %}0{% endif %}" id="mb-ab-on">
+    <div class="form-grid">
+      <div class="field" style="grid-column:1/-1"><label>Subject B</label><input type="text" name="subject_b" value="{{ c.subject_b }}" maxlength="200" placeholder="Another way to say it"{% if not editable %} disabled{% endif %}></div>
+      <div class="field"><label>Test on</label><select name="ab_pct"{% if not editable %} disabled{% endif %}><option value="10"{% if c.ab_pct == 10 %} selected{% endif %}>10% of the list</option><option value="20"{% if c.ab_pct == 20 or not c.ab_pct %} selected{% endif %}>20% of the list</option><option value="30"{% if c.ab_pct == 30 %} selected{% endif %}>30% of the list</option><option value="50"{% if c.ab_pct == 50 %} selected{% endif %}>50% (no winner step)</option></select></div>
+      <div class="field"><label>Pick the winner after</label><select name="ab_hours"{% if not editable %} disabled{% endif %}><option value="2"{% if c.ab_hours == 2 %} selected{% endif %}>2 hours</option><option value="4"{% if c.ab_hours == 4 %} selected{% endif %}>4 hours</option><option value="8"{% if c.ab_hours == 8 %} selected{% endif %}>8 hours</option><option value="24"{% if c.ab_hours == 24 %} selected{% endif %}>1 day</option></select></div>
+      <div class="field"><label>Winner has more</label><select name="ab_metric"{% if not editable %} disabled{% endif %}><option value="opens"{% if c.ab_metric != "clicks" %} selected{% endif %}>Opens</option><option value="clicks"{% if c.ab_metric == "clicks" %} selected{% endif %}>Clicks</option></select></div>
+    </div>
+    <p class="muted small">Half the test group gets each subject. When the time's up, everyone else gets the winner.</p>
+  </details>
 </section>
-<section class="panel">{% include "mailrocket/_editor.html" %}</section>
+
+<section class="panel">{% include "mailrocket/_builder.html" %}</section>
+
 <div class="form-actions sticky-actions">
   {% if editable %}<button class="btn" type="submit" name="do" value="save">Save</button>
-  <button class="btn" type="submit" name="do" value="test">Send me a test</button>
+  <input type="text" name="test_to" value="{{ request.user.email }}" placeholder="test@… , another@…" aria-label="Send the test to" class="input-sm" style="min-width:220px">
+  <button class="btn" type="submit" name="do" value="test">Send a test</button>
   {% if request.user.is_staff %}<span class="spacer"></span>
-  <input type="datetime-local" name="send_at" aria-label="When"><button class="btn" type="submit" name="do" value="schedule">Schedule</button>
-  <button class="btn btn-primary" type="submit" name="do" value="send" onclick="return confirm('Send this to {{ audience_n }} {{ audience_n|pluralize:"person,people" }} now?');">Send now</button>{% endif %}{% endif %}
+  {% if c.status == "scheduled" %}<button class="btn btn-quiet" type="submit" name="do" value="unschedule">Unschedule</button>{% endif %}
+  <input type="datetime-local" name="send_at" aria-label="When" class="input-sm"><button class="btn" type="submit" name="do" value="schedule">Schedule</button>
+  <button class="btn btn-primary" type="submit" name="do" value="send" data-confirm="Send this to {{ audience_n }} {{ audience_n|pluralize:'person,people' }} now?">Send now</button>{% endif %}{% endif %}
   {% if c.status == "sending" or c.status == "scheduled" %}<button class="btn btn-quiet btn-danger" type="submit" name="do" value="stop">Stop</button>{% endif %}
 </div>
 </form>

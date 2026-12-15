@@ -244,3 +244,6 @@ CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_a
 CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}
 CELERY_BEAT_SCHEDULE["refresh-checklists"] = {"task": "core.tasks.refresh_checklists", "schedule": crontab(hour=6, minute=40)}
 CELERY_BEAT_SCHEDULE["monthly-reports"] = {"task": "core.tasks.build_monthly_reports", "schedule": crontab(hour=7, minute=10, day_of_month=1)}
+
+# Emails per second through Amazon SES (your account's "maximum send rate"; new accounts start at 14).
+SES_RATE = float(os.environ.get("SES_RATE", "10"))
