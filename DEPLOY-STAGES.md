@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing data     # should end with "OK"
+docker compose exec web python manage.py test core billing data crm  # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
@@ -55,6 +55,13 @@ should see it (**Settings → Team → Edit**).
 2. Open the site's **WordPress** tab in Query Rocket and press **Test connection**, so Query Rocket sees the new version.
 3. Switch **Data** on under **Clients → Areas on this server**, tick it on the client's **Plan**, then **Data → Setup → Turn on collection**.
 4. Visit the client's site on your phone (not logged in), tap the phone number, then check **Data → Overview** a minute later.
+
+## Stage 3 specifically (CRM and calls)
+
+1. Switch **CRM** on under **Clients → Areas on this server**, tick it on the client's **Plan**, and give the people who answer leads CRM access.
+2. **CRM → Setup**: connect Twilio, set the ring-to and website numbers, buy numbers. Update the plugin settings by pressing **Save** once on **Data → Setup** if numbers don't swap within a minute.
+3. Call the Search number from your phone: you should hear the recording notice, the business phone should ring, and the call should appear under **Calls** and as a lead on **Today**.
+4. Register each client for business texting (A2P 10DLC) in Twilio before ticking **Texting is registered**.
 
 ## If a stage misbehaves
 

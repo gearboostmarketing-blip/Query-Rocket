@@ -890,3 +890,29 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .collect-form { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
 .collect-form .field { margin: 0; min-width: 320px; flex: 1; }
 @media (max-width: 800px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* ---------- CRM */
+.today-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.today-row:first-child { border-top: 0; padding-top: 2px; }
+.today-row:hover b { color: var(--accent); }
+.today-main { display: grid; min-width: 0; }
+.today-main .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer { display: inline-grid; place-items: center; height: 26px; border-radius: 6px; background: var(--bg-active); color: var(--muted); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.timer.soon { background: var(--warn-soft); color: var(--warn); }
+.timer.late { background: var(--bad-soft); color: var(--bad); }
+.board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.board-col { background: var(--bg-active); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; min-height: 120px; }
+.board-head { display: flex; justify-content: space-between; align-items: baseline; }
+.board-card { display: grid; gap: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 9px 10px; color: var(--text); text-decoration: none; }
+.board-card:hover { border-color: var(--accent); }
+.add-lead { position: relative; }
+.add-lead[open] form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(520px, 90vw); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px; box-shadow: var(--shadow); }
+.briefing p { margin: 0 0 6px; }
+.log-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.log-form input[type=text] { flex: 1; min-width: 180px; }
+.task-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+.call-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
+.call-row:first-child { border-top: 0; }
+.call-row audio { height: 30px; }
+.journey li.team b { color: var(--accent); }
+.small-v { font-size: 16px !important; }

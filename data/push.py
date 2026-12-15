@@ -20,6 +20,7 @@ def push(col):
     try:
         connector.call(site, "POST", "/collect-config", {
             "enabled": col.enabled, "consent": col.consent_mode, "hub": col.hub_url, "site_id": site.id,
+            **numbers_for(site.client),
         }, timeout=20)
     except connector.ConnectorError as exc:
         col.push_error = str(exc)
@@ -28,3 +29,16 @@ def push(col):
     col.push_error, col.pushed_at = "", timezone.now()
     col.save(update_fields=["push_error", "pushed_at"])
     return ""
+
+
+def numbers_for(client):
+    """{"numbers": {medium: "+1..."}, "business": "+1..."} when the client swaps tracking numbers on its site."""
+    try:
+        from crm.models import PhoneSettings, TrackingNumber
+    except ImportError:
+        return {}
+    ps = PhoneSettings.objects.filter(client=client).first() if client else None
+    if not ps or not ps.swap_on_site or not ps.business_number or "crm" not in (client.areas or []):
+        return {"numbers": {}, "business": ""}
+    nums = {t.source: t.number for t in TrackingNumber.objects.filter(client=client, active=True, source__in=TrackingNumber.WEB)}
+    return {"numbers": nums, "business": ps.business_number}

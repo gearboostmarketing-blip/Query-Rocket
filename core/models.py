@@ -540,6 +540,9 @@ class AppSettings(models.Model):
     # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
     stripe_key_enc = models.TextField(blank=True)
     stripe_webhook_secret_enc = models.TextField(blank=True)
+    # Twilio, for call tracking and texts (crm app).
+    twilio_sid = models.CharField(max_length=64, blank=True)
+    twilio_token_enc = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 

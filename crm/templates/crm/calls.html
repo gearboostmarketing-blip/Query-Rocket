@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% block title %}Calls · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Calls</h1><p class="sub">Every call to {{ client.name }}'s tracking numbers, where the caller found them, and the recording.</p></div></div>
+<div class="stats">
+  <div class="stat"><span class="k">Calls this month</span><span class="v">{{ m_total }}</span></div>
+  <div class="stat"><span class="k">First-time callers</span><span class="v">{{ m_new }}</span></div>
+  <div class="stat"><span class="k">Missed</span><span class="v">{{ m_missed }}</span></div>
+  <div class="stat"><span class="k">Top source</span><span class="v small-v">{% with r=by_source.0 %}{% if r %}{% for k, l in source_labels.items %}{% if k == r.tracking__source %}{{ l }}{% endif %}{% endfor %}{% else %}–{% endif %}{% endwith %}</span></div>
+</div>
+<section class="panel">
+  {% for c in calls %}
+  <div class="call-row">
+    <span>{{ c.started_at|date:"M j, g:i a" }}</span>
+    <span>{% if c.lead %}<a href="{% url 'crm:lead' c.lead.id %}">{{ c.person|default:c.caller }}</a>{% else %}{{ c.person|default:c.caller }}{% endif %}{% if c.first_time %} <span class="badge-soft accent">New</span>{% endif %}</span>
+    <span class="{% if c.missed %}warn-text{% endif %}">{{ c.status|title }}{% if c.seconds %} · {{ c.seconds }}s{% endif %}{% if c.texted_back_at %} · texted back{% endif %}</span>
+    <span class="muted small">{{ c.tracking.get_source_display }}</span>
+    {% if c.recording_sid %}<audio controls preload="none" src="{% url 'crm:recording' c.id %}"></audio>{% endif %}
+  </div>
+  {% empty %}<p class="muted">No calls yet. Add tracking numbers under Setup.</p>{% endfor %}
+</section>
+{% endblock %}
