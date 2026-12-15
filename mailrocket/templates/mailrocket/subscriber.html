@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}{{ p }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'email:subscribers' site.id %}">Subscribers</a> / {{ p.name|default:p.email }}</div>
+<div class="page-head"><div><h1>{{ p.name|default:p.email }}</h1>
+  <p class="sub">{{ p.email }} · {{ s.get_status_display }} · signed up {{ s.consented_at|date:"M j, Y" }}{% if s.source %} from {{ s.source }}{% endif %}</p></div></div>
+<div class="stats"><div class="stat"><span class="k">Emails sent</span><span class="v">{{ sends|length }}</span></div><div class="stat"><span class="k">Opened</span><span class="v">{{ opens }}</span></div><div class="stat"><span class="k">Clicked</span><span class="v">{{ clicks }}</span></div></div>
+<section class="panel"><div class="panel-head"><h2>Tags</h2></div>
+  <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="tags"><input name="tags" value="{{ s.tags|join:', ' }}" placeholder="customer, winter-guide" style="flex:1"><button class="btn btn-sm" type="submit">Save</button></form>
+  <p class="muted small">Consent on record: {{ s.consented_at|date:"M j, Y g:i a" }}{% if s.source %}, {{ s.source }}{% endif %}.</p></section>
+<section class="panel"><div class="panel-head"><h2>Email history</h2></div>
+  {% for x in sends %}<div class="call-row"><span class="muted small" style="width:120px">{{ x.sent_at|date:"M j, Y" }}</span><b>{% if x.campaign %}<a href="{% url 'email:report' x.campaign.id %}">{{ x.campaign.name }}</a>{% elif x.step %}{{ x.step.automation.name }}{% endif %}</b>
+    {% if x.clicked_at %}<span class="badge-soft good">Clicked</span>{% elif x.opened_at and not x.machine_open %}<span class="badge-soft accent">Opened</span>{% elif x.bounced %}<span class="badge-soft bad">Bounced</span>{% else %}<span class="badge-soft">Not opened</span>{% endif %}{% if x.mail_app %}<span class="muted small">{{ x.mail_app }}</span>{% endif %}</div>
+  {% empty %}<p class="muted">No emails yet.</p>{% endfor %}</section>
+{% if s.status == "subscribed" %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="unsubscribe"><button class="btn btn-quiet btn-danger" type="submit" onclick="return confirm('Unsubscribe them? This can\'t be undone from here.')">Unsubscribe them</button></form>{% endif %}
+{% endblock %}

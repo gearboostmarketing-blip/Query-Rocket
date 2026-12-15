@@ -38,6 +38,15 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.humanize",
     "core",
+    "billing",
+    "data",
+    "crm",
+    "aieo",
+    "localrocket",
+    "content",
+    "mailrocket",
+    "social",
+    "success",
 ]
 
 MIDDLEWARE = [
@@ -49,6 +58,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "core.security.GuardMiddleware",
+    "core.access.AreaAccessMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -105,7 +115,7 @@ STORAGES = {
 }
 
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "dashboard"
+LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "login"
 
 if not DEBUG:
@@ -170,6 +180,21 @@ CELERY_BEAT_SCHEDULE["google-daily-sync"] = {"task": "core.tasks_google.sync_all
 # --- Map pack coverage and AI visibility ---
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "")      # Places API (New) enabled
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
+AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
+META_APP_ID = os.environ.get("META_APP_ID", "")
+META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+LINKEDIN_CLIENT_ID = os.environ.get("LINKEDIN_CLIENT_ID", "")
+LINKEDIN_CLIENT_SECRET = os.environ.get("LINKEDIN_CLIENT_SECRET", "")
+INBOUND_EMAIL_DOMAIN = os.environ.get("INBOUND_EMAIL_DOMAIN", "")   # e.g. replies.gearboostmarketing.com (SES receiving)
+SERP_API_KEY = os.environ.get("SERP_API_KEY", "")
+GRAPH_VERSION = os.environ.get("GRAPH_VERSION", "v26.0")         # Meta Graph API; bump when Meta retires it
+LINKEDIN_VERSION = os.environ.get("LINKEDIN_VERSION", "202609")   # LinkedIn's YYYYMM API version
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 PERPLEXITY_API_KEY = os.environ.get("PERPLEXITY_API_KEY", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "").strip() or "gpt-5.5"
@@ -201,6 +226,18 @@ CELERY_BEAT_SCHEDULE["evaluate-outcomes"] = {"task": "core.tasks_autopilot.evalu
 CELERY_BEAT_SCHEDULE["send-waiting-fixes"] = {"task": "core.tasks_autopilot.send_waiting_fixes", "schedule": crontab(minute=30)}
 CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_report", "schedule": crontab(hour=7, minute=0, day_of_week=1)}
 
+# Data Rocket: delete old first-party activity nightly.
+CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["lead-follow-ups"] = {"task": "crm.automation.process_due", "schedule": 60.0}
+CELERY_BEAT_SCHEDULE["booking-reminders"] = {"task": "crm.booking.send_reminders", "schedule": crontab(minute="*/10")}
+CELERY_BEAT_SCHEDULE["report-drafts"] = {"task": "data.tasks_reports.make_report_drafts", "schedule": crontab(hour=6, minute=20)}
+CELERY_BEAT_SCHEDULE["success-digest"] = {"task": "success.tasks.morning_digest", "schedule": crontab(hour=7, minute=40)}
+CELERY_BEAT_SCHEDULE["social-due"] = {"task": "social.tasks.publish_due", "schedule": crontab(minute="*/5")}
+CELERY_BEAT_SCHEDULE["email-due"] = {"task": "mailrocket.tasks.every_few_minutes", "schedule": crontab(minute="*/5")}
+CELERY_BEAT_SCHEDULE["content-reminders"] = {"task": "content.tasks.weekly_reminders", "schedule": crontab(hour=7, minute=10, day_of_week=1)}
+CELERY_BEAT_SCHEDULE["gbp-sync"] = {"task": "localrocket.tasks.sync_profiles", "schedule": crontab(hour=5, minute=40)}
+CELERY_BEAT_SCHEDULE["data-metrics"] = {"task": "data.tasks.nightly_metrics", "schedule": crontab(hour=6, minute=20)}
+
 # Operator console: a health reading every 5 minutes (also the worker's heartbeat).
 CELERY_BEAT_SCHEDULE["collect-health"] = {"task": "core.tasks.collect_health", "schedule": crontab(minute="*/5")}
 
@@ -212,3 +249,6 @@ CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_a
 CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}
 CELERY_BEAT_SCHEDULE["refresh-checklists"] = {"task": "core.tasks.refresh_checklists", "schedule": crontab(hour=6, minute=40)}
 CELERY_BEAT_SCHEDULE["monthly-reports"] = {"task": "core.tasks.build_monthly_reports", "schedule": crontab(hour=7, minute=10, day_of_month=1)}
+
+# Emails per second through Amazon SES (your account's "maximum send rate"; new accounts start at 14).
+SES_RATE = float(os.environ.get("SES_RATE", "10"))

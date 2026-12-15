@@ -1,0 +1,29 @@
+{
+  "name": "query-rocket-editor",
+  "private": true,
+  "description": "Source for core/static/core/js/qr-editor.js. Build: npm ci && npm run build",
+  "scripts": {
+    "build": "esbuild src/editor.js --bundle --minify --format=iife --global-name=QREditorLib --target=es2019 --outfile=../core/static/core/js/qr-editor.js"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-bubble-menu": "3.35.2",
+    "@tiptap/extension-character-count": "3.35.2",
+    "@tiptap/extension-highlight": "3.35.2",
+    "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-list": "3.35.2",
+    "@tiptap/extension-placeholder": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/extension-text-align": "3.35.2",
+    "@tiptap/extension-typography": "3.35.2",
+    "@tiptap/extension-youtube": "3.35.2",
+    "@tiptap/extensions": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "@tiptap/suggestion": "3.35.2",
+    "turndown": "7.2.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

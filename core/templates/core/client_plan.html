@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% block title %}Plan · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Marketing plan</h1>
+    <p class="sub">What {{ client.name }} gets each month. Commitments become tasks at the top of the monthly checklists, in their area.{% if plan.template %} Started from {{ plan.template.name }}.{% endif %}</p>
+  </div>
+  {% if price %}<div class="actions"><a class="btn btn-quiet" href="{% url 'billing:plans' %}#c{{ client.id }}">{{ price }}</a></div>{% endif %}
+</div>
+
+{% if templates %}
+<section class="panel">
+  <form method="post" class="apply-plan">{% csrf_token %}<input type="hidden" name="do" value="apply">
+    <div class="field"><label for="pt">Start from a plan</label>
+      <select id="pt" name="template">{% for t in templates %}<option value="{{ t.id }}"{% if plan.template_id == t.id %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+    <button class="btn" type="submit" onclick="return confirm('Replace this client\'s areas, SEO plan and commitments with the plan\'s? Ticked tasks stay as a record.');">Apply</button>
+    <a class="small muted" href="{% url 'plan_templates' %}">Manage plans</a>
+  </form>
+</section>
+{% else %}
+<p class="muted small">Tip: save plans you use often under <a href="{% url 'plan_templates' %}">Marketing plans</a>, then start clients from them.</p>
+{% endif %}
+
+<form method="post">{% csrf_token %}<input type="hidden" name="do" value="save">
+<section class="panel">
+  <div class="form-grid">
+    <div class="field"><label for="cn">Plan name</label><input type="text" id="cn" name="name" value="{{ plan.name }}" maxlength="120" placeholder="Custom plan"></div>
+    <div class="field"><label for="ct">SEO plan</label><select id="ct" name="tier">{% for k, l in tiers %}<option value="{{ k }}"{% if tier == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <fieldset class="field checks" style="grid-column:1/-1"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endfor %}</fieldset>
+  </div>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>What they get</h2><span class="muted small">Faded rows are in an area that isn't on yet; they start showing once it is</span></div>
+  {% include "core/_commitments.html" %}
+</section>
+<section class="panel">
+  <div class="field"><label for="cnotes">Notes</label><textarea id="cnotes" name="notes" rows="3" placeholder="Anything the team should know: tone, seasonal pushes, what the owner cares about">{{ plan.notes }}</textarea></div>
+</section>
+<div class="form-actions sticky-actions"><button class="btn btn-primary" type="submit">Save the plan</button>{% if plan.updated_by %}<span class="muted small">Last saved by {{ plan.updated_by }} {{ plan.updated_at|timesince }} ago</span>{% endif %}</div>
+</form>
+{% endblock %}

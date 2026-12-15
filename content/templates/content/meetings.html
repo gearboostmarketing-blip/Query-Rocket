@@ -1,0 +1,21 @@
+{% extends "core/base.html" %}
+{% block title %}Meetings · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Meetings</h1><p class="sub">Recurring meetings with {{ client.name }}. They show on the calendar and in each attendee's Monday email.</p></div></div>
+<section class="panel">
+  {% for r in rows %}
+  <div class="call-row"><b>{{ r.m.title }}</b><span>{{ r.m.get_repeat_display }}</span><span class="muted small">Next: {% if r.next %}{{ r.next|date:"D M j, g:i a" }}{% else %}–{% endif %} · {% for u in r.m.attendees.all %}{{ u.first_name|default:u.username }}{% if not forloop.last %}, {% endif %}{% empty %}no one yet{% endfor %}</span>
+    <form method="post">{% csrf_token %}<input type="hidden" name="do" value="remove"><input type="hidden" name="meeting" value="{{ r.m.id }}"><button class="btn btn-sm btn-quiet" type="submit">Remove</button></form></div>
+  {% empty %}<p class="muted">No meetings yet.</p>{% endfor %}
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>Add a meeting</h2></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="add">
+    <div class="field"><label>What</label><input type="text" name="title" value="Monthly content planning" maxlength="200"></div>
+    <div class="field"><label>First one</label><input type="datetime-local" name="first" required></div>
+    <div class="field"><label>Repeats</label><select name="repeat">{% for k, l in repeats %}<option value="{{ k }}"{% if k == "monthly" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><span class="help">Monthly keeps the same weekday, e.g. every first Tuesday.</span></div>
+    <fieldset class="field checks"><legend>Who's in it</legend>{% for u in people %}<label class="check"><input type="checkbox" name="attendees" value="{{ u.id }}"> {{ u.first_name|default:u.username }}</label>{% endfor %}</fieldset>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Add</button></div>
+  </form>
+</section>
+{% endblock %}

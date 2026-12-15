@@ -1,0 +1,90 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}Billing{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Billing · {{ month|date:"F Y" }}</h1>
+    <p class="sub">Bill each month after the work: only clients whose month is closed out with at least 75% of its checklist done. Make drafts in Stripe, look them over, then send. Stripe emails each payer a link to pay and tells Query Rocket when it's paid.</p>
+  </div>
+  <div class="month-nav">
+    <a class="btn btn-quiet" href="?month={{ prev|date:'Y-m' }}">← {{ prev|date:"M" }}</a>
+    <a class="btn btn-quiet" href="?month={{ next|date:'Y-m' }}">{{ next|date:"M" }} →</a>
+    <a class="btn" href="{% url 'billing:plans' %}">Prices &amp; setup</a>
+  </div>
+</div>
+
+{% if not configured %}
+<div class="status-line warn"><span class="dot warning"></span>Stripe isn't connected yet.<a class="muted" href="{% url 'billing:plans' %}#stripe">Connect it →</a></div>
+{% elif test_mode %}
+<div class="status-line warn"><span class="dot warning"></span>Stripe test mode: invoices are practice, no real money moves.</div>
+{% endif %}
+
+<div class="stats">
+  <div class="stat"><span class="k">Expected this month</span><span class="v">{{ expected|money }}</span></div>
+  <div class="stat"><span class="k">Invoiced</span><span class="v">{{ billed|money }}</span></div>
+  <div class="stat"><span class="k">Paid</span><span class="v">{{ paid|money }}</span></div>
+  <div class="stat"><span class="k">Drafts to review</span><span class="v">{{ drafts|length }}</span></div>
+</div>
+
+<div class="bill-actions">
+  {% if to_make %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="create"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}">
+    <button class="btn btn-primary" type="submit"{% if not configured %} disabled{% endif %}>Create {{ to_make|length }} draft{{ to_make|length|pluralize }} in Stripe</button>
+  </form>
+  {% endif %}
+  {% if drafts %}
+  <form method="post" onsubmit="return confirm('Send {{ drafts|length }} invoice{{ drafts|length|pluralize }}? Each payer gets an email from Stripe.');">{% csrf_token %}<input type="hidden" name="do" value="send_all"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}">
+    <button class="btn" type="submit">Send all {{ drafts|length }} draft{{ drafts|length|pluralize }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Who pays</h2></div>
+  <div class="bill-list">
+  {% for r in rows %}{% with p=r.p inv=r.inv %}
+    <article class="bill{% if p.skip and not inv %} skipped{% endif %}">
+      <div class="bill-head">
+        <div><b>{{ p.name }}</b> {% if p.kind == "agency" %}<span class="tag">Agency · {{ p.clients|length }} client{{ p.clients|length|pluralize }}</span>{% endif %}
+          <div class="muted small">{{ p.email|default:"No billing email" }}</div></div>
+        <div class="bill-total">
+          {% if inv %}{{ inv.total_cents|money }}{% elif p.skip %}<span class="muted small">{{ p.skip }}</span>{% else %}{{ p.total_cents|money }}{% endif %}
+          {% if inv %}<span class="badge-soft {% if inv.status == 'paid' %}good{% elif inv.status == 'failed' %}bad{% elif inv.status == 'open' %}accent{% endif %}">{{ inv.get_status_display }}</span>{% endif %}
+        </div>
+      </div>
+      {% if p.held %}<p class="small held">Not billed this month: {% for name, why in p.held %}{{ name }} ({{ why|lower }}){% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+      {% if p.can_override and not inv %}
+      <form method="post" class="bill-row-actions">{% csrf_token %}<input type="hidden" name="do" value="bill_anyway"><input type="hidden" name="client" value="{{ p.client.id }}"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}"><span class="spacer"></span>
+        {% if p.client.main %}<a class="btn btn-sm btn-quiet" href="{% url 'site_checklist' p.client.main.id %}?m={{ month|date:'Y-n' }}">Checklist</a>{% endif %}
+        <button class="btn btn-sm btn-quiet" type="submit" onclick="return confirm('Bill {{ p.name|escapejs }} for {{ month|date:'F' }} anyway? This is recorded.');">Bill anyway</button></form>
+      {% endif %}
+      {% if inv or not p.skip %}
+      <details class="bill-lines">
+        <summary class="small muted">{% if inv %}{{ inv.lines|length }}{% else %}{{ p.lines|length }}{% endif %} line{% if inv %}{{ inv.lines|length|pluralize }}{% else %}{{ p.lines|length|pluralize }}{% endif %}</summary>
+        <table><tbody>{% for l in inv.lines|default:p.lines %}<tr><td>{{ l.description }}</td><td class="right nowrap">{{ l.cents|money }}</td></tr>{% endfor %}</tbody></table>
+        {% if inv and inv.total_cents != p.total_cents and not p.skip %}<p class="small warn-text">Prices changed since this draft was made ({{ p.total_cents|money }} now).{% if inv.status == "draft" %} Delete the draft and make it again to use the new numbers.{% endif %}</p>{% endif %}
+      </details>
+      {% endif %}
+      {% if inv.error %}<p class="small err">{{ inv.error }}</p>{% endif %}
+      {% if inv %}{% include "billing/_inv_actions.html" %}
+      {% elif not p.skip %}
+      <div class="bill-row-actions"><span class="spacer"></span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="do" value="create"><input type="hidden" name="payer" value="{{ p.key }}"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}">
+          <button class="btn btn-sm" type="submit"{% if not configured %} disabled{% endif %}>Create draft</button></form>
+      </div>
+      {% endif %}
+    </article>
+  {% endwith %}{% empty %}
+    <p class="muted">No clients yet.</p>
+  {% endfor %}
+  {% for inv in orphans %}
+    <article class="bill">
+      <div class="bill-head"><div><b>{{ inv.payer_name }}</b><div class="muted small">No longer billed this way (client removed or moved).</div></div>
+        <div class="bill-total">{{ inv.total_cents|money }} <span class="badge-soft">{{ inv.get_status_display }}</span></div></div>
+      {% include "billing/_inv_actions.html" %}
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

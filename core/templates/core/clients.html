@@ -1,0 +1,81 @@
+{% extends "core/base.html" %}
+{% block title %}Clients{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Clients</h1>
+    <p class="sub"><a href="{% url 'plan_templates' %}">Marketing plans</a> · Agencies hold clients, and clients hold their sites. A client has one SEO plan, one monthly checklist and one monthly report, kept on its main site. Each site is still crawled, fixed and connected to WordPress on its own.</p>
+  </div>
+</div>
+
+{% for g in groups %}
+<section class="panel" style="margin-bottom:16px">
+  <div class="panel-head" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    {% if g.agency %}
+    <form method="post" class="agency-name-form">{% csrf_token %}
+      <input type="hidden" name="do" value="rename_agency"><input type="hidden" name="agency" value="{{ g.agency.id }}">
+      <label class="sr-only" for="ag-{{ g.agency.id }}">Agency name</label>
+      <input type="text" id="ag-{{ g.agency.id }}" name="name" value="{{ g.agency.name }}" maxlength="200">
+      <button class="btn btn-quiet" type="submit">Rename</button>
+    </form>
+    <span class="muted small">{{ g.clients|length }} client{{ g.clients|length|pluralize }}</span>
+    {% if not g.clients %}
+    <form method="post" style="margin-left:auto">{% csrf_token %}<input type="hidden" name="do" value="delete_agency"><input type="hidden" name="agency" value="{{ g.agency.id }}"><button class="btn btn-quiet" type="submit">Remove agency</button></form>
+    {% endif %}
+    {% else %}
+    <h2 style="margin:0">No agency yet</h2><span class="muted small">Pick an agency for each of these.</span>
+    {% endif %}
+  </div>
+
+  {% if g.clients %}
+  <div class="client-rows">
+    {% for c in g.clients %}
+    <form method="post" class="client-row">{% csrf_token %}
+      <input type="hidden" name="do" value="client"><input type="hidden" name="client" value="{{ c.id }}">
+      <div class="field"><label for="cn-{{ c.id }}">Client</label><input type="text" id="cn-{{ c.id }}" name="name" value="{{ c.name }}" maxlength="200"></div>
+      <div class="field"><label for="ca-{{ c.id }}">Agency</label>
+        <select id="ca-{{ c.id }}" name="agency"><option value="">No agency</option>{% for a in agencies %}<option value="{{ a.id }}" {% if c.agency_id == a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="ct-{{ c.id }}">SEO plan</label>
+        <select id="ct-{{ c.id }}" name="tier">{% for k, l in tiers %}<option value="{{ k }}" {% if c.main.seo_tier == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="cm-{{ c.id }}">Main site</label>
+        {% if c.sites.all|length > 1 %}
+        <select id="cm-{{ c.id }}" name="main_site">{% for s in c.sites.all %}<option value="{{ s.id }}" {% if c.main.id == s.id %}selected{% endif %}>{{ s.domain }}</option>{% endfor %}</select>
+        {% else %}<span class="client-sites">{% for s in c.sites.all %}<a href="{% url 'site_detail' s.id %}">{{ s.domain }}</a>{% endfor %}</span>{% endif %}
+      </div>
+      <div class="client-actions"><a class="btn btn-quiet" href="{% url 'client_plan' c.id %}">Plan</a><button class="btn" type="submit">Save</button></div>
+      <fieldset class="checks client-areas"><legend>Plan includes</legend><input type="hidden" name="areas_form" value="1">
+        {% for a in areas %}{% if a.key != "success" %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in c.areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endif %}{% endfor %}
+      </fieldset>
+      {% if c.sites.all|length > 1 %}
+      <p class="muted small client-note">{{ c.sites.all|length }} sites: {% for s in c.sites.all %}<a href="{% url 'site_detail' s.id %}">{{ s.domain }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. The checklist, report, map pack and AI visibility live on the main site.</p>
+      {% endif %}
+    </form>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted" style="margin:0">No clients yet. Pick this agency on a client below, or when adding a site.</p>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if request.user.is_superuser %}
+<section class="panel" id="areas">
+  <div class="panel-head"><h2>Areas on this server</h2></div>
+  <p class="muted small">Turn an area on once it's deployed. A client sees an area when it's on here and their plan includes it; each person also needs it under Settings → Team.</p>
+  <form method="post" class="area-grid">{% csrf_token %}<input type="hidden" name="do" value="areas_live">
+    {% for a in areas %}<label class="check"><input type="checkbox" name="live" value="{{ a.key }}"{% if a.key in live %} checked{% endif %}{% if not a.built or a.key == "seo" %} disabled{% endif %}> {{ a.label }} <span class="area-soon">{{ a.product }}{% if not a.built %} · not built yet{% endif %}</span></label>{% endfor %}
+    <button class="btn" type="submit">Save</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><h2>Add an agency</h2></div>
+  <form method="post" class="agency-add-form">{% csrf_token %}
+    <input type="hidden" name="do" value="add_agency">
+    <div class="field"><label for="new-agency">Agency name</label><input type="text" id="new-agency" name="name" maxlength="200" placeholder="A partner agency you do white-label work for" required></div>
+    <button class="btn btn-primary" type="submit">Add agency</button>
+  </form>
+  <p class="muted small" style="margin:12px 0 0">To add a second site to a client, add the site on the <a href="{% url 'dashboard' %}#add-site">dashboard</a> and pick the client there.</p>
+</section>
+{% endblock %}

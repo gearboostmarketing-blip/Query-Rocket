@@ -1,0 +1,73 @@
+{% extends "core/base.html" %}
+{% block title %}{{ wf.name }} · Automations · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'crm:automations' site.id %}">Automations</a> / {{ wf.name }}</div>
+<form method="post" id="wf">{% csrf_token %}<input type="hidden" name="steps_json" id="steps_json" value="{{ steps_json }}">
+<div class="page-head"><div><h1><input class="title-input" name="name" value="{{ wf.name }}" aria-label="Name" maxlength="120"></h1>
+  <p class="sub">{% if wf.on %}On since {{ wf.turned_on_at|date:"M j" }} ({{ wf.turned_on_by }}){% else %}Off. Nothing happens until it's turned on.{% endif %} · {{ counts.active }} running · {{ counts.done }} finished · {{ counts.stopped }} stopped</p></div>
+  <div class="row-actions"><button class="btn" type="submit" name="do" value="save">Save</button>{% if wf.on %}<button class="btn" type="submit" name="do" value="off">Turn off</button>{% else %}<button class="btn btn-primary" type="submit" name="do" value="on">Save and turn on</button>{% endif %}</div></div>
+{% if not ok_text %}<div class="status-line warn"><span class="dot warning"></span>Text steps are skipped until texting is set up for {{ client.name }} (Lead Rocket → Setup: a tracking number and registered texting).</div>{% endif %}
+{% if not ok_email %}<div class="status-line warn"><span class="dot warning"></span>Email steps are skipped until email is set up (a Mail Rocket sending domain, or Settings → Email).</div>{% endif %}
+{% if wf.trigger == "emailed" and not inbound %}<div class="status-line warn"><span class="dot warning"></span>Email replies only reach Query Rocket once a replies domain is set up (Settings → Email → Replies domain). Until then this never starts.</div>{% endif %}
+<section class="panel"><div class="panel-head"><h2>Starts when</h2></div><div class="grid-form">
+  <div class="field"><label>Trigger</label><select name="trigger" id="trigger">{% for k, l in triggers %}<option value="{{ k }}"{% if wf.trigger == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field" data-for="new_lead"><label>From</label><select name="trigger_value" data-for-field="new_lead"><option value="">Any source</option><option value="form"{% if wf.trigger_value == "form" %} selected{% endif %}>A form</option><option value="call"{% if wf.trigger_value == "call" %} selected{% endif %}>A call</option><option value="chat"{% if wf.trigger_value == "chat" %} selected{% endif %}>A chat</option><option value="booking"{% if wf.trigger_value == "booking" %} selected{% endif %}>A booking</option><option value="text"{% if wf.trigger_value == "text" %} selected{% endif %}>A text</option></select></div>
+  <div class="field" data-for="stage"><label>Stage</label><select name="trigger_value" data-for-field="stage">{% for k, l in stages %}<option value="{{ k }}"{% if wf.trigger_value == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field" data-for="form"><label>Which form</label><select name="trigger_value" data-for-field="form"><option value="">Any form</option>{% for f in forms %}<option value="{{ f.key }}"{% if wf.trigger_value == f.key %} selected{% endif %}>{{ f.name }}</option>{% endfor %}</select></div>
+</div>
+<div class="grid-form" style="margin-top:8px">
+  <label class="check"><input type="checkbox" name="stop_on_reply" value="1"{% if wf.stop_on_reply %} checked{% endif %}> Stop when they reply (text, email or chat)</label>
+  <label class="check"><input type="checkbox" name="quiet_hours" value="1"{% if wf.quiet_hours %} checked{% endif %}> Texts only 8am–8pm their time</label>
+  <div class="field"><label>Don't start again for the same person within (days, 0 = no limit)</label><input type="number" name="once_per_person_days" min="0" max="365" value="{{ wf.once_per_person_days }}"></div>
+</div></section>
+<section class="panel"><div class="panel-head"><h2>Steps</h2><span class="muted small">Fill-ins: {% for t in tags %}<button type="button" class="chip wf-tag" data-tag="{{ t }}">{{ t }}</button> {% endfor %}</span></div>
+  <ol class="wf-steps" id="wf-steps"></ol>
+  <div class="fb-add"><span class="muted small">Add:</span>{% for k, l in step_types %}<button type="button" class="btn btn-sm btn-quiet" data-add="{{ k }}">{{ l }}</button>{% endfor %}</div>
+  <p class="small muted">The first automatic text to someone ends with "Reply STOP to opt out." Emails include an opt-out link and the business's address.</p>
+</section>
+<div class="form-actions"><button class="btn btn-quiet btn-danger" name="do" value="delete" type="submit" onclick="return confirm('Delete this automation? Anyone part-way through stops.')">Delete</button></div>
+</form>
+<section class="panel"><div class="panel-head"><h2>Who's in it</h2></div>
+{% for r in runs %}<details class="run"><summary><b>{{ r.person.name|default:r.person.phone|default:r.person.email }}</b> <span class="badge-soft{% if r.status == 'active' %} accent{% elif r.status == 'done' %} good{% endif %}">{{ r.status|title }}</span>
+  <span class="muted small">started {{ r.started_at|date:"M j, g:i a" }}{% if r.status == "active" %} · next {{ r.next_at|timeuntil }}{% endif %}{% if r.stopped_reason %} · {{ r.stopped_reason }}{% endif %}</span>
+  {% if r.lead %}<a class="small" href="{% url 'crm:lead' r.lead.id %}">Lead</a>{% endif %}</summary>
+  <ol class="small">{% for at, what in r.history %}<li><span class="muted">{{ at|slice:":16"|cut:"T"|default:at }}</span> {{ what }}</li>{% endfor %}</ol>
+  {% if r.status == "active" %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="stop_run"><input type="hidden" name="run" value="{{ r.id }}"><button class="btn btn-sm btn-quiet">Stop for this person</button></form>{% endif %}
+</details>{% empty %}<p class="muted">Nobody yet.</p>{% endfor %}
+</section>
+{{ stages_list|json_script:"wf-stages" }}{{ step_names|json_script:"wf-names" }}
+<script>
+(function(){
+var STAGES=JSON.parse(document.getElementById('wf-stages').textContent),NAMES=JSON.parse(document.getElementById('wf-names').textContent);
+var steps=JSON.parse(document.getElementById('steps_json').value||'[]'),box=document.getElementById('wf-steps'),lastInput=null;
+function el(tag,attrs){var e=document.createElement(tag);for(var k in attrs||{}){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}return e;}
+function input(s,key,attrs,area){var i=el(area?'textarea':'input',attrs||{});i.value=s[key]==null?'':s[key];i.oninput=function(){s[key]=i.value;};i.onfocus=function(){lastInput=i;};return i;}
+function draw(){
+  box.innerHTML='';
+  steps.forEach(function(s,i){
+    var li=el('li',{'class':'wf-step wf-'+s.type});var head=el('div',{'class':'fb-head'});
+    head.appendChild(el('b',{text:NAMES[s.type]}));head.appendChild(el('span',{'class':'mb-gap'}));
+    [['↑',-1],['↓',1]].forEach(function(m){var b=el('button',{type:'button','class':'icon-btn','aria-label':m[1]<0?'Move up':'Move down',text:m[0]});b.onclick=function(){var j=i+m[1];if(j>=0&&j<steps.length){steps.splice(j,0,steps.splice(i,1)[0]);draw();}};head.appendChild(b);});
+    var rm=el('button',{type:'button','class':'icon-btn','aria-label':'Remove step',text:'×'});rm.onclick=function(){steps.splice(i,1);draw();};head.appendChild(rm);li.appendChild(head);
+    var body=el('div',{'class':'wf-body'});
+    if(s.type==='wait'){var a=input(s,'amount',{type:'number',min:'1','aria-label':'How long'});a.style.width='90px';body.appendChild(a);
+      var u=el('select',{'aria-label':'Unit'});['minutes','hours','days'].forEach(function(x){var o=el('option',{value:x,text:x});if((s.unit||'days')===x)o.selected=true;u.appendChild(o);});u.onchange=function(){s.unit=u.value;};body.appendChild(u);}
+    else if(s.type==='text'){var t=input(s,'body',{rows:'3',maxlength:'600','aria-label':'Text message',placeholder:'Hi {first_name}…'},true);body.appendChild(t);var c=el('span',{'class':'small muted'});function cnt(){c.textContent=(s.body||'').length+'/600';}t.addEventListener('input',cnt);cnt();body.appendChild(c);}
+    else if(s.type==='email'){body.appendChild(input(s,'subject',{placeholder:'Subject','aria-label':'Subject',maxlength:'150'}));body.appendChild(input(s,'body',{rows:'6','aria-label':'Email',placeholder:'Hi {first_name},'},true));}
+    else if(s.type==='task'){body.appendChild(input(s,'title',{placeholder:'Call {first_name}','aria-label':'Task'}));var d=input(s,'due_hours',{type:'number',min:'0','aria-label':'Due in hours'});d.style.width='90px';body.appendChild(el('span',{'class':'small muted',text:'due in (hours)'}));body.appendChild(d);}
+    else if(s.type==='stage'){var sel=el('select',{'aria-label':'Stage'});STAGES.forEach(function(x){var o=el('option',{value:x[0],text:x[1]});if(s.to===x[0])o.selected=true;sel.appendChild(o);});sel.onchange=function(){s.to=sel.value;};body.appendChild(sel);}
+    else if(s.type==='notify'){body.appendChild(input(s,'body',{rows:'2','aria-label':'Message to the team',placeholder:'{first_name} hasn’t answered in a week.'},true));}
+    li.appendChild(body);box.appendChild(li);
+  });
+  if(!steps.length)box.appendChild(el('p',{'class':'muted',text:'No steps yet. Add a text, an email, a wait…'}));
+}
+document.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){var t=b.dataset.add,s={type:t};if(t==='wait'){s.amount=1;s.unit='days';}if(t==='stage')s.to='contacted';if(t==='task'){s.title='Follow up with {first_name}';s.due_hours=4;}if(t==='email')s.subject='Following up';steps.push(s);draw();};});
+document.querySelectorAll('.wf-tag').forEach(function(b){b.onclick=function(){if(!lastInput)return;var v=lastInput.value,p=lastInput.selectionStart||v.length;lastInput.value=v.slice(0,p)+b.dataset.tag+v.slice(p);lastInput.dispatchEvent(new Event('input'));lastInput.focus();};});
+var trig=document.getElementById('trigger');
+function vis(){document.querySelectorAll('[data-for]').forEach(function(f){var on=f.dataset.for===trig.value;f.hidden=!on;f.querySelector('select').disabled=!on;});}
+trig.onchange=vis;vis();
+document.getElementById('wf').addEventListener('submit',function(){document.getElementById('steps_json').value=JSON.stringify(steps);});
+draw();
+})();
+</script>
+{% endblock %}

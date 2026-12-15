@@ -585,14 +585,27 @@ On the site page, the purple **What Query Rocket understood** card shows the bus
 2. Pick the site's Search Console property and GA4 property. Click **Save and sync**.
 3. Within a few minutes, **Search performance** shows clicks, impressions, position, organic sessions, and key events, plus **Closest wins**: searches the site ranks 5 to 20 for.
 
+#### Agencies, clients and sites
+
+Query Rocket keeps three levels, all worked from one dashboard:
+
+- **Agency**: who the work is for. GearBoost Marketing for your own clients, and a partner agency (like Cache Copy & SEO) for white-label work. Both are created when you update; add more on the **Clients** page.
+- **Client**: the business. It has one SEO plan, one monthly checklist and one monthly report, all kept on its **main site**.
+- **Site**: one WordPress install. Each site is crawled, fixed, connected to its own plugin and put on autopilot on its own.
+
+Every site already in Query Rocket becomes its own client when you update. Open **Clients** in the sidebar to put each client under its agency.
+
 #### A client with more than one site (a main site and a shop)
 
-Some clients run two WordPress sites, like `godscountrymaples.com` and `shop.godscountrymaples.com`. Add each one as its own site, so each is crawled, fixed, and connected to WordPress on its own, then group them:
+Some clients run two WordPress sites, like `godscountrymaples.com` and `shop.godscountrymaples.com`:
 
-1. When adding the second site, type the same name in **Group with client**. For a site that's already added, open its **Google data** page and set **Client** at the bottom.
-2. Both sites can use the same Google properties. A Search Console domain property (`sc-domain:godscountrymaples.com`) covers the shop too, and one GA4 property can track both. Query Rocket splits the numbers by address, so each site only gets its own pages and nothing is counted twice.
-3. In **Results**, pick the client in the **Site** menu (under *Clients, all their sites together*) to see their search and analytics numbers combined, with a Site column on the Pages and Searches tables. CSV exports follow the same choice.
-4. A fix that links one site to the other (a giveaway page linking to a shop product) is checked against the other site's last crawl, so a dead shop page is caught before it goes live.
+1. **Add the second site.** On the dashboard, type the client's name in **Client** when adding it (for a site that's already added, set **Client** at the bottom of its **Google data** page). On the **Clients** page, pick the **Main site**.
+2. **Install the plugin on both sites.** Each has its own connection key on its **WordPress** page, because fixes are written to one install at a time.
+3. **Google.** Both sites can use the same properties. A Search Console domain property (`sc-domain:godscountrymaples.com`) covers the shop too, and one GA4 property can track both. Query Rocket splits the numbers by address, so each site gets only its own pages and nothing is counted twice.
+4. **One plan, checklist and report.** Change the SEO plan on either site or on the Clients page and both follow. The checklist lives on the main site and shows both sites' tasks, each tagged with its address. Business-wide tasks (local, off-page, content, reporting) appear once. The monthly report combines both sites' numbers and fixes and goes to the main site's report emails.
+5. **Map pack and AI visibility.** These track the business listing, so set them up once, on the main site.
+6. **Results.** In the **Site** menu, pick the client to see both sites together, or an agency to see all its clients. CSV exports follow the same choice.
+7. **Links between the two sites.** A fix that links one site to the other is checked against the other site's last crawl, so a dead shop page is caught before it goes live.
 
 ### 5. Connect WordPress
 
@@ -651,6 +664,166 @@ These need the **Query Rocket Connector 1.3.0** plugin. Upload the new `query-ro
 ### 13. Monthly checklists and plans
 
 Each client has an SEO plan (Essentials, Growth or Authority), set on their **Checklist** tab. Their monthly list holds that plan's tasks; Growth includes Essentials, Authority includes both. Every task links to where it's done (a Query Rocket screen, the live site, or the right Search Console report). Tasks Query Rocket can confirm show **Looks done**, and tick themselves on autopilot sites. Ranking tasks show **Ready to review** with the short list on **Rankings to review**. Edit tasks and plans under **Checklists → Edit the checklist**.
+
+### 13a. Areas, team access and marketing plans
+
+Query Rocket is split into **areas**: SEO and Local today, with Data, CRM, Content, Email, Social and Client success coming. Three switches decide who sees an area:
+
+1. **On this server.** Owners turn an area on under **Clients → Areas on this server**, after it's deployed.
+2. **In the client's plan.** Each client's **Plan** page ticks the areas they pay for.
+3. **In the person's access.** **Settings → Team → Edit** ticks which areas each person can open. Owners see everything. Only owners change this. Example: give Tristan SEO only, and Local (and anything new) never appears for him, even by typing the address.
+
+On a client's pages, the bar at the top shows the client, a site picker (for clients with several sites), the area tabs, then that area's own tabs.
+
+**Marketing plans.** **Clients → Marketing plans** holds plans you reuse, like "Local Starter" or "Growth + Social". Each has its areas, SEO tier, a suggested price, and **what it delivers**: "Facebook posts, 3 a week", "Monthly planning meeting, 1 a month". Pick one when adding a site for a new client, or apply it on the client's **Plan** page (top of any client page). The client gets its own copy you can tailor. Changing the plan template later doesn't change clients already on it. A plan price fills in a directly billed client's price only when none is set yet.
+
+**Every area has its own monthly checklist** (its **Checklist** tab). Plan commitments sit at the top of the right area's checklist each month ("Facebook posts: 12 this month"), assigned to whoever usually does them. Edit standing tasks per area under **Checklists → Edit the checklist**.
+
+**Closing out a month.** At the bottom of a client's checklist, **Close out December** marks the month finished. A month is only billed once it's closed out **and** at least 75% of its tasks (every area, every site) are done.
+
+### 13b. Billing (owners only)
+
+**Operator → Billing.** Stripe does the charging; Query Rocket works out the amounts.
+
+- **Your own clients** pay the monthly price you set under **Prices & setup**, plus $35 for each site after the first.
+- **Partner agencies** (Cache Copy & SEO) get one invoice for all their clients at wholesale: Essentials $75, Growth $85, Authority $120, plus $35 per extra site. Rates are editable.
+- **Billed after the work.** Billing opens on last month. A client is only billed for a month that's closed out with 75%+ done. Wholesale clients that aren't ready are listed as held and left off the agency's invoice (no override). For your own clients, **Bill anyway** lets one through, and it's recorded.
+- **Create drafts → review → Send.** Drafts appear in Stripe first. **Send** has Stripe email the payer a link to pay. Paid, failed and voided update on their own. A client can only be invoiced once per month, even if a button is pressed twice.
+
+**Setting up Stripe** (once): in Stripe, **Developers → API keys**, copy the secret key (start with the test key, `sk_test_…`). In **Developers → Webhooks**, add the endpoint shown on **Prices & setup** and pick the invoice events listed there, then copy its signing secret (`whsec_…`). Paste both into **Prices & setup → Stripe**. Test mode shows a yellow banner on the Billing page.
+
+### 13b-1. Local: Google Business Profile and reviews
+
+Each client's **Local** area has **Map pack**, **Reviews**, **Google profile** and a **Checklist**.
+
+- **Google profile:** press **Connect with Google** once with an account that manages the client's profile, and allow "manage your business listings". Then **Find the client's profile** and **Link** it. Query Rocket pulls 90 days of views (Maps and Search), calls, direction requests and website clicks, plus every review, and refreshes each morning. The numbers also feed the Data dashboard. Google has to approve Business Profile API access for your Google Cloud project once (a short form in their docs); until then Google answers with a quota of 0.
+- **Reviews:** **Needs a reply** lists every unanswered review. **Draft with AI** writes a short reply in the owner's voice; low ratings get an apology and an invitation to call. Edit it, then **Post reply** puts it on Google. Nothing posts by itself.
+- **Asking for reviews:** on a won lead in the CRM, **Ask for a Google review** sends the review link by email or text (text needs registered texting). Each customer is only asked once.
+
+### 13b-2. AIEO and agent readiness (SEO → AIEO)
+
+**AIEO** means getting the business named and cited when people ask ChatGPT, Perplexity, Gemini and Claude. Each client's main site has an **AIEO** tab next to AI visibility:
+
+- **AIEO score** (0–100) from the latest AI visibility scan: named in answers (half), site cited (30%), named early (20%), with the previous score beside it.
+- **What to do next:** after every scan, Query Rocket turns what it found into actions:
+  - the sources AI trusted instead ("Get Joe's Auto onto yelp.com"),
+  - wrong facts it repeats,
+  - questions where the business is never named ("Answer on the site: …"),
+  - AI search engines blocked by robots.txt,
+  - Bing Places and Apple Business Connect listings.
+
+  **Add to checklist** puts one on this month's SEO checklist; **Not for us** hides it. Repeats make an action stronger instead of duplicating it.
+- **Sources AI trusted instead** and **Named instead** show where competitors win.
+- **Can AI agents use the site?** **Check now** reads the homepage, contact page and main service or product pages for what AI agents need:
+  - AI search engines allowed,
+  - business schema,
+  - phone, hours and prices as text,
+  - labelled form fields and email/phone autocomplete,
+  - no CAPTCHA puzzles on simple enquiries,
+  - real buttons,
+  - llms.txt.
+
+  Each miss says how to fix it.
+- **Agent test runs:** add jobs a customer's AI agent might try ("Request a quote for a 12×16 deck", "Add a half gallon of syrup to the cart"), then **Run them**. An AI agent tries each on the live site in a hidden browser and reports done, or exactly where it got stuck, with every step. It never sends anything: when it presses send, Query Rocket stops it and counts that as success. It never leaves the client's own sites. Uses the Anthropic key; roughly a few cents per job.
+
+### 13b-3. Content calendar (Copy Rocket)
+
+**Calendar** (left menu for everyone with Content, and each client's Content tab) shows every piece of content and every client meeting for the month.
+
+- **Commitments fill themselves in.** A client's plan saying "Facebook posts, 3 a week" puts three Facebook slots in each week (Mon/Wed/Fri), assigned to whoever usually does them. "Blog posts, 2 a month" spaces two through the month. "Google Business Profile posts" become profile posts; emails become emails. Meetings and checklist work (like review replies) stay off the calendar. Slots are made for this month and next. If a commitment shrinks, unstarted slots go; anything already written stays.
+- **This month's plan** at the top shows each commitment delivered vs promised. When every slot of a commitment is Approved or Published, its task on the monthly checklist ticks itself.
+- **Drag** an item to another day to move it. **Mine** filters to yours. Late items have a red outline.
+- **Writing:** open an item, pick a **framework** (comparison, cost guide, best-of, how-to, signs you need, local guide, FAQ page, service page, case study, seasonal, Google profile update or offer, social tip, customer win, LinkedIn insight, newsletter, promo email, checklist or guide lead magnet) and press **Draft with AI**. It writes in the client's voice from their profile and the plan's notes, and marks anything it can't know as [ADD: …] for you to fill. Then set the status: To write → Drafting → Ready for review → Approved → Published.
+- **Blog posts and pages:** **Send to WordPress as a draft** creates (or updates) a draft post on the client's site. Review and publish it in WordPress. Needs plugin 1.5.0.
+- **Lead magnets:** write it (use `- [ ]` for checklist boxes), then **Make the PDF link**. The link serves a clean, branded PDF of the approved text. Put it in the signup form's thank-you message or the welcome email.
+- **Meetings:** each client's **Meetings** tab sets recurring meetings (weekly, every 2 weeks, monthly on the same weekday like "first Tuesday", quarterly) and who attends.
+- **Monday email:** everyone gets their week: late items, what's due, and their meetings.
+
+### 13b-4. Email (Mail Rocket)
+
+Each client's **Email** area sends from the client's own domain through Amazon SES. Clients never touch AWS.
+
+**Setup (once per client, Email → Setup):**
+1. An owner connects Amazon SES once for all clients (an IAM key that can only use SES; new SES accounts start in the sandbox until AWS grants production access).
+2. Add the business's **postal address**. US law requires it in every marketing email.
+3. **Add a domain**, ideally a subdomain like `mail.godscountrymaples.com`. Put the three DKIM records and the DMARC record shown into the domain's DNS, then press **Check** until it says Verified (DNS can take an hour). Set the From name, the address before the @, and an optional reply-to.
+
+**Who's on the list (Subscribers):** only people who said yes. They join from website forms that have an opt-in checkbox, or from forms named for a newsletter, signup or lead magnet. You can also add people (or import a CSV) by hand after confirming they asked. Unsubscribed, bounced and spam-complaint addresses are never emailed again and never re-added. Never import bought lists.
+
+**Campaigns:** **New campaign**, then build it from blocks (heading, text, button, image, two columns, divider, space) with a live preview. Text takes **bold**, *italic*, [links](https://…) and `{{first_name|there}}`. Pick who it goes to (everyone, customers, leads not yet customers, quiet 90+ days, or a tag), **Send me a test**, then **Schedule** or **Send now** (people who can change settings only). Every email gets the address, an unsubscribe link and one-click unsubscribe for Gmail and Yahoo. Opens, clicks, bounces and spam marks come back from SES. **Stop** halts a send midway without re-sending anyone.
+
+**Automations:** emails that send themselves when someone subscribes (optionally only from a named form, e.g. the winter checklist), orders online, or has a lead won, with a wait in days before each email. Good first ones: a welcome series that delivers the lead magnet PDF link; thanks plus a review ask a day after a job; a "time for your next service" email months after an order.
+
+**Safety:** if more than 5% of the last 1,000 emails bounce, or more than 0.1% are marked as spam, the client's sending pauses itself with the reason. Clean the list, then **Unpause** on Setup. Email numbers (sent, opened, clicked, unsubscribes, new subscribers) feed the Data dashboard.
+
+### 13b-5. Social (Post Rocket)
+
+Post Rocket publishes the client's **approved** social and Google profile posts from the content calendar. Nothing is ever posted that a person didn't approve.
+
+**Connect (Social → Accounts, staff):** **Facebook and Instagram** signs in with Meta as someone who manages the client's page, then you tick which pages (and the linked Instagram professional accounts) belong to this client. **LinkedIn** works the same for a personal profile and any company pages you admin. The client's **Google Business Profile** shows up here by itself once it's linked under Local. Sign-ins are stored encrypted. LinkedIn sign-ins last about 60 days; the page shows when to reconnect.
+
+**Posting:** write the post on the calendar as usual and approve it. On the approved post a **Publish** panel appears: tick the accounts, pick the time, add an image link (Instagram needs one) and an optional link, then **Schedule**. Every 5 minutes due posts go out; formatting is turned into plain text. A post is marked Done (and ticks its checklist line) once every account has it.
+
+**Posts tab:** everything scheduled, published (with a link to the live post) or failed (with the reason). A failed post retries itself up to 3 times; after that press **Try again** once it's fixed. Posts per platform feed the Data dashboard.
+
+### 13b-6. Client success (Success Rocket)
+
+**Client success** in the left menu lists every client, the ones needing attention first, with a health score out of 100 and the reason behind it. Use it to answer "how's my account going?" on the spot.
+
+**Health** starts at 100 and drops for things a person can fix: the month's checklist behind where it should be by today, planned posts or pieces past due, no conversation in longer than the client's check-in rhythm (30 days by default), a worried client at the last check-in, client requests running late, last month not closed out or its payment failing, and a sharp drop in leads, calls or Google clicks. 75 and up is Healthy, 50 to 74 Watch, under 50 At risk. **Needs you today** at the top lists check-ins due, late requests and worried clients.
+
+**A client's page:** what's pulling the score down, this month's progress per area against where it should be, results for the last 30 days against the 30 before, recent conversations and open requests, and (staff) who looks after them, how often to check in and what they want out of it in their words.
+
+**Conversations:** log every call, meeting, email, text or visit with a line on what was said, how they seemed and the next step. A *note* is for the record and doesn't count as talking to them. **Requests** are things the client asked for: pick the area and it goes onto that area's checklist this month, so it's done with the month's work and counts toward close-out. Ticking it on the checklist marks the request done. Saying no needs a reason, so you can tell them.
+
+**Share an update:** makes a read-only link (no login) showing this month's work done, their plan's pieces delivered, results, what's coming up and their requests, with an optional note from you. It never shows the health score, billing or your notes. Links stop working after 90 days or when you turn them off; you can see how often each was opened.
+
+**Morning email:** at 7:40 whoever looks after a client gets one email listing their clients with a check-in due, late requests or an at-risk score. Owners get it for clients nobody is assigned to. No email on days nothing needs anyone.
+
+**A future hire:** give them only the Client success area. They see every client's health, can log conversations, add requests and share updates, but can't open SEO, CRM or the other areas, and only staff can change who looks after a client.
+
+### 13c. Data (first-party visitor data)
+
+Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.
+
+**Turn it on:** owners switch on **Data** under **Clients → Areas on this server**, tick Data on the client's **Plan**, and give team members Data access if they need it. Then open the client's **Data → Setup** and press **Turn on collection** for each site. Choose how consent is asked:
+- **Notice** (default): visits are measured, with a small "This site measures visits" bar offering **No thanks**.
+- **Ask first**: visitors stay anonymous until they press **Yes**.
+- **No banner**: the site already has its own consent tool (it sets `window.qrConsent = false` to opt someone out).
+
+Logged-in editors are never counted. Browsers that send Global Privacy Control are marked "don't share".
+
+**Dashboard** (Data's first tab) is the one place every number lands, gathered every morning per client:
+- Google search clicks and impressions, organic visits and conversions (GA4).
+- Website visitors and actions, and online sales.
+- Calls and missed calls.
+- New leads, jobs won, won value, typical reply time.
+- AIEO score.
+
+Each tile shows the change against the period before and a small trend line. **Where results came from** lines up visits, site actions, calls, leads and won value by channel (Search, AI answers, Paid, Social, Email, Other sites, Direct, Google Business Profile, Print). **CSV** downloads every number. **Refresh** recalculates the last 35 days right away. Local, Social and Email numbers join the same dashboard as those areas are built.
+
+**What's measured:** page visits and where they came from (Search, AI answers like ChatGPT and Perplexity, social, email, paid, other sites), taps on the phone number, email and directions, forms sent, and WooCommerce orders (reported by the shop itself, so amounts can't be faked).
+
+**People:** when a visitor sends a form or places an order, they become a person, and their earlier visits on any of the client's sites join them. Open a person to see their whole journey. **Export** downloads their data. **Erase** deletes them and their activity (use it when someone asks to be forgotten). Emails and phones are stored encrypted. Activity older than 25 months is deleted automatically.
+
+Add a line to the client's privacy policy: the site measures visits and form submissions to improve its marketing, and people can ask to have their data erased.
+
+### 13d. CRM and calls (Lead Rocket)
+
+The CRM fills itself. Forms and orders (from Data) and calls and texts (from tracking numbers) become **leads** without anyone typing. Each person has one open lead at a time.
+
+- **Today** (left menu, and each client's CRM tab) lists what needs someone now. New leads waiting for a reply come first, with a timer that turns yellow at 5 minutes and red at 15. Then follow-ups that are due, quotes that have gone quiet for 3+ days, and tasks due today. **Mine** filters to yours.
+- **A lead** opens with a **Briefing**: what they asked, where they found the business, which pages they read, and their calls. Underneath are **Log it** (called, texted, emailed, note), **Stage** (New → Contacted → Quoted → Won/Lost, with value and lost reason), **Next step** with a date and owner, **Tasks**, call recordings, and one timeline of everything. Logging a call, text or email on a new lead marks it answered and moves it to Contacted.
+- **Pipeline** shows leads by stage, leads and wins this month, won value, typical reply time, and **won value by where the customer first came from**. That last number belongs in every report.
+- **Add a lead** (Pipeline) for walk-ins and referrals.
+
+**Call tracking** (CRM → Setup; owners buy numbers):
+1. Connect Twilio once: Account SID and Auth Token from the Twilio Console (stored encrypted).
+2. Set the phone calls ring, and the number printed on the website.
+3. **Find numbers** by area code and **Buy** one per source you want to track: Search, AI answers, Paid search, Social, Email, Other sites, Direct, plus Google Business Profile and Print for listings and signs. Twilio bills about $1.15 a month per number plus minutes.
+4. Website visitors automatically see the number for where they came from (the plugin swaps the printed number). Put the GBP number on the Google Business Profile, and the Print number on signs and trucks.
+
+Calls play the recording notice, ring the business, and record. Pennsylvania and several other states require everyone on the call to know, so keep the message. Missed callers can leave a voicemail. **Text missed callers** only sends once the client is registered for business texting (A2P 10DLC) in Twilio. Tick **Texting is registered** after Twilio approves it, or texts get blocked.
 
 ### 14. Monthly client reports
 
@@ -846,10 +1019,10 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core
+docker compose exec web python manage.py test core billing data crm aieo localrocket content mailrocket
 ```
 
-The last command runs the 31 built-in tests (about 5 seconds). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).
+The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).
 
 ### Things never to do
 

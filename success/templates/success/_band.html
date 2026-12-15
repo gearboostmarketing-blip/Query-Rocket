@@ -1,0 +1,1 @@
+<span class="badge-soft{% if h.band == 'healthy' %} good{% elif h.band == 'watch' %} warn{% else %} bad{% endif %}" title="Health {{ h.score }} of 100">{{ h.band_label }} · {{ h.score }}</span>

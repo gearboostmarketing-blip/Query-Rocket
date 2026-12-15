@@ -1,0 +1,74 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}Bookings · {{ client.name }}{% endblock %}
+{% block content %}
+{% timezone tz %}
+<div class="page-head"><div><h1>Bookings</h1><p class="sub">{% if s.on %}Customers book online at <a href="{{ link }}" target="_blank" rel="noopener">{{ link }}</a>{% else %}Online booking is off. Set it up below, then switch it on.{% endif %}</p></div>
+<div class="row-actions"><a class="btn" href="#add">Book someone in</a></div></div>
+<section class="panel"><div class="panel-head"><h2>Week of {{ day|date:"M j" }}</h2><div class="row-actions"><a class="btn btn-sm btn-quiet" href="?week={{ prev|date:'Y-m-d' }}">‹ Earlier</a><a class="btn btn-sm btn-quiet" href="?">This week</a><a class="btn btn-sm btn-quiet" href="?week={{ next|date:'Y-m-d' }}">Later ›</a></div></div>
+<div class="bk-week">{% for d, appts in week.items %}<div class="bk-day"><div class="bk-dh"><b>{{ d|date:"D" }}</b> {{ d|date:"M j" }}</div>
+  {% for a in appts %}<details class="bk-appt bk-{{ a.status }}"><summary><b>{{ a.starts_at|date:"g:i a" }}</b> {{ a.person.name|default:a.person.phone }}<span class="small muted">{{ a.service.name }}</span></summary>
+    <div class="small">{% if a.person.phone %}{{ a.person.phone }}<br>{% endif %}{% if a.person.email %}{{ a.person.email }}<br>{% endif %}{% if a.address %}{{ a.address }}<br>{% endif %}{% if a.notes %}<i>{{ a.notes }}</i><br>{% endif %}
+    {% if a.lead %}<a href="{% url 'crm:lead' a.lead.id %}">Lead</a> · {% endif %}{{ a.get_status_display }}</div>
+    {% if a.status == "booked" %}<form method="post" action="{% url 'crm:appointment' a.id %}" class="bk-actions">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="btn btn-sm" name="do" value="done">Done</button><button class="btn btn-sm btn-quiet" name="do" value="no_show">No-show</button>
+      <input type="datetime-local" name="start" aria-label="New time" class="input-sm"><button class="btn btn-sm btn-quiet" name="do" value="move">Move</button>
+      <label class="check small"><input type="checkbox" name="tell" value="1" checked> tell them</label><button class="btn btn-sm btn-quiet btn-danger" name="do" value="cancel" onclick="return confirm('Cancel this appointment?')">Cancel</button></form>{% endif %}
+  </details>{% empty %}<p class="muted small">–</p>{% endfor %}</div>{% endfor %}</div>
+</section>
+<div class="grid-2">
+<section class="panel" id="settings"><div class="panel-head"><h2>Booking settings</h2>{% if s.on %}<span class="badge-soft good">On</span>{% endif %}</div>
+<form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="settings"><input type="hidden" name="anchor" value="#settings">
+  <label class="check"><input type="checkbox" name="on" value="1"{% if s.on %} checked{% endif %}> Customers can book online</label>
+  <div class="field"><label>Page heading</label><input name="title" value="{{ s.title }}" maxlength="120"></div>
+  <div class="field"><label>A line under it (optional)</label><input name="intro" value="{{ s.intro }}" maxlength="500" placeholder="Pick a time for a free estimate. We'll confirm by text."></div>
+  <div class="field"><label>Time zone</label><select name="tz">{% for z in timezones %}<option{% if z == s.tz %} selected{% endif %}>{{ z }}</option>{% endfor %}</select></div>
+  <fieldset class="field"><legend>Hours people can book</legend>{% include "crm/_hours.html" %}</fieldset>
+  <div class="grid-form">
+    <div class="field"><label>Earliest notice (hours)</label><input type="number" name="min_notice_hours" min="0" max="336" value="{{ s.min_notice_hours }}"></div>
+    <div class="field"><label>Book up to (days ahead)</label><input type="number" name="days_ahead" min="1" max="365" value="{{ s.days_ahead }}"></div>
+    <div class="field"><label>Gap between bookings (min)</label><input type="number" name="buffer_minutes" min="0" max="240" value="{{ s.buffer_minutes }}"></div>
+    <div class="field"><label>Start times every (min)</label><input type="number" name="step_minutes" min="5" max="240" value="{{ s.step_minutes }}"></div>
+    <div class="field"><label>Bookings at the same time</label><input type="number" name="per_slot" min="1" max="20" value="{{ s.per_slot }}"><span class="help">More than 1 if there are crews</span></div>
+    <div class="field"><label>Reminder (hours before, 0 = none)</label><input type="number" name="remind_hours" min="0" max="168" value="{{ s.remind_hours }}"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="ask_address" value="1"{% if s.ask_address %} checked{% endif %}> Ask for an address (jobs on site)</label>
+  <label class="check"><input type="checkbox" name="confirm_text" value="1"{% if s.confirm_text %} checked{% endif %}> Text the confirmation and reminder too (needs registered texting)</label>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+</form></section>
+<div>
+<section class="panel" id="services"><div class="panel-head"><h2>Services</h2></div>
+  {% for v in services %}<details class="svc-row"><summary><b>{{ v.name }}</b> <span class="muted small">{{ v.minutes }} min{% if v.price_note %} · {{ v.price_note }}{% endif %}{% if not v.active %} · hidden{% endif %}</span></summary>
+    <form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="service"><input type="hidden" name="id" value="{{ v.id }}"><input type="hidden" name="anchor" value="#services">
+      <div class="grid-form"><div class="field"><label>Name</label><input name="name" value="{{ v.name }}"></div><div class="field"><label>Minutes</label><input type="number" name="minutes" value="{{ v.minutes }}" min="5"></div></div>
+      <div class="field"><label>Short description</label><input name="description" value="{{ v.description }}"></div>
+      <div class="field"><label>Price note</label><input name="price_note" value="{{ v.price_note }}" placeholder="Free, From $89…"></div>
+      <div class="field"><label>Shown to customers</label><select name="active"><option value="1"{% if v.active %} selected{% endif %}>Yes</option><option value="0"{% if not v.active %} selected{% endif %}>No</option></select></div>
+      <div class="form-actions"><button class="btn btn-sm btn-primary" type="submit">Save</button><button class="btn btn-sm btn-quiet btn-danger" type="submit" name="do" value="service_del">Remove</button></div></form></details>
+  {% endfor %}
+  <details{% if not services %} open{% endif %}><summary class="btn btn-sm">+ Add a service</summary>
+    <form method="post" class="form-grid one" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="do" value="service"><input type="hidden" name="anchor" value="#services">
+      <div class="grid-form"><div class="field"><label>Name</label><input name="name" placeholder="Free estimate" required></div><div class="field"><label>Minutes</label><input type="number" name="minutes" value="60" min="5"></div></div>
+      <div class="field"><label>Short description</label><input name="description"></div><div class="field"><label>Price note</label><input name="price_note"></div>
+      <div class="form-actions"><button class="btn btn-sm btn-primary" type="submit">Add</button></div></form></details>
+</section>
+<section class="panel" id="off"><div class="panel-head"><h2>Time off</h2></div>
+  {% for o in off %}<div class="call-row small"><span>{{ o.starts_at|date:"M j g:i a" }} – {{ o.ends_at|date:"M j g:i a" }}</span><span class="muted">{{ o.note }}</span><span class="mb-gap"></span><form method="post">{% csrf_token %}<input type="hidden" name="do" value="off_del"><input type="hidden" name="id" value="{{ o.id }}"><input type="hidden" name="anchor" value="#off"><button class="btn btn-sm btn-quiet">Remove</button></form></div>{% endfor %}
+  <form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="do" value="off"><input type="hidden" name="anchor" value="#off"><input type="datetime-local" name="starts" aria-label="From" required><input type="datetime-local" name="ends" aria-label="To" required><input name="note" placeholder="Holiday" aria-label="Note"><button class="btn btn-sm" type="submit">Block off</button></form>
+</section>
+<section class="panel" id="add"><div class="panel-head"><h2>Book someone in</h2></div>
+  <form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="add"><input type="hidden" name="anchor" value="#add">
+    <div class="grid-form"><div class="field"><label>Service</label><select name="service">{% for v in services %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}</select></div><div class="field"><label>When</label><input type="datetime-local" name="start" required></div></div>
+    <div class="grid-form"><div class="field"><label>Name</label><input name="name" required></div><div class="field"><label>Phone</label><input name="phone"></div></div>
+    <div class="field"><label>Email</label><input name="email" type="email"></div><div class="field"><label>Address</label><input name="address"></div><div class="field"><label>Notes</label><input name="notes"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Book and send confirmation</button></div></form>
+  <p class="small muted">Booked by the team, any time works (hours and limits are for online booking).</p>
+</section>
+<section class="panel"><div class="panel-head"><h2>Put it on the site</h2></div>
+  <p class="small">WordPress: <code>[query_rocket_booking]</code> · other sites: <code>{{ embed }}</code> (with the site script) · or link to <a href="{{ link }}" target="_blank" rel="noopener">the booking page</a>.</p>
+  <p class="small">See bookings in Google or Apple Calendar: subscribe to <code class="small">{{ feed }}</code></p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="feed_reset"><button class="btn btn-sm btn-quiet" type="submit" onclick="return confirm('Make a new calendar link? The old one stops working.')">New calendar link</button></form>
+</section>
+</div></div>
+{% endtimezone %}
+{% endblock %}

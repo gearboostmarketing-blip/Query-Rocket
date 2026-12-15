@@ -1,0 +1,27 @@
+{% extends "portal/base.html" %}
+{% block title %}Today{% if reports %}<section class="panel"><div class="panel-head"><h2>Monthly reports</h2></div>
+{% for x in reports %}<a class="call-row" href="/r/{{ x.token }}/" target="_blank" rel="noopener"><b>{{ x.month|date:"F Y" }}</b><span class="muted small">sent {{ x.sent_at|date:"M j" }}</span></a>{% endfor %}</section>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Today</h1><p class="sub">New leads and follow-ups that need someone. The first business to answer usually gets the job.</p></div></div>
+<div class="stats">
+  <div class="stat"><span class="k">New leads this week</span><span class="v">{{ stats.new }}</span></div>
+  <div class="stat"><span class="k">Calls this week</span><span class="v">{{ stats.calls }}</span></div>
+  <a class="stat" href="{% url 'portal:calls' %}?show=missed"><span class="k">Missed calls</span><span class="v"{% if stats.missed %} style="color:var(--bad)"{% endif %}>{{ stats.missed }}</span></a>
+  <div class="stat"><span class="k">Jobs won this week</span><span class="v">{{ stats.won }}</span></div>
+</div>
+<section class="panel">
+  <div class="panel-head"><h2>Waiting for a reply</h2></div>
+  {% for l in waiting %}<a class="today-row" href="{% url 'portal:lead' l.id %}"><span class="timer late">{{ l.created_at|timesince|truncatewords:2 }}</span><span class="today-main"><b>{{ l.person.name|default:"New lead" }}</b><span class="muted small">{{ l.get_came_by_display|default:l.came_by|title }}{% if l.summary %} · “{{ l.summary|truncatechars:80 }}”{% endif %}</span></span><span class="muted small">{{ l.person.phone|default:l.person.email }}</span></a>
+  {% empty %}<p class="muted">Nobody waiting. Nice.</p>{% endfor %}
+</section>
+{% if tasks %}<section class="panel"><div class="panel-head"><h2>Follow-ups due</h2></div>
+  {% for t in tasks %}<a class="today-row" href="{% if t.lead %}{% url 'portal:lead' t.lead.id %}{% else %}#{% endif %}"><span class="timer{% if t.due_at < now %} late{% endif %}">✓</span><span class="today-main"><b>{{ t.title }}</b><span class="muted small">{% if t.person %}{{ t.person }} · {% endif %}due {{ t.due_at|date:"M j, g:i a" }}</span></span></a>{% endfor %}
+</section>{% endif %}
+<section class="panel"><div class="panel-head"><h2>Latest leads</h2><a class="small" href="{% url 'portal:leads' %}">All →</a></div>
+  {% for l in recent %}<a class="today-row" href="{% url 'portal:lead' l.id %}"><span class="badge-soft{% if l.stage == 'won' %} good{% elif l.stage == 'new' %} accent{% endif %}">{{ l.get_stage_display }}</span><span class="today-main"><b>{{ l.person.name|default:l.title }}</b><span class="muted small">{{ l.created_at|date:"M j" }}{% if l.source %} · from {{ l.source }}{% endif %}</span></span></a>
+  {% empty %}<p class="muted">No leads yet. Forms, calls and texts from your website land here on their own.</p>{% endfor %}
+</section>
+{% if reports %}<section class="panel"><div class="panel-head"><h2>Monthly reports</h2></div>
+{% for x in reports %}<a class="call-row" href="/r/{{ x.token }}/" target="_blank" rel="noopener"><b>{{ x.month|date:"F Y" }}</b><span class="muted small">sent {{ x.sent_at|date:"M j" }}</span></a>{% endfor %}</section>{% endif %}
+{% endblock %}

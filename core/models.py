@@ -3,11 +3,32 @@ from urllib.parse import urlparse
 from django.db import models
 from django.utils import timezone
 
+from .areas import default_client_areas, default_live
+
+
+class Agency(models.Model):
+    """Who the work is for: GearBoost's own clients, or a partner agency's (white label). Clients sit under one."""
+    name = models.CharField(max_length=200, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "agencies"
+
+    def __str__(self):
+        return self.name
+
 
 class Client(models.Model):
     """A business with one or more sites (for example a main site and a separate shop on a subdomain).
-    Its sites are crawled and fixed one by one; their search and analytics numbers can be viewed together."""
+    Each site is crawled, fixed and connected to WordPress on its own. The client is what the business sees:
+    one SEO plan, one monthly checklist and one monthly report covering all its sites, kept on its main site."""
     name = models.CharField(max_length=200, unique=True)
+    agency = models.ForeignKey(Agency, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
+    # Holds the client's checklist, report, report emails, map pack and AI visibility. Defaults to the first site added.
+    main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # Which areas of the platform the client's plan includes (see areas.py). SEO is always on.
+    areas = models.JSONField(default=default_client_areas, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -15,6 +36,22 @@ class Client(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def main(self):
+        sites = list(self.sites.all())
+        if self.main_site_id and any(s.id == self.main_site_id for s in sites):
+            return next(s for s in sites if s.id == self.main_site_id)
+        return min(sites, key=lambda s: s.id) if sites else None
+
+    @classmethod
+    def unique_name(cls, name, exclude_id=None):
+        """`name`, or `name (2)`, `name (3)`... if another client already has it."""
+        base = " ".join((name or "Client").split())[:190] or "Client"
+        out, n = base, 2
+        while cls.objects.filter(name=out).exclude(id=exclude_id).exists():
+            out, n = f"{base} ({n})", n + 1
+        return out
 
 
 class Site(models.Model):
@@ -73,6 +110,25 @@ class Site(models.Model):
     @property
     def domain(self):
         return urlparse(self.url).netloc.lower().removeprefix("www.")
+
+    @property
+    def client_sites(self):
+        """This site and the other sites of the same client (just this site when it has no client)."""
+        return list(self.client.sites.order_by("id")) if self.client_id else [self]
+
+    @property
+    def client_main(self):
+        """The site that holds the client's checklist and report (this site when it's the client's only site)."""
+        main = self.client.main if self.client_id else None
+        return main or self
+
+    @property
+    def is_client_main(self):
+        return self.client_main.id == self.id
+
+    @property
+    def multi_site(self):
+        return bool(self.client_id) and self.client.sites.count() > 1
 
     @property
     def active_crawl(self):
@@ -258,6 +314,7 @@ class GoogleAccount(models.Model):
     connected_at = models.DateTimeField(auto_now_add=True)
     last_error = models.TextField(blank=True)
     can_send_mail = models.BooleanField(default=False)  # granted gmail.send, so reports can go out from this address
+    can_manage_gbp = models.BooleanField(default=False)  # granted business.manage (Google Business Profile)
 
     def __str__(self):
         return self.email
@@ -479,6 +536,26 @@ class AppSettings(models.Model):
     perplexity_model = models.CharField(max_length=80, blank=True)
     ai_visibility_runs = models.PositiveSmallIntegerField(null=True, blank=True)
     lessons_check_summary = models.CharField(max_length=300, blank=True)
+    # Areas switched on for this server, once deployed (see areas.py).
+    areas_live = models.JSONField(default=default_live, blank=True)
+    scorecard = models.JSONField(default=dict, blank=True)  # the owner's targets: {kpi key: number}
+    # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
+    stripe_key_enc = models.TextField(blank=True)
+    stripe_webhook_secret_enc = models.TextField(blank=True)
+    # Twilio, for call tracking and texts (crm app).
+    twilio_sid = models.CharField(max_length=64, blank=True)
+    twilio_token_enc = models.TextField(blank=True)
+    # Amazon SES, for client email (mailrocket app).
+    aws_key_id = models.CharField(max_length=40, blank=True)
+    aws_secret_enc = models.TextField(blank=True)
+    aws_region = models.CharField(max_length=20, blank=True)
+    # Social publishing apps (social app).
+    meta_app_id = models.CharField(max_length=40, blank=True)
+    meta_app_secret_enc = models.TextField(blank=True)
+    linkedin_client_id = models.CharField(max_length=60, blank=True)
+    linkedin_secret_enc = models.TextField(blank=True)
+    inbound_email_domain = models.CharField(max_length=200, blank=True)   # replies to lead emails come back through SES here
+    serp_key_enc = models.TextField(blank=True)                           # Serper.dev key for Copy Rocket's briefs
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 
@@ -673,6 +750,7 @@ class ChecklistTemplateItem(models.Model):
     CATEGORIES = [("technical", "Technical health"), ("speed", "Site speed"), ("rankings", "On-page and rankings"),
                   ("offpage", "Off-page"), ("local", "Local SEO"), ("content", "Content ideas"),
                   ("agentic", "AI and agent readiness"), ("reporting", "Reporting"),
+                  ("plan", "This month's plan"), ("general", "General"),
                   # older sections, kept so earlier months still read right
                   ("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
                   ("schema", "Structured data"), ("health", "Site health")]
@@ -714,6 +792,8 @@ class ChecklistTemplateItem(models.Model):
     ]
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
+    # Which area's checklist it's on (see areas.py). Items outside SEO are business-wide: on the main site only.
+    area = models.CharField(max_length=12, default="seo", db_index=True)
     category = models.CharField(max_length=20, choices=CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")  # the lowest tier that includes it
     auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
@@ -745,6 +825,8 @@ class ChecklistEntry(models.Model):
     template = models.ForeignKey(ChecklistTemplateItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
+    area = models.CharField(max_length=12, default="seo", db_index=True)
+    plan_key = models.CharField(max_length=20, blank=True)  # set on tasks that come from the client's marketing plan
     category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
     auto_check = models.CharField(max_length=30, blank=True)
@@ -758,6 +840,61 @@ class ChecklistEntry(models.Model):
     class Meta:
         ordering = ["order", "id"]
 
+
+
+class MonthCloseout(models.Model):
+    """A client's month marked finished. Billing only charges a month that's closed out and at least 75% done
+    (checklists.BILL_MIN_PCT). An owner can let a directly billed client through anyway; wholesale can't be."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="closeouts")
+    month = models.DateField()
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    pct_at_close = models.PositiveSmallIntegerField(default=0)
+    bill_anyway_by = models.CharField(max_length=150, blank=True)
+    bill_anyway_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["client", "month"], name="one_closeout_per_client_month")]
+
+
+# ---------------------------------------------------------------- marketing plans
+
+PERIODS = [("week", "a week"), ("month", "a month"), ("quarter", "a quarter")]
+
+
+class PlanTemplate(models.Model):
+    """A reusable marketing plan: which areas it includes, the SEO tier, what gets delivered how often, and a
+    suggested price. Applying one to a client copies it; the client's copy can then be changed freely."""
+    name = models.CharField(max_length=120, unique=True)
+    description = models.CharField(max_length=400, blank=True)
+    areas = models.JSONField(default=default_client_areas, blank=True)
+    seo_tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
+    # [{"id": "k1", "area": "social", "what": "Social posts", "count": 3, "per": "week", "who": user id or None}]
+    commitments = models.JSONField(default=list, blank=True)
+    price_cents = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    order = models.PositiveSmallIntegerField(default=100)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class ClientPlan(models.Model):
+    """A client's own marketing plan. Its commitments become tasks at the top of each month's checklists."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="plan")
+    template = models.ForeignKey(PlanTemplate, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
+    name = models.CharField(max_length=120, blank=True)
+    commitments = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True)
+
+    def __str__(self):
+        return self.name or f"{self.client} plan"
 
 
 # ---------------------------------------------------------------- monthly client reports
@@ -786,12 +923,24 @@ class MonthlyReport(models.Model):
 
 # ---------------------------------------------------------------- team invites
 
+class TeamAccess(models.Model):
+    """Which areas of the platform a team member can open (see areas.py). Owners always see everything.
+    No row means the defaults (SEO and Local)."""
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="team_access")
+    areas = models.JSONField(default=default_client_areas, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user} → {', '.join(self.areas or [])}"
+
+
 class Invite(models.Model):
     """An emailed link that lets a new person pick their own username and password. Only a hash of the link is kept."""
     DAYS = 7
     email = models.EmailField()
     name = models.CharField(max_length=150, blank=True)
     is_staff = models.BooleanField(default=False)
+    areas = models.JSONField(default=default_client_areas, blank=True)  # copied to TeamAccess when accepted
     token_hash = models.CharField(max_length=64, unique=True)
     invited_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -799,6 +948,9 @@ class Invite(models.Model):
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
     user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # An invite for someone at a client's business (the client portal), not for the agency team.
+    client = models.ForeignKey("Client", on_delete=models.CASCADE, null=True, blank=True, related_name="portal_invites")
+    client_can_edit = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -810,3 +962,16 @@ class Invite(models.Model):
     @property
     def usable(self):
         return self.accepted_at is None and not self.expired
+
+
+class ClientAccess(models.Model):
+    """Someone at a client's business who signs in to see their own leads and calls (the client portal).
+    They only ever see their own business and never any of the agency's apps."""
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="client_access")
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="portal_users")
+    can_edit = models.BooleanField(default=True)   # change stages, add notes and follow-ups; off = look only
+    invited_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} at {self.client}"

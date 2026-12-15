@@ -1,9 +1,9 @@
 {% extends "core/base.html" %}
-{% block title %}Join Query Rocket{% endblock %}
+{% block title %}{% if invite.client %}Lead Rocket{% else %}Join Rocket HQ{% endif %}{% endblock %}
 {% block body %}
 <div class="login">
   <div class="panel">
-    <div class="brand">{% include "core/_mark.html" %}<span class="brand-name">Query Rocket<span class="brand-by">by GearBoost</span></span></div>
+    <div class="brand">{% include "core/_mark.html" %}<span class="brand-name">{% if invite.client %}Lead Rocket<span class="brand-by">{{ invite.client.name }}</span>{% else %}Rocket HQ<span class="brand-by">by GearBoost</span>{% endif %}</span></div>
     {% if state == "ok" %}
       <h1>Join the team</h1>
       <p class="muted join-intro">{% if invite.invited_by %}{{ invite.invited_by.get_full_name|default:invite.invited_by.username }} invited{% else %}You're invited as{% endif %} {{ invite.email }}. Pick how you'll log in.</p>
@@ -20,7 +20,7 @@
       <p class="muted">Invite links work for 7 days. Ask whoever invited you to send a new one.</p>
     {% elif state == "lockdown" %}
       <h1>Not right now</h1>
-      <p class="muted">Query Rocket is in lockdown, so new people can't join. Try the link again later; it still works until it expires.</p>
+      <p class="muted">The app is in lockdown, so new people can't join. Try the link again later; it still works until it expires.</p>
     {% else %}
       <h1>Link not found</h1>
       <p class="muted">This invite link doesn't work. It may have been cancelled or replaced by a newer one. Ask for a new invite.</p>

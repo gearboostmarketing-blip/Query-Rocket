@@ -14,6 +14,7 @@
   {% if p.report == "overview" %}<input type="hidden" name="metric" value="{{ p.metric }}">{% endif %}
   <div class="field"><label for="f-site">Site</label>
     <select id="f-site" name="site" onchange="this.form.submit()"><option value="">All sites</option>
+      {% if agencies %}<optgroup label="Agencies, all their clients">{% for a in agencies %}<option value="a{{ a.id }}" {% if scope == a.scope %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>{% endif %}
       {% if clients %}<optgroup label="Clients, all their sites together">{% for c in clients %}<option value="c{{ c.id }}" {% if scope == c.scope %}selected{% endif %}>{{ c.name }} ({{ c.n_sites }} sites)</option>{% endfor %}</optgroup>
       <optgroup label="One site">{% endif %}
       {% for s in sites %}<option value="{{ s.id }}" {% if p.site and p.site.id == s.id %}selected{% endif %}>{{ s.name }}{% if s.client_id %} · {{ s.domain }}{% endif %}</option>{% endfor %}

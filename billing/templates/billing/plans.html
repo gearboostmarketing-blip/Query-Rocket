@@ -1,0 +1,70 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}Prices & setup{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'billing:home' %}">Billing</a> / Prices &amp; setup</div>
+<div class="page-head">
+  <div>
+    <h1>Prices &amp; setup</h1>
+    <p class="sub">Your own clients are billed directly at the price you set. Partner agencies get one invoice for all their clients at wholesale. Every site after a client's first costs extra.</p>
+  </div>
+</div>
+<nav class="tabs"><a href="#own">Your clients</a><a href="#agencies">Agencies</a><a href="#stripe">Stripe</a></nav>
+
+<section class="panel" id="own">
+  <div class="panel-head"><h2>Your clients</h2><span class="muted small">Billed directly</span></div>
+  {% for c in own %}
+  <form method="post" class="price-row" id="c{{ c.id }}">{% csrf_token %}
+    <input type="hidden" name="do" value="client"><input type="hidden" name="client" value="{{ c.id }}">
+    <div class="price-who"><b>{{ c.name }}</b><span class="muted small">{{ c.site_count }} site{{ c.site_count|pluralize }}{% if c.agency %} · {{ c.agency.name }}{% endif %}</span></div>
+    <div class="field"><label for="p{{ c.id }}">Monthly price</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" id="p{{ c.id }}" name="price" value="{{ c.b.price_cents|dollars }}"></div></div>
+    <div class="field"><label for="x{{ c.id }}">Each extra site</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" id="x{{ c.id }}" name="extra" value="{% if c.b %}{{ c.b.extra_site_cents|dollars }}{% else %}35{% endif %}"></div></div>
+    <div class="field"><label for="e{{ c.id }}">Billing email</label><input type="email" id="e{{ c.id }}" name="email" value="{{ c.b.bill_email }}" placeholder="owner@business.com"></div>
+    <div class="field"><label for="s{{ c.id }}">First month</label><input type="month" id="s{{ c.id }}" name="starts" value="{{ c.b.starts_on|date:'Y-m' }}"></div>
+    <div class="price-actions"><label class="check"><input type="checkbox" name="paused" value="1"{% if c.b.paused %} checked{% endif %}> Paused</label><button class="btn" type="submit">Save</button></div>
+    <details class="price-more"><summary class="small muted">More</summary>
+      <div class="form-grid">
+        <div class="field"><label for="n{{ c.id }}">Name on invoice</label><input type="text" id="n{{ c.id }}" name="bill_name" value="{{ c.b.bill_name }}" placeholder="{{ c.name }}"></div>
+        <div class="field"><label for="o{{ c.id }}">Note (only you see it)</label><input type="text" id="o{{ c.id }}" name="note" value="{{ c.b.note }}"></div>
+      </div>
+    </details>
+  </form>
+  {% empty %}<p class="muted">No directly billed clients.</p>{% endfor %}
+</section>
+
+<section class="panel" id="agencies">
+  <div class="panel-head"><h2>Agencies</h2></div>
+  {% for a in agencies %}
+  <form method="post" class="agency-bill" id="a{{ a.id }}">{% csrf_token %}
+    <input type="hidden" name="do" value="agency"><input type="hidden" name="agency" value="{{ a.id }}">
+    <div class="agency-bill-head"><b>{{ a.name }}</b>
+      <select name="mode" aria-label="How {{ a.name }} is billed">{% for k, l in a.b.MODES %}<option value="{{ k }}"{% if a.b.mode == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </div>
+    <div class="rate-grid">
+      <div class="field"><label>Essentials</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" name="ess" value="{{ a.b.rate_essentials_cents|dollars }}"></div></div>
+      <div class="field"><label>Growth</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" name="gro" value="{{ a.b.rate_growth_cents|dollars }}"></div></div>
+      <div class="field"><label>Authority</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" name="aut" value="{{ a.b.rate_authority_cents|dollars }}"></div></div>
+      <div class="field"><label>Each extra site</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" name="extra" value="{{ a.b.extra_site_cents|dollars }}"></div></div>
+      <div class="field"><label>Billing email</label><input type="email" name="email" value="{{ a.b.bill_email }}"></div>
+      <div class="field"><label>Name on invoice</label><input type="text" name="bill_name" value="{{ a.b.bill_name }}" placeholder="{{ a.name }}"></div>
+    </div>
+    <div class="form-actions"><span class="muted small">Wholesale rates apply only when the agency is billed. Rates are per client per month, by SEO plan.</span><button class="btn" type="submit">Save</button></div>
+  </form>
+  {% endfor %}
+  {% if partner %}<p class="muted small">Billed through their agency: {% for c in partner %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</section>
+
+<section class="panel" id="stripe">
+  <div class="panel-head"><h2>Stripe</h2><span class="small muted">{% if configured %}{% if test_mode %}Connected · test mode{% else %}Connected · live{% endif %}{% else %}Not connected{% endif %}{% if webhook_saved %} · webhook ✓{% endif %}</span></div>
+  <ol class="steps small">
+    <li>In Stripe, go to <b>Developers → API keys</b> and copy the <b>Secret key</b>. Start with the test key (<code>sk_test_…</code>) to practice.</li>
+    <li>In <b>Developers → Webhooks</b>, add an endpoint: <code>{{ webhook_url }}</code>. Pick the events <code>invoice.paid</code>, <code>invoice.payment_failed</code>, <code>invoice.voided</code>, <code>invoice.finalized</code> and <code>invoice.marked_uncollectible</code>. Copy its <b>Signing secret</b> (<code>whsec_…</code>).</li>
+    <li>Paste both below. They're stored encrypted. Leave a box empty to keep what's saved.</li>
+  </ol>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="stripe">
+    <div class="field"><label for="sk">Secret key</label><input type="password" id="sk" name="secret" autocomplete="off" placeholder="{% if configured %}Saved. Paste a new one to replace it{% else %}sk_test_…{% endif %}"></div>
+    <div class="field"><label for="wh">Webhook signing secret</label><input type="password" id="wh" name="webhook" autocomplete="off" placeholder="{% if webhook_saved %}Saved{% else %}whsec_…{% endif %}"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
+</section>
+{% endblock %}

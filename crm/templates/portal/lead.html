@@ -1,0 +1,38 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ p }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'portal:leads' %}">Leads</a> / {{ p.name|default:"Lead" }}</div>
+<div class="page-head"><div><h1>{{ p.name|default:"No name given" }}</h1>
+  <p class="sub">{% if p.phone %}<a href="tel:{{ p.phone }}">{{ p.phone }}</a>{% endif %}{% if p.phone and p.email %} · {% endif %}{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %} · {{ lead.get_stage_display }} · came in {{ lead.created_at|timesince }} ago{% if lead.source %} from {{ lead.source }}{% endif %}</p></div></div>
+{% if show_ask %}<form method="post" class="status-line ask-review">{% csrf_token %}<input type="hidden" name="do" value="ask_review">
+  <span>{% if asked %}Asked for a Google review {{ asked.sent_at|timesince }} ago.{% else %}Job done and they're happy? Ask for a Google review.{% endif %}</span>
+  {% if not asked and acc.can_edit and can_ask %}<span>{% if p.email %}<button class="btn btn-sm" name="channel" value="email" type="submit">By email</button>{% endif %}{% if p.phone %} <button class="btn btn-sm" name="channel" value="text" type="submit">By text</button>{% endif %}</span>{% endif %}
+</form>{% endif %}
+{% if next %}<div class="status-line warn"><span class="dot warning"></span>{{ next }}</div>{% endif %}
+{% if lead.summary %}<section class="panel"><div class="panel-head"><h2>What they asked for</h2></div><p>{{ lead.summary|linebreaksbr }}</p></section>{% endif %}
+<div class="grid-2">
+<section class="panel"><div class="panel-head"><h2>Where it stands</h2></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="stage">
+    <div class="field"><label>Stage</label><select name="stage"{% if not acc.can_edit %} disabled{% endif %}>{% for k, l in stages %}<option value="{{ k }}"{% if lead.stage == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Job value</label><input type="text" inputmode="decimal" name="value" value="{% if lead.value_cents %}{% widthratio lead.value_cents 100 1 %}{% endif %}" placeholder="$"{% if not acc.can_edit %} disabled{% endif %}></div>
+    <div class="field"><label>If lost, why</label><select name="lost_reason"{% if not acc.can_edit %} disabled{% endif %}><option value="">–</option>{% for k, l in lost_reasons %}<option value="{{ k }}"{% if lead.lost_reason == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    {% if acc.can_edit %}<div class="form-actions"><button class="btn" type="submit">Save</button></div>{% endif %}
+  </form></section>
+<section class="panel"><div class="panel-head"><h2>Follow-ups</h2></div>
+  {% for t in tasks %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="do" value="task_done"><input type="hidden" name="task" value="{{ t.id }}">
+    <button class="btn btn-sm btn-quiet" type="submit"{% if not acc.can_edit %} disabled{% endif %}>{% if t.done_at %}☑{% else %}☐{% endif %}</button><span{% if t.done_at %} class="muted" style="text-decoration:line-through"{% endif %}>{{ t.title }}</span><span class="muted small">{{ t.due_at|date:"M j, g:i a" }}</span></form>
+  {% empty %}<p class="muted small">None yet.</p>{% endfor %}
+  {% if acc.can_edit %}<form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="task"><input name="title" placeholder="Call back Tuesday with a quote" aria-label="Follow-up"><input type="datetime-local" name="due" aria-label="When"><button class="btn btn-sm" type="submit">Add</button></form>{% endif %}
+</section></div>
+{% if acc.can_edit %}{% include "crm/_compose.html" %}{% endif %}
+{% if acc.can_edit %}<section class="panel"><form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="log">
+  <select name="kind" aria-label="What you did"><option value="call_out">I called them</option><option value="text">I texted</option><option value="email">I emailed</option><option value="note">Note</option></select>
+  <input name="body" placeholder="What happened (optional)" aria-label="Details" style="flex:1"><button class="btn btn-primary" type="submit">Save</button></form></section>{% endif %}
+{% if calls %}<section class="panel"><div class="panel-head"><h2>Calls</h2></div>
+  {% for c in calls %}<div class="call-row"><span class="muted small">{{ c.started_at|date:"M j, g:i a" }}</span><span class="badge-soft{% if c.missed %} bad{% endif %}">{% if c.missed %}Missed{% else %}{{ c.seconds }}s{% endif %}</span>{% if c.recording_sid %}<audio controls preload="none" src="{% url 'portal:recording' c.id %}"></audio>{% endif %}</div>{% endfor %}
+</section>{% endif %}
+<section class="panel"><div class="panel-head"><h2>History</h2></div>
+  {% for t in timeline %}<div class="call-row"><span class="muted small">{{ t.at|date:"M j, g:i a" }}</span><b>{{ t.kind }}</b><span>{{ t.body }}</span>{% if t.by %}<span class="muted small">{{ t.by.first_name|default:t.by.username }}</span>{% endif %}</div>
+  {% empty %}<p class="muted">Nothing yet.</p>{% endfor %}
+</section>
+{% endblock %}

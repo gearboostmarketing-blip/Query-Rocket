@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Query Rocket Connector
- * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back.
- * Version: 1.3.0
+ * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
+ * Version: 1.7.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.3.0');
+define('QR_VERSION', '1.7.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -693,6 +693,16 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/apply', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_apply'));
     register_rest_route(QR_NS, '/rollback', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_rollback'));
     register_rest_route(QR_NS, '/fetch', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_fetch'));
+    register_rest_route(QR_NS, '/collect-config', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_collect_config'));
+    register_rest_route(QR_NS, '/draft', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_draft'));
+    register_rest_route(QR_NS, '/media', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_list'));
+    register_rest_route(QR_NS, '/media-upload', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_upload'));
+    register_rest_route(QR_NS, '/media-alt', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_alt'));
+    register_rest_route(QR_NS, '/reviews', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_reviews'));
+    register_rest_route(QR_NS, '/widget', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_widget'));
+    register_rest_route(QR_NS, '/schema', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_schema'));
+    // Public: the visitor's browser sends events here, on this site's own domain (first-party).
+    register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
 
 function qr_rest_status() {
@@ -700,10 +710,291 @@ function qr_rest_status() {
         'ok' => true, 'plugin_version' => QR_VERSION, 'wp_version' => get_bloginfo('version'),
         'seo_plugin' => qr_seo_plugin(), 'home' => home_url('/'), 'time' => time(),
         'builder_allowed' => qr_builder_allowed(), 'can_fetch' => true, 'can_noindex' => true,
+        'collect' => qr_collect_settings(),
         'kinds' => array('title', 'meta_description', 'focus_keyword', 'image_alt', 'schema_local_business', 'noindex',
                          'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical'),
         'builder' => defined('OXYGEN_VERSION') || defined('__BREAKDANCE_VERSION') || defined('__JENGA_VERSION__') || function_exists('oxygen_vsb_register_condition') ? 'oxygen' : '',
     );
+}
+
+/** Content from Query Rocket arrives as a draft post: a person reviews and publishes it in WordPress. Never published here. */
+function qr_term_ids($names, $taxonomy) {
+    $ids = array();
+    foreach (array_slice((array) $names, 0, 20) as $name) {
+        $name = sanitize_text_field((string) $name);
+        if ($name === '') {
+            continue;
+        }
+        $term = get_term_by('name', $name, $taxonomy);
+        if (!$term) {
+            $made = wp_insert_term($name, $taxonomy);
+            if (is_wp_error($made)) {
+                continue;
+            }
+            $ids[] = intval($made['term_id']);
+        } else {
+            $ids[] = intval($term->term_id);
+        }
+    }
+    return $ids;
+}
+
+/* A draft from Query Rocket's editor. Always a draft: a person publishes it in WordPress. */
+function qr_rest_draft(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $title = isset($p['title']) ? sanitize_text_field($p['title']) : '';
+    $html = isset($p['html']) ? wp_kses_post($p['html']) : '';
+    if ($title === '' || $html === '') {
+        return new WP_Error('qr_draft', 'A title and content are needed.', array('status' => 400));
+    }
+    $type = isset($p['type']) && $p['type'] === 'page' ? 'page' : 'post';
+    $fields = array('post_title' => $title, 'post_content' => $html);
+    if (!empty($p['slug'])) {
+        $fields['post_name'] = sanitize_title($p['slug']);
+    }
+    if (isset($p['excerpt'])) {
+        $fields['post_excerpt'] = sanitize_textarea_field($p['excerpt']);
+    }
+    $existing = isset($p['post_id']) ? intval($p['post_id']) : 0;
+    if ($existing && ($old = get_post($existing)) && $old->post_status === 'draft' && get_post_meta($existing, '_qr_draft', true)) {
+        $fields['ID'] = $existing;
+        $id = wp_update_post($fields, true);
+    } else {
+        $fields['post_status'] = 'draft';
+        $fields['post_type'] = $type;
+        $id = wp_insert_post($fields, true);
+        if (!is_wp_error($id)) {
+            update_post_meta($id, '_qr_draft', 1);
+        }
+    }
+    if (is_wp_error($id)) {
+        return $id;
+    }
+    if ($type === 'post') {
+        if (isset($p['categories'])) {
+            $cats = qr_term_ids($p['categories'], 'category');
+            if ($cats) {
+                wp_set_post_categories($id, $cats);
+            }
+        }
+        if (isset($p['tags'])) {
+            wp_set_post_tags($id, array_map('sanitize_text_field', array_slice((array) $p['tags'], 0, 30)));
+        }
+    }
+    if (!empty($p['featured_id'])) {
+        $fid = intval($p['featured_id']);
+        if (get_post_type($fid) === 'attachment' && wp_attachment_is_image($fid)) {
+            set_post_thumbnail($id, $fid);
+        }
+    }
+    foreach (array('meta_title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus') as $key => $field) {
+        if (isset($p[$key]) && $p[$key] !== '') {
+            qr_set_field('post:' . $id, $field, sanitize_text_field($p[$key]));
+        }
+    }
+    return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'),
+                 'preview_url' => get_preview_post_link($id), 'seo_plugin' => qr_seo_plugin());
+}
+
+/* ------------------------------------------------------------------ forms, chat and booking from Lead Rocket */
+
+function qr_rest_widget(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $hub = isset($p['hub']) ? esc_url_raw($p['hub']) : '';
+    if ($hub && stripos($hub, 'https://') !== 0 && stripos($hub, 'http://localhost') !== 0) {
+        return new WP_Error('qr_hub', 'The hub address must use https.', array('status' => 400));
+    }
+    $key = isset($p['key']) ? preg_replace('/[^A-Za-z0-9_-]/', '', (string) $p['key']) : '';
+    update_option('qr_widget', array('on' => !empty($p['on']) && $hub && $key, 'hub' => $hub, 'key' => substr($key, 0, 40)), false);
+    return array('ok' => true);
+}
+
+function qr_widget_settings() {
+    $w = get_option('qr_widget');
+    return is_array($w) && !empty($w['on']) && !empty($w['hub']) && !empty($w['key']) ? $w : null;
+}
+
+add_action('wp_footer', function () {
+    $w = qr_widget_settings();
+    if (!$w || is_admin() || is_feed()) {
+        return;
+    }
+    printf('<script src="%s" async></script>' . "\n", esc_url(rtrim($w['hub'], '/') . '/w/' . rawurlencode($w['key']) . '/loader.js'));
+}, 30);
+
+/** The business's details for search engines (schema.org LocalBusiness), from Local Rocket → Listings. */
+function qr_rest_schema(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $schema = isset($p['schema']) && is_array($p['schema']) ? $p['schema'] : null;
+    if (!$schema || !isset($schema['@type'])) {
+        delete_option('qr_schema');
+        return array('ok' => true, 'removed' => true);
+    }
+    $json = wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (!$json || strlen($json) > 20000) {
+        return new WP_Error('qr_schema', 'Schema too large.', array('status' => 400));
+    }
+    update_option('qr_schema', $json, true);
+    return array('ok' => true);
+}
+
+add_action('wp_head', function () {
+    $json = get_option('qr_schema');
+    if (!$json || !(is_front_page() || is_home())) {
+        return;
+    }
+    // Encode once more so nothing in the data can close the script tag.
+    echo '<script type="application/ld+json">' . str_replace('</', '<\/', $json) . "</script>\n";
+}, 5);
+
+add_shortcode('query_rocket_form', function ($atts) {
+    $atts = shortcode_atts(array('id' => ''), $atts);
+    $id = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $atts['id']);
+    return $id ? '<div data-qr-form="' . esc_attr($id) . '"></div>' : '';
+});
+
+add_shortcode('query_rocket_booking', function ($atts) {
+    $atts = shortcode_atts(array('service' => ''), $atts);
+    return '<div data-qr-booking="' . esc_attr(sanitize_text_field($atts['service'])) . '"></div>';
+});
+
+/* ------------------------------------------------------------------ reviews widget: [query_rocket_reviews] */
+
+function qr_rest_reviews(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $clean = array(
+        'on' => !empty($p['on']),
+        'business' => sanitize_text_field(isset($p['business']) ? $p['business'] : ''),
+        'rating' => isset($p['rating']) ? floatval($p['rating']) : 0,
+        'total' => isset($p['total']) ? intval($p['total']) : 0,
+        'write_url' => esc_url_raw(isset($p['write_url']) ? $p['write_url'] : ''),
+        'reviews' => array(),
+    );
+    foreach (array_slice((array) (isset($p['reviews']) ? $p['reviews'] : array()), 0, 20) as $r) {
+        $clean['reviews'][] = array(
+            'author' => sanitize_text_field(isset($r['author']) ? $r['author'] : ''),
+            'rating' => max(1, min(5, intval(isset($r['rating']) ? $r['rating'] : 5))),
+            'text' => sanitize_textarea_field(isset($r['text']) ? $r['text'] : ''),
+            'date' => sanitize_text_field(isset($r['date']) ? $r['date'] : ''),
+            'reply' => sanitize_textarea_field(isset($r['reply']) ? $r['reply'] : ''),
+        );
+    }
+    update_option('qr_reviews', $clean, false);
+    return array('ok' => true, 'count' => count($clean['reviews']));
+}
+
+function qr_reviews_shortcode($atts) {
+    $d = get_option('qr_reviews');
+    if (!$d || empty($d['on']) || empty($d['reviews'])) {
+        return '';
+    }
+    $atts = shortcode_atts(array('count' => 6), $atts);
+    $stars = function ($n) { return str_repeat('★', $n) . str_repeat('☆', 5 - $n); };
+    $out = '<div class="qr-reviews">';
+    if (!empty($d['rating'])) {
+        $out .= '<div class="qr-reviews__summary"><span class="qr-reviews__stars" aria-label="' . esc_attr(number_format($d['rating'], 1)) . ' out of 5">' . esc_html($stars((int) round($d['rating']))) . '</span> <b>' . esc_html(number_format($d['rating'], 1)) . '</b> · ' . intval($d['total']) . ' Google reviews</div>';
+    }
+    $out .= '<div class="qr-reviews__list">';
+    foreach (array_slice($d['reviews'], 0, max(1, intval($atts['count']))) as $r) {
+        $out .= '<figure class="qr-reviews__item"><div class="qr-reviews__stars" aria-label="' . intval($r['rating']) . ' out of 5">' . esc_html($stars($r['rating'])) . '</div>'
+            . '<blockquote class="qr-reviews__text">' . esc_html($r['text']) . '</blockquote>'
+            . '<figcaption class="qr-reviews__who">' . esc_html($r['author']) . ' · ' . esc_html($r['date']) . '</figcaption>'
+            . ($r['reply'] ? '<div class="qr-reviews__reply"><b>' . esc_html($d['business']) . ':</b> ' . esc_html($r['reply']) . '</div>' : '')
+            . '</figure>';
+    }
+    $out .= '</div>';
+    if (!empty($d['write_url'])) {
+        $out .= '<a class="qr-reviews__write" href="' . esc_url($d['write_url']) . '" target="_blank" rel="noopener">Leave us a Google review</a>';
+    }
+    $out .= '</div>';
+    static $styled = false;
+    if (!$styled) {
+        $styled = true;
+        $out = '<style>.qr-reviews{display:grid;gap:16px}.qr-reviews__list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}.qr-reviews__item{margin:0;padding:18px;border:1px solid rgba(0,0,0,.1);border-radius:10px;background:#fff}.qr-reviews__stars{color:#f5a623;letter-spacing:2px}.qr-reviews__text{margin:8px 0;font-size:15px;line-height:1.55}.qr-reviews__who{font-size:13px;opacity:.7}.qr-reviews__reply{margin-top:10px;font-size:13px;padding:8px 10px;background:rgba(0,0,0,.04);border-radius:6px}.qr-reviews__write{justify-self:start;font-weight:600}</style>' . $out;
+    }
+    return $out;
+}
+add_shortcode('query_rocket_reviews', 'qr_reviews_shortcode');
+
+/* ------------------------------------------------------------------ media library (Query Rocket's image picker) */
+
+function qr_media_item($id) {
+    $id = intval($id);
+    $meta = wp_get_attachment_metadata($id);
+    $thumb = wp_get_attachment_image_src($id, 'medium');
+    $file = get_attached_file($id);
+    return array(
+        'id' => $id,
+        'url' => wp_get_attachment_url($id),
+        'thumb' => $thumb ? $thumb[0] : wp_get_attachment_url($id),
+        'title' => get_the_title($id),
+        'alt' => (string) get_post_meta($id, '_wp_attachment_image_alt', true),
+        'width' => isset($meta['width']) ? intval($meta['width']) : 0,
+        'height' => isset($meta['height']) ? intval($meta['height']) : 0,
+        'mime' => get_post_mime_type($id),
+        'bytes' => ($file && file_exists($file)) ? filesize($file) : 0,
+        'date' => get_post_time('c', true, $id),
+    );
+}
+
+function qr_rest_media_list(WP_REST_Request $request) {
+    $per = max(1, min(80, intval($request->get_param('per_page') ?: 40)));
+    $page = max(1, intval($request->get_param('page') ?: 1));
+    $args = array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_mime_type' => 'image',
+                  'posts_per_page' => $per, 'paged' => $page, 'orderby' => 'date', 'order' => 'DESC', 'fields' => 'ids');
+    $search = sanitize_text_field((string) $request->get_param('search'));
+    if ($search !== '') {
+        $args['s'] = $search;
+    }
+    $q = new WP_Query($args);
+    return array('items' => array_map('qr_media_item', $q->posts), 'total' => intval($q->found_posts), 'pages' => intval($q->max_num_pages));
+}
+
+function qr_rest_media_upload(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $name = sanitize_file_name(isset($p['filename']) ? $p['filename'] : 'image.jpg');
+    $data = isset($p['data']) ? base64_decode((string) $p['data'], true) : false;
+    if (!$data || strlen($data) > 12 * 1024 * 1024) {
+        return new WP_Error('qr_media', 'The image is missing or too large.', array('status' => 400));
+    }
+    if (!current_user_can('upload_files')) {
+        // The request is signed by Query Rocket; uploads are attributed to the first administrator.
+        $admins = get_users(array('role' => 'administrator', 'number' => 1, 'fields' => 'ID'));
+        if ($admins) {
+            wp_set_current_user(intval($admins[0]));
+        }
+    }
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    $tmp = wp_tempnam($name);
+    file_put_contents($tmp, $data);
+    $check = wp_check_filetype_and_ext($tmp, $name);
+    if (empty($check['type']) || strpos($check['type'], 'image/') !== 0 || $check['type'] === 'image/svg+xml') {
+        @unlink($tmp);
+        return new WP_Error('qr_media', 'Only JPG, PNG, WebP and GIF images can be uploaded.', array('status' => 400));
+    }
+    if (!empty($check['proper_filename'])) {
+        $name = $check['proper_filename'];
+    }
+    $id = media_handle_sideload(array('name' => $name, 'tmp_name' => $tmp), 0, isset($p['title']) ? sanitize_text_field($p['title']) : null);
+    if (is_wp_error($id)) {
+        @unlink($tmp);
+        return $id;
+    }
+    if (!empty($p['alt'])) {
+        update_post_meta($id, '_wp_attachment_image_alt', sanitize_text_field($p['alt']));
+    }
+    return qr_media_item($id);
+}
+
+function qr_rest_media_alt(WP_REST_Request $request) {
+    $id = intval($request->get_param('id'));
+    if (get_post_type($id) !== 'attachment') {
+        return new WP_Error('qr_media', 'That image is gone.', array('status' => 404));
+    }
+    update_post_meta($id, '_wp_attachment_image_alt', sanitize_text_field((string) $request->get_param('alt')));
+    return qr_media_item($id);
 }
 
 function qr_page_info($url) {
@@ -1051,6 +1342,229 @@ function qr_rest_fetch(WP_REST_Request $request) {
 
 /* ------------------------------------------------------------------ admin screen */
 
+/* ------------------------------------------------------------------ Data Rocket: first-party measurement */
+
+function qr_collect_settings() {
+    $c = get_option('qr_collect');
+    $c = is_array($c) ? $c : array();
+    return array(
+        'enabled' => !empty($c['enabled']),
+        'consent' => isset($c['consent']) && in_array($c['consent'], array('notice', 'optin', 'off'), true) ? $c['consent'] : 'notice',
+        'hub' => isset($c['hub']) ? esc_url_raw($c['hub']) : '',
+        'site_id' => isset($c['site_id']) ? intval($c['site_id']) : 0,
+        'numbers' => isset($c['numbers']) && is_array($c['numbers']) ? $c['numbers'] : array(),
+        'business' => isset($c['business']) ? (string) $c['business'] : '',
+    );
+}
+
+function qr_clean_number($n) {
+    $n = preg_replace('/[^0-9+]/', '', (string) $n);
+    return preg_match('/^\+[0-9]{8,15}$/', $n) ? $n : '';
+}
+
+function qr_rest_collect_config(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $hub = isset($p['hub']) ? esc_url_raw($p['hub']) : '';
+    if ($hub && stripos($hub, 'https://') !== 0 && stripos($hub, 'http://localhost') !== 0) {
+        return new WP_Error('qr_hub', 'The hub address must use https.', array('status' => 400));
+    }
+    update_option('qr_collect', array(
+        'enabled' => !empty($p['enabled']),
+        'consent' => isset($p['consent']) ? sanitize_key($p['consent']) : 'notice',
+        'hub' => $hub,
+        'site_id' => isset($p['site_id']) ? intval($p['site_id']) : 0,
+        'numbers' => isset($p['numbers']) && is_array($p['numbers']) ? array_filter(array_map('qr_clean_number', array_intersect_key($p['numbers'], array_flip(array('organic', 'ai', 'cpc', 'social', 'email', 'referral', 'direct'))))) : array(),
+        'business' => isset($p['business']) ? qr_clean_number($p['business']) : '',
+    ), false);
+    return array('ok' => true, 'collect' => qr_collect_settings());
+}
+
+function qr_client_ip() {
+    return isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
+}
+
+function qr_forward($events, $server) {
+    $c = qr_collect_settings();
+    $secret = get_option('qr_secret');
+    if (!$c['enabled'] || !$c['hub'] || !$c['site_id'] || !$secret || !$events) {
+        return;
+    }
+    $ua = isset($_SERVER['HTTP_USER_AGENT']) ? substr(sanitize_text_field(wp_unslash($_SERVER['HTTP_USER_AGENT'])), 0, 400) : '';
+    $body = wp_json_encode(array('events' => array_values($events), 'ua' => $ua, 'server' => (bool) $server));
+    $ts = (string) time();
+    $sig = hash_hmac('sha256', $ts . "\n" . hash('sha256', $body), $secret);
+    wp_remote_post(rtrim($c['hub'], '/') . '/data/collect/', array(
+        'blocking' => false, 'timeout' => 2, 'body' => $body,
+        'headers' => array('Content-Type' => 'application/json', 'X-QR-Site' => (string) $c['site_id'],
+                           'X-QR-Timestamp' => $ts, 'X-QR-Signature' => $sig),
+    ));
+}
+
+/** Events from the visitor's browser. Checked, trimmed, then passed on to Query Rocket. Never orders. */
+function qr_rest_track(WP_REST_Request $request) {
+    $c = qr_collect_settings();
+    if (!$c['enabled']) {
+        return new WP_REST_Response(null, 204);
+    }
+    $raw = $request->get_body();
+    if (strlen($raw) > 32768) {
+        return new WP_REST_Response(null, 413);
+    }
+    $key = 'qr_t_' . md5(qr_client_ip() . '|' . floor(time() / 60));
+    $n = (int) get_transient($key);
+    if ($n > 120) {
+        return new WP_REST_Response(null, 429);
+    }
+    set_transient($key, $n + 1, 120);
+    $data = json_decode($raw, true);
+    $list = is_array($data) && isset($data['e']) && is_array($data['e']) ? array_slice($data['e'], 0, 25) : array();
+    $allowed = array('pageview', 'call_click', 'email_click', 'directions', 'outbound', 'form', 'identify');
+    $events = array();
+    foreach ($list as $e) {
+        if (!is_array($e) || !isset($e['k']) || !in_array($e['k'], $allowed, true)) {
+            continue;
+        }
+        $events[] = $e;
+    }
+    qr_forward($events, false);
+    return new WP_REST_Response(null, 204);
+}
+
+function qr_visitor_id() {
+    $v = isset($_COOKIE['qr_vid']) ? sanitize_text_field(wp_unslash($_COOKIE['qr_vid'])) : '';
+    return preg_match('/^[A-Za-z0-9_-]{8,48}$/', $v) ? $v : '';
+}
+
+function qr_has_consent() {
+    $c = qr_collect_settings();
+    $choice = isset($_COOKIE['qr_consent']) ? sanitize_key(wp_unslash($_COOKIE['qr_consent'])) : '';
+    if ($choice === 'no') {
+        return false;
+    }
+    return $c['consent'] === 'optin' ? $choice === 'yes' : true;
+}
+
+/** WooCommerce orders, reported by the shop itself (amounts can't be faked from a browser). */
+add_action('woocommerce_checkout_order_processed', function ($order_id) {
+    if (!function_exists('wc_get_order')) {
+        return;
+    }
+    $order = wc_get_order($order_id);
+    if (!$order) {
+        return;
+    }
+    $consent = qr_has_consent();
+    $vid = $consent ? qr_visitor_id() : '';
+    if ($vid) {
+        $order->update_meta_data('_qr_vid', $vid);
+        $order->save();
+    }
+    $event = array('k' => 'order', 'v' => $vid, 't' => time() * 1000, 'u' => wc_get_checkout_url(),
+                   'val' => (float) $order->get_total(), 'p' => array('order' => (string) $order->get_order_number(),
+                   'items' => (string) $order->get_item_count()));
+    if ($consent) {
+        $event['id'] = array('email' => $order->get_billing_email(), 'phone' => $order->get_billing_phone(),
+                             'name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()));
+    }
+    qr_forward(array($event), true);
+}, 20);
+
+add_action('wp_footer', function () {
+    $c = qr_collect_settings();
+    if (!$c['enabled'] || is_admin() || current_user_can('edit_posts') || is_feed() || is_preview()) {
+        return; // staff browsing their own site aren't counted
+    }
+    $cfg = array('url' => rest_url(QR_NS . '/t'), 'consent' => $c['consent'], 'numbers' => (object) $c['numbers'], 'business' => $c['business'],
+                 'text' => apply_filters('qr_consent_text', __('This site measures visits to improve what it offers.', 'query-rocket')),
+                 'ask' => apply_filters('qr_consent_ask', __('May this site remember your visits?', 'query-rocket')));
+    ?>
+<script id="qr-measure">
+(function(w,d,C){
+  if(!w.JSON||!d.querySelector)return;
+  var ls=function(s,k,v){try{if(v===undefined)return s.getItem(k);s.setItem(k,v);}catch(e){}return null;};
+  var L=w.localStorage,S=w.sessionStorage;
+  function ck(n){var m=d.cookie.match('(?:^|; )'+n+'=([^;]*)');return m?decodeURIComponent(m[1]):'';}
+  function setck(n,v,days){d.cookie=n+'='+encodeURIComponent(v)+'; max-age='+(days*86400)+'; path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');}
+  function rid(){var a=new Uint8Array(16),s='';(w.crypto||w.msCrypto).getRandomValues(a);for(var i=0;i<a.length;i++)s+=('0'+a[i].toString(36)).slice(-2);return s;}
+  var choice=ck('qr_consent');
+  function allowed(){if(choice==='no')return false;if(C.consent==='optin')return choice==='yes';if(C.consent==='off'&&w.qrConsent===false)return false;return true;}
+  var gpc=!!navigator.globalPrivacyControl;
+  function vid(){
+    if(allowed()){var v=ck('qr_vid')||ls(L,'qr_vid');if(!/^[A-Za-z0-9_-]{8,48}$/.test(v||''))v=rid();setck('qr_vid',v,395);ls(L,'qr_vid',v);return v;}
+    var a=ls(S,'qr_avid');if(!a){a='a_'+rid();ls(S,'qr_avid',a);}return a;
+  }
+  function sid(){var now=Date.now(),s=ls(S,'qr_sid'),t=+(ls(S,'qr_sat')||0);if(!s||now-t>1800000)s=rid().slice(0,20);ls(S,'qr_sid',s);ls(S,'qr_sat',String(now));return s;}
+  function send(ev){
+    ev.v=vid();ev.s=sid();ev.t=Date.now();if(gpc)ev.gpc=1;
+    var body=JSON.stringify({e:[ev]});
+    try{if(navigator.sendBeacon&&navigator.sendBeacon(C.url,new Blob([body],{type:'text/plain'})))return;}catch(e){}
+    try{fetch(C.url,{method:'POST',body:body,keepalive:true,credentials:'same-origin',headers:{'Content-Type':'text/plain'}});}catch(e){}
+  }
+  w.qrTrack=function(kind,props){send({k:kind,u:location.href,p:props||{}});};
+  function medium(){
+    var m=ls(S,'qr_med');if(m)return m;
+    var q=location.search,h='',mm;try{h=d.referrer?new URL(d.referrer).hostname:'';}catch(e){}
+    if((mm=q.match(/[?&]utm_medium=([^&]+)/i))){mm=decodeURIComponent(mm[1]).toLowerCase();m=/cpc|ppc|paid/.test(mm)?'cpc':/mail/.test(mm)?'email':/social/.test(mm)?'social':'referral';}
+    else if(/[?&]utm_source=(chatgpt|perplexity|gemini|copilot|claude)/i.test(q))m='ai';
+    else if(/[?&](gclid|gbraid|wbraid|msclkid)=/i.test(q))m='cpc';
+    else if(!h||h===location.hostname)m='direct';
+    else if(/chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google|copilot\.microsoft|claude\.ai/.test(h))m='ai';
+    else if(/(^|\.)google\.|bing\.com|duckduckgo|yahoo\.|ecosia|brave\.com/.test(h))m='organic';
+    else if(/facebook|instagram|linkedin|(^|\.)t\.co$|(^|\.)x\.com$|pinterest|youtube|reddit|nextdoor|tiktok/.test(h))m='social';
+    else m='referral';
+    ls(S,'qr_med',m);if(allowed()&&!ls(L,'qr_med1'))ls(L,'qr_med1',m);return m;
+  }
+  function swapNumbers(){
+    var N=C.numbers||{},B=(C.business||'').replace(/\D/g,'').slice(-10);if(!B||B.length<10)return;
+    var med=medium(),first=allowed()?(ls(L,'qr_med1')||med):med,T=N[first]||N.direct;if(!T)return;
+    var td=T.replace(/\D/g,'').slice(-10),pretty='('+td.slice(0,3)+') '+td.slice(3,6)+'-'+td.slice(6);
+    var as=d.querySelectorAll('a[href^="tel:"]');
+    for(var i=0;i<as.length;i++){if(as[i].getAttribute('href').replace(/\D/g,'').slice(-10)===B)as[i].setAttribute('href','tel:'+T);}
+    var re=new RegExp('(\\+?1[\\s.-]?)?\\(?'+B.slice(0,3)+'\\)?[\\s.-]?'+B.slice(3,6)+'[\\s.-]?'+B.slice(6),'g');
+    var walk=d.createTreeWalker(d.body,4,null),n,list=[];while((n=walk.nextNode()))if(re.test(n.nodeValue)){list.push(n);}re.lastIndex=0;
+    for(var j=0;j<list.length;j++){var p=list[j].parentNode;if(p&&/SCRIPT|STYLE|TEXTAREA/.test(p.nodeName))continue;list[j].nodeValue=list[j].nodeValue.replace(re,pretty);}
+  }
+  try{swapNumbers();}catch(e){}
+  send({k:'pageview',u:location.href,r:d.referrer,ti:d.title});
+  d.addEventListener('click',function(e){
+    var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;
+    var h=a.getAttribute('href')||'';
+    if(/^tel:/i.test(h))send({k:'call_click',u:location.href});
+    else if(/^mailto:/i.test(h))send({k:'email_click',u:location.href});
+    else if(/google\.[a-z.]+\/maps|maps\.google\.|maps\.apple\.com|goo\.gl\/maps|maps\.app\.goo\.gl/i.test(h))send({k:'directions',u:location.href});
+    else if(a.host&&a.host!==location.host&&/^https?:/i.test(a.href))send({k:'outbound',u:location.href,p:{to:a.hostname}});
+  },true);
+  d.addEventListener('submit',function(e){
+    var f=e.target;if(!f||!f.querySelectorAll)return;
+    if(f.querySelector('input[type=password]')||f.getAttribute('role')==='search'||(f.querySelectorAll('input:not([type=hidden])').length===1&&f.querySelector('input[type=search],input[name=s]')))return;
+    var ev={k:'form',u:location.href,p:{form:(f.getAttribute('id')||f.getAttribute('name')||'').slice(0,60)}};
+    var oc=f.querySelectorAll('input[type=checkbox]');for(var c=0;c<oc.length;c++){if(oc[c].checked&&/subscribe|newsletter|opt.?in|marketing|email.?me|consent/i.test((oc[c].name||'')+' '+(oc[c].id||''))){ev.p.optin='1';}}
+    if(allowed()){
+      var id={},ins=f.querySelectorAll('input,textarea');
+      for(var i=0;i<ins.length;i++){var el=ins[i],n=((el.name||'')+' '+(el.id||'')+' '+(el.getAttribute('autocomplete')||'')).toLowerCase(),t=(el.type||'').toLowerCase(),v=(el.value||'').trim();
+        if(!v||t==='hidden'||t==='password')continue;
+        if(!id.email&&(t==='email'||/e-?mail/.test(n))&&v.indexOf('@')>0)id.email=v.slice(0,254);
+        else if(!id.phone&&(t==='tel'||/phone|tel\b|mobile/.test(n)))id.phone=v.slice(0,40);
+        else if(!id.name&&/(^|[\s_-])(your-)?(first-?)?name|given-name|full-?name/.test(n)&&!/company|business|user/.test(n))id.name=v.slice(0,120);
+        else if(!id.message&&el.tagName==='TEXTAREA')id.message=v.slice(0,1000);}
+      if(id.email||id.phone)ev.id=id;
+    }
+    send(ev);
+  },true);
+  if((C.consent==='notice'||C.consent==='optin')&&!choice){
+    var bar=d.createElement('div');bar.setAttribute('role','region');bar.setAttribute('aria-label','Privacy');
+    bar.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;max-width:560px;margin:0 auto;background:#fff;color:#222;border:1px solid #ddd;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.12);padding:12px 14px;font:14px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    var txt=d.createElement('span');txt.style.flex='1';txt.textContent=C.consent==='optin'?C.ask:C.text;bar.appendChild(txt);
+    function btn(label,val,strong){var b=d.createElement('button');b.type='button';b.textContent=label;b.style.cssText='border:1px solid #ccc;border-radius:6px;padding:6px 12px;cursor:pointer;background:'+(strong?'#222;color:#fff':'#fff;color:#222');
+      b.onclick=function(){choice=val;setck('qr_consent',val,395);if(val==='no'){setck('qr_vid','',-1);try{L.removeItem('qr_vid');}catch(e){}}bar.remove();};bar.appendChild(b);}
+    btn(C.consent==='optin'?'Yes':'OK','yes',true);btn('No thanks','no',false);
+    (d.body||d.documentElement).appendChild(bar);
+  }
+})(window,document,<?php echo wp_json_encode($cfg); ?>);
+</script>
+    <?php
+}, 50);
+
 add_action('admin_menu', function () {
     add_options_page('Query Rocket', 'Query Rocket', 'manage_options', 'query-rocket', 'qr_admin_page');
 });
@@ -1095,6 +1609,10 @@ function qr_admin_page() {
             <input type="hidden" name="action" value="qr_regenerate"><?php wp_nonce_field('qr_regenerate'); ?>
             <?php submit_button('Create a new key', 'secondary', 'submit', false); ?>
         </form>
+        <h2 style="margin-top:2em">Measuring visits (Data Rocket)</h2>
+        <?php $qc = qr_collect_settings(); ?>
+        <p><?php echo $qc['enabled'] ? 'On. Consent: ' . esc_html($qc['consent']) . '. Turned on and off from Query Rocket.' : 'Off. Turned on from Query Rocket (Data → Setup).'; ?></p>
+        <p class="description">Logged-in editors are never counted. Visitors who choose "No thanks" are not remembered.</p>
         <h2 style="margin-top:2em">Page builder edits</h2>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <input type="hidden" name="action" value="qr_builder"><?php wp_nonce_field('qr_builder'); ?>

@@ -4,14 +4,15 @@
 <div class="crumbs"><a href="{% url 'checklists_home' %}">Checklists</a></div>
 <div class="page-head">
   <div>
-    <h1>Edit the checklist</h1>
-    <p class="sub">Each client's monthly list is built from their plan: Growth includes Essentials, Authority includes both. Edits show from next month; new items join this month's lists right away.</p>
+    <h1>Edit the {{ area.label }} checklist</h1>
+    <p class="sub">{% if area.key == "seo" %}Each client's monthly list is built from their plan: Growth includes Essentials, Authority includes both.{% else %}Every client whose plan includes {{ area.label }} gets these each month, on their main site.{% endif %} Edits show from next month; new items join this month's lists right away. Recurring deliverables (posts, emails, meetings) go in each client's marketing plan instead.</p>
   </div>
 </div>
+{% if area_tabs|length > 1 %}<nav class="areas" aria-label="Areas">{% for a in area_tabs %}<a href="?area={{ a.key }}" class="{% if a.key == area.key %}on{% endif %}">{{ a.label }}</a>{% endfor %}</nav>{% endif %}
 
 {% for t in by_tier %}
 <section class="panel">
-  <div class="panel-head"><h2>{{ t.label }}</h2><span class="muted small">{% if t.key == "essentials" %}Every client{% elif t.key == "growth" %}Growth and Authority clients{% else %}Authority clients{% endif %} · {{ t.items|length }} task{{ t.items|length|pluralize }}</span></div>
+  <div class="panel-head"><h2>{{ t.label }}</h2><span class="muted small">{% if area.key != "seo" %}{% elif t.key == "essentials" %}Every client{% elif t.key == "growth" %}Growth and Authority clients{% else %}Authority clients{% endif %} · {{ t.items|length }} task{{ t.items|length|pluralize }}</span></div>
   <ul class="template-items">
     {% for it in t.items %}
     <li>
@@ -21,7 +22,7 @@
           <span class="ti-meta">{{ it.get_category_display }}{% if it.auto_check %} · <span class="badge-soft accent">Auto</span>{% endif %}{% if it.default_assignee %} · {{ it.default_assignee.first_name|default:it.default_assignee.username }}{% endif %}</span>
         </summary>
         <form method="post" class="ti-form">{% csrf_token %}
-          <input type="hidden" name="id" value="{{ it.id }}">
+          <input type="hidden" name="id" value="{{ it.id }}"><input type="hidden" name="area" value="{{ area.key }}">
           <div class="field" style="grid-column:1/-1"><label>Item</label><input type="text" name="title" value="{{ it.title }}" maxlength="200" required></div>
           <div class="field" style="grid-column:1/-1"><label>Hint</label><input type="text" name="help" value="{{ it.help }}" maxlength="400"></div>
           <div class="field"><label>Plan</label><select name="tier">{% for k, l in tiers %}<option value="{{ k }}" {% if it.tier == k %}selected{% endif %}>{{ l }} and up</option>{% endfor %}</select></div>
@@ -45,7 +46,7 @@
 
 <section class="panel">
   <div class="panel-head"><h2>Add a task</h2></div>
-  <form method="post" class="ti-form">{% csrf_token %}<input type="hidden" name="do" value="add">
+  <form method="post" class="ti-form">{% csrf_token %}<input type="hidden" name="do" value="add"><input type="hidden" name="area" value="{{ area.key }}">
     <div class="field" style="grid-column:1/-1"><label for="n-title">Item</label><input id="n-title" type="text" name="title" maxlength="200" placeholder="e.g. Review new pages for a focus keyword" required></div>
     <div class="field" style="grid-column:1/-1"><label for="n-help">Hint</label><input id="n-help" type="text" name="help" maxlength="400" placeholder="Optional: where to look or how"></div>
     <div class="field"><label for="n-tier">Plan</label><select id="n-tier" name="tier">{% for k, l in tiers %}<option value="{{ k }}">{{ l }} and up</option>{% endfor %}</select></div>

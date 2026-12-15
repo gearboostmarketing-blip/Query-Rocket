@@ -1,0 +1,44 @@
+{# Reply from the lead: text or email, with saved replies. Used by the team and the client portal. #}
+<section class="panel compose" id="reply">
+  <div class="panel-head"><h2>Reply</h2>
+    <div class="mb-seg" role="tablist"><button type="button" data-ch="text" class="on"{% if not can_text %} title="Texting isn't set up for this business"{% endif %}>Text</button><button type="button" data-ch="email">Email</button></div></div>
+  {% if thread %}<div class="thread">{% for m in thread %}<div class="bubble {% if m.theirs %}theirs{% else %}ours{% endif %}"><span>{{ m.body|linebreaksbr }}</span><small>{{ m.at|date:"M j, g:i a" }}{% if m.by %} · {{ m.by.first_name|default:m.by.username }}{% endif %}</small></div>{% endfor %}</div>{% endif %}
+  <form method="post" class="compose-form">{% csrf_token %}<input type="hidden" name="do" value="text">
+    <div class="compose-email" hidden><input name="subject" placeholder="Subject" maxlength="150"></div>
+    <textarea name="body" rows="4" placeholder="Hi {first_name}, thanks for reaching out…" maxlength="5000" required></textarea>
+    <div class="compose-bar">
+      {% if replies %}<select class="compose-saved" aria-label="Saved replies"><option value="">Saved replies</option>{% for r in replies %}<option value="{{ r.id }}">{{ r.title }}</option>{% endfor %}</select>{% endif %}
+      <span class="muted small compose-count"></span><span class="mb-gap"></span>
+      <span class="muted small compose-off" data-text="{% if not can_text %}Texting needs a tracking number and registered texting.{% endif %}" data-email="{% if not can_email %}Email needs a verified sending domain in Mail Rocket.{% endif %}"></span>
+      <button class="btn btn-primary" type="submit">Send</button>
+    </div>
+    <p class="muted small">{first_name} and {business} fill in. Texts come from {{ client.name }}'s tracking number; emails from its own domain, and replies go to the business.</p>
+  </form>
+  {% for r in replies %}<template id="reply-{{ r.id }}">{{ r.body }}</template>{% endfor %}
+</section>
+<script>
+(function () {
+  const box = document.getElementById("reply"); if (!box) return;
+  const f = box.querySelector("form"), ta = f.body, cnt = box.querySelector(".compose-count"), off = box.querySelector(".compose-off"), send = f.querySelector("button[type=submit]");
+  let ch = "text";
+  function seg() {
+    const n = [...ta.value].length;
+    if (ch !== "text") { cnt.textContent = ""; return; }
+    const gsm = /^[\x20-\x7E\n\r£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉÄÖÑÜ§¿äöñüà€]*$/.test(ta.value), per = gsm ? 160 : 70, multi = gsm ? 153 : 67;
+    const parts = n <= per ? 1 : Math.ceil(n / multi);
+    cnt.textContent = n + " characters · " + parts + " text" + (parts > 1 ? "s" : "") + (gsm ? "" : " (emoji shorten texts)");
+  }
+  function mode(c) {
+    ch = c; f.do.value = c;
+    box.querySelectorAll("[data-ch]").forEach((b) => b.classList.toggle("on", b.dataset.ch === c));
+    box.querySelector(".compose-email").hidden = c !== "email";
+    const why = off.dataset[c];
+    off.textContent = why || ""; send.disabled = !!why; seg();
+  }
+  box.querySelectorAll("[data-ch]").forEach((b) => b.onclick = () => mode(b.dataset.ch));
+  ta.addEventListener("input", seg);
+  const sv = box.querySelector(".compose-saved");
+  if (sv) sv.onchange = () => { const t = document.getElementById("reply-" + sv.value); if (t) { ta.value = t.content ? t.content.textContent : t.innerHTML; seg(); } sv.value = ""; ta.focus(); };
+  mode("text");
+})();
+</script>

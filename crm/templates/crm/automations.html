@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block title %}Automations · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Automations</h1><p class="sub">Automatic replies and follow-ups for {{ client.name }}'s leads. Each one is off until someone turns it on, and stops as soon as the person replies, opts out, or the lead is won or lost.</p></div></div>
+<section class="panel">
+{% for wf in rows %}<a class="call-row" href="{% url 'crm:automation' wf.id %}"><b>{{ wf.name }}</b>{% if wf.on %}<span class="badge-soft good">On</span>{% else %}<span class="badge-soft">Off</span>{% endif %}
+  <span class="muted small">{{ wf.get_trigger_display }}{% if wf.trigger_value %} ({{ wf.trigger_value }}){% endif %} · {{ wf.steps|length }} step{{ wf.steps|length|pluralize }}</span><span class="mb-gap"></span>
+  <span class="muted small">{{ wf.active }} running · {{ wf.total }} total</span></a>
+{% empty %}<p class="muted">None yet. Start from one of these:</p>{% endfor %}
+</section>
+<section class="panel"><div class="panel-head"><h2>Start from a template</h2></div>
+<div class="tpl-grid">{% for k, t in templates.items %}<form method="post" class="tpl">{% csrf_token %}<input type="hidden" name="template" value="{{ k }}"><b>{{ t.0 }}</b>
+  <ol class="small muted">{% for st in t.3 %}<li>{% if st.type == "wait" %}Wait {{ st.amount }} {{ st.unit }}{% elif st.type == "text" %}Text{% elif st.type == "email" %}Email: {{ st.subject }}{% elif st.type == "task" %}Task: {{ st.title }}{% elif st.type == "notify" %}Tell the team{% else %}{{ st.type }}{% endif %}</li>{% endfor %}</ol>
+  <button class="btn btn-sm" type="submit">Use this</button></form>{% endfor %}
+  <form method="post" class="tpl">{% csrf_token %}<b>Blank</b><p class="small muted">Build your own from scratch.</p><button class="btn btn-sm" type="submit">Start blank</button></form>
+</div></section>
+<p class="small muted">Review requests stay manual (Local Rocket → Review requests); they're not part of automations.</p>
+{% endblock %}

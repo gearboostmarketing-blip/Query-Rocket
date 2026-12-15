@@ -6,7 +6,7 @@
   <tr><td style="padding:26px 28px 6px;">
     <div style="font-size:13px;font-weight:700;color:#6d3bd7;letter-spacing:.02em;">GearBoost Marketing</div>
     <h1 style="margin:10px 0 2px;font-size:24px;line-height:1.25;color:#1f1e1b;">{{ d.business }}</h1>
-    <div style="font-size:14px;color:#787774;">Your website in {{ month|date:"F Y" }} · {{ d.domain }}</div>
+    <div style="font-size:14px;color:#787774;">Your website{% if d.sites|length > 1 %}s{% endif %} in {{ month|date:"F Y" }} · {{ d.domain }}</div>
   </td></tr>
 
   <tr><td style="padding:18px 28px 4px;">

@@ -1,0 +1,125 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}{{ it.title|default:it.get_kind_display }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'content:calendar' site.id %}?m={{ it.due|date:'Y-n' }}">Calendar</a> / {{ it.get_kind_display }}</div>
+<form method="post" id="writer" class="writer" data-item="{{ it.id }}" data-site="{% if images_ready %}{{ site.id }}{% endif %}" data-site-url="{{ site.url }}"
+      data-kind="{{ it.kind }}" data-autosave="{% url 'content:autosave' it.id %}" data-revisions="{% url 'content:revisions' it.id %}"
+      data-rewrite="{% if ai_on %}{% url 'content:rewrite' it.id %}{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ version }}">
+  <textarea name="body" hidden>{{ body_html }}</textarea>
+  <input type="hidden" name="featured" value="{{ featured_json }}">
+
+  <div class="writer-bar">
+    <span class="badge-soft{% if it.is_done %} good{% elif it.status == 'review' %} accent{% endif %}">{{ it.get_status_display }}</span>
+    <span class="muted small" id="w-state" aria-live="polite">{% if it.updated_by %}Saved by {{ it.updated_by }}{% endif %}</span>
+    <span class="writer-bar-gap"></span>
+    <button class="btn btn-sm btn-quiet" type="button" id="w-focus" title="Hide everything but the writing">Focus</button>
+    <div class="w-more"><button class="btn btn-sm btn-quiet" type="button" id="w-more-btn" aria-haspopup="true">More ▾</button>
+      <div class="w-menu" hidden>
+        <button type="button" data-x="copy">Copy as HTML</button>
+        <button type="button" data-x="html">Download HTML</button>
+        <button type="button" data-x="md">Download Markdown</button>
+        <button type="button" data-x="keys">Keyboard shortcuts</button>
+      </div></div>
+    <button class="btn btn-sm" type="submit" name="do" value="draft" id="w-ai"{% if not ai_on %} disabled title="Add the Anthropic key in Master setup"{% endif %}>{% if it.body %}Draft again with AI{% else %}Draft with AI{% endif %}</button>
+    {% if it.kind == "magnet" %}<button class="btn btn-sm" type="submit" name="do" value="pdf">Make the PDF link</button>{% endif %}
+    {% if can_wp %}<button class="btn btn-sm" type="submit" name="do" value="wordpress"{% if not wp_ready %} disabled title="Needs the Query Rocket Connector plugin 1.6.0+ on {{ site.domain }}"{% endif %}>{% if it.wp_post_id %}Update WordPress draft{% else %}Send to WordPress{% endif %}</button>{% endif %}
+    {% if it.published_url %}<a class="btn btn-sm btn-quiet" href="{{ it.published_url }}" target="_blank" rel="noopener">Open in WordPress ↗</a>{% endif %}
+    <button class="btn btn-sm btn-primary" type="submit" name="do" value="save">Save</button>
+  </div>
+
+  <div class="writer-grid">
+    <div class="writer-main">
+      <input class="writer-title" name="title" value="{{ it.title }}" maxlength="300" placeholder="Title" aria-label="Title" autocomplete="off">
+      <div id="w-editor" class="qe"></div>
+      <div class="writer-stats muted small"><span id="w-words">0 words</span> · <span id="w-read">0 min read</span> · <span id="w-chars">0 characters</span></div>
+      {% if pdf_url %}<p class="small">PDF link for the signup form or welcome email: <a href="{{ pdf_url }}" target="_blank" rel="noopener">{{ pdf_url }}</a>{% if not it.is_done %} <span class="warn-text">(works once the status is Approved)</span>{% endif %}</p>{% endif %}
+    </div>
+
+    <aside class="writer-side">
+      <div class="w-tabs" role="tablist">
+        {% if it.kind == "blog" or it.kind == "page" %}<button type="button" role="tab" data-tab="seo" class="on">SEO <span class="w-score" id="w-score">–</span></button>{% endif %}
+        <button type="button" role="tab" data-tab="details"{% if it.kind != "blog" and it.kind != "page" %} class="on"{% endif %}>Details</button>
+        {% if it.kind == "blog" or it.kind == "page" %}<button type="button" role="tab" data-tab="brief">Brief <span class="w-score" id="b-score">–</span></button>{% endif %}
+        <button type="button" role="tab" data-tab="outline">Outline</button>
+        <button type="button" role="tab" data-tab="history">History</button>
+      </div>
+
+      {% if it.kind == "blog" or it.kind == "page" %}
+      <section class="w-pane" data-pane="seo">
+        <div class="field"><label for="w-kw">Focus keyword</label><input id="w-kw" name="focus_keyword" value="{{ it.focus_keyword }}" maxlength="100" placeholder="brake repair cost"></div>
+        <div class="serp" aria-label="How it may look in Google">
+          <div class="serp-url" id="serp-url"></div>
+          <div class="serp-title" id="serp-title"></div>
+          <div class="serp-desc" id="serp-desc"></div>
+        </div>
+        <div class="field"><label for="w-mt">SEO title <span class="muted small" id="w-mt-n"></span></label><input id="w-mt" name="meta_title" value="{{ it.meta_title }}" maxlength="120" placeholder="Uses the title if empty"></div>
+        <div class="field"><label for="w-md">Meta description <span class="muted small" id="w-md-n"></span></label><textarea id="w-md" name="meta_description" rows="3" maxlength="320" placeholder="Two sentences that make someone want to click.">{{ it.meta_description }}</textarea></div>
+        <div class="field"><label for="w-slug">Web address</label><div class="slug-row"><span class="muted small">{{ site.domain }}/</span><input id="w-slug" name="slug" value="{{ it.slug }}" maxlength="120" placeholder="from-the-title"></div></div>
+        <div class="w-checks" id="w-checks"></div>
+        <div class="w-read" id="w-readability"></div>
+        <p class="muted small">The SEO title, description and keyword go to {{ site.domain }}'s SEO plugin (Yoast, Rank Math or SEOPress) when you send the draft.</p>
+      </section>
+      {% endif %}
+
+      <section class="w-pane" data-pane="details"{% if it.kind == "blog" or it.kind == "page" %} hidden{% endif %}>
+        <div class="form-grid one">
+          <div class="field"><label>Status</label><select name="status">{% for k, l in statuses %}<option value="{{ k }}"{% if it.status == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Due</label><input type="date" name="due" value="{{ it.due|date:'Y-m-d' }}"></div>
+          <div class="field"><label>Whose</label><select name="assignee"><option value="">Anyone</option>{% for u in people %}<option value="{{ u.id }}"{% if it.assignee_id == u.id %} selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}</select></div>
+          <div class="field"><label>What</label><select name="kind">{% for k, l in kinds %}<option value="{{ k }}"{% if it.kind == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Framework</label><select name="template"><option value="">None</option>{% for k, l in templates %}<option value="{{ k }}"{% if it.template == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Brief</label><textarea name="brief" rows="3" placeholder="Who it's for, the angle, anything it must mention">{{ it.brief }}</textarea></div>
+          {% if it.kind == "blog" or it.kind == "page" %}
+          <div class="field"><label>Featured image</label>
+            <div class="feat" id="w-feat">{% if it.featured.url %}<img src="{{ it.featured.url }}" alt="{{ it.featured.alt }}">{% endif %}</div>
+            <div class="log-form"><button type="button" class="btn btn-sm" id="w-feat-pick"{% if not images_ready %} disabled title="Needs the plugin 1.6.0+"{% endif %}>Choose</button><button type="button" class="btn btn-sm btn-quiet" id="w-feat-clear">Remove</button></div></div>
+          <div class="field"><label>Excerpt</label><textarea name="excerpt" rows="3" placeholder="One or two sentences for the blog page and shares">{{ it.excerpt }}</textarea></div>
+          {% endif %}
+          {% if it.kind == "blog" %}
+          <div class="field"><label>Categories <span class="muted small">(comma between)</span></label><input name="categories" value="{{ it.categories|join:', ' }}" placeholder="Brakes, Maintenance"></div>
+          <div class="field"><label>Tags <span class="muted small">(comma between)</span></label><input name="tags" value="{{ it.tags|join:', ' }}" placeholder="winter, safety"></div>
+          {% endif %}
+        </div>
+      </section>
+
+      {% if it.kind == "blog" or it.kind == "page" %}
+      <section class="w-pane" data-pane="brief" hidden id="brief" data-url="{% url 'content:brief' it.id %}">
+        <p class="muted small">What the pages ranking for the focus keyword cover, and how this draft compares as you write.</p>
+        <div class="b-make">
+          <div class="field"><label for="b-loc">Search as if in (optional)</label><input id="b-loc" placeholder="Wellsboro, Pennsylvania, United States" maxlength="120"></div>
+          <details id="b-urls-box"><summary class="small">Or use these links instead of searching</summary><textarea id="b-urls" rows="4" placeholder="One link per line (the top results you want to compare against)"></textarea></details>
+          <button type="button" class="btn btn-sm btn-primary" id="b-go">Build brief</button> <span class="small muted" id="b-state"></span>
+        </div>
+        <div id="b-out" hidden>
+          <div class="b-len"><div class="kv"><span>Length</span><span id="b-words"></span></div><div class="b-bar"><span id="b-bar"></span></div><p class="small muted" id="b-target"></p></div>
+          <h4 class="b-h">Words and phrases top pages use</h4><p class="small muted" id="b-tcount" style="margin:-2px 0 6px"></p>
+          <div class="b-terms" id="b-terms"></div>
+          <h4 class="b-h">Questions to answer</h4><ul class="b-qs small" id="b-qs"></ul>
+          <h4 class="b-h">The pages it's based on</h4><div id="b-results" class="b-results small"></div>
+          <p class="small muted" id="b-made"></p>
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="w-pane" data-pane="outline" hidden><div id="w-outline" class="w-outline"></div></section>
+
+      <section class="w-pane" data-pane="history" hidden>
+        <p class="muted small">Every save is kept (the last 100). Restoring puts that version in the editor; nothing is lost until you save.</p>
+        <div id="w-history" class="w-history"></div>
+      </section>
+    </aside>
+  </div>
+</form>
+
+<div class="qr-modal" id="w-preview" hidden><div class="qr-modal-box"><div class="qr-modal-head"><b id="w-prev-title"></b><span class="muted small" id="w-prev-meta"></span><span class="writer-bar-gap"></span><button type="button" class="btn btn-sm" id="w-prev-restore">Restore this version</button><button type="button" class="btn btn-quiet" id="w-prev-close" aria-label="Close">✕</button></div><div class="qr-prose w-prev-body" id="w-prev-body"></div></div></div>
+<div class="qr-modal" id="w-keys" hidden><div class="qr-modal-box narrow"><div class="qr-modal-head"><b>Keyboard shortcuts</b><span class="writer-bar-gap"></span><button type="button" class="btn btn-quiet" data-close aria-label="Close">✕</button></div>
+  <dl class="keys"><dt>/</dt><dd>Insert anything: headings, lists, image, table, video</dd><dt>Ctrl B / I / U</dt><dd>Bold, italic, underline</dd><dt>Ctrl K</dt><dd>Link</dd><dt>Ctrl S</dt><dd>Save</dd><dt>Ctrl Z / Ctrl Shift Z</dt><dd>Undo / redo</dd><dt>Ctrl Alt 2 / 3 / 4</dt><dd>Heading 2, 3, 4</dd><dt>Ctrl Alt 0</dt><dd>Paragraph</dd><dt>Ctrl Shift 7 / 8 / 9</dt><dd>Numbered list, bullets, checklist</dd><dt>## then space</dt><dd>Heading as you type (- for bullets, 1. for numbers, &gt; for a quote)</dd><dt>Tab / Shift Tab</dt><dd>Indent or outdent a list item</dd></dl></div></div>
+
+<script src="{% static 'core/js/qr-media.js' %}"></script>
+<script src="{% static 'core/js/qr-editor.js' %}"></script>
+<script src="{% static 'core/js/qr-brief.js' %}"></script>
+<script src="{% static 'core/js/qr-writer.js' %}"></script>
+{% endblock %}

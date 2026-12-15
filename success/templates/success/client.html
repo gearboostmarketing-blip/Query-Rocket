@@ -1,0 +1,58 @@
+{% extends "core/base.html" %}
+{% block title %}{{ client.name }} · Client success{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ client.name }}</h1><p class="sub">How they're doing, and why. {% include "success/_band.html" %}</p></div>
+  <div class="log-form"><a class="btn" href="{% url 'success:talk' site.id %}">Log a check-in</a><a class="btn btn-primary" href="{% url 'success:snapshots' site.id %}">Share an update</a></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>What's pulling it down</h2></div>
+  {% for pts, why in h.reasons %}<div class="kv"><span>{{ why }}</span><span class="muted">−{{ pts }}</span></div>
+  {% empty %}<p class="muted">Nothing. Everything's on track.</p>{% endfor %}
+</section>
+
+<div class="grid-2">
+<section class="panel">
+  <div class="panel-head"><h2>{% now "F" %} so far</h2><span class="muted small">about {{ h.expected_pct }}% should be done by now</span></div>
+  {% for label, done, total in h.by_area %}
+  <div class="bar-row"><span>{{ label }}</span><div class="meter" style="margin:0"><div class="bar"><span style="width:{% widthratio done total 100 %}%"></span></div></div><span class="muted small">{{ done }}/{{ total }}</span></div>
+  {% empty %}<p class="muted">No checklist for this month yet.</p>{% endfor %}
+  {% if h.promised %}<p class="small" style="margin-top:10px">Planned pieces due so far: <b>{{ h.delivered }} of {{ h.promised }}</b> delivered.</p>{% endif %}
+  <p class="small muted">{% with lm=h.last_month %}Last month: {% if lm.closed %}closed out at {{ lm.pct }}%{% elif lm.progress.total %}not closed out ({{ lm.pct }}%){% else %}no checklist{% endif %}{% if h.invoice %} · invoice {{ h.invoice.get_status_display|lower }}{% endif %}{% endwith %}</p>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>Results</h2><span class="muted small">last 30 days vs the 30 before</span></div>
+  {% for r in h.results %}<div class="kv"><span>{{ r.label }}</span><span><b>{{ r.now|floatformat:0 }}</b> <span class="muted small">from {{ r.before|floatformat:0 }}{% if r.change is not None %}, <span class="{% if r.change < 0 %}err{% else %}ok{% endif %}">{% if r.change > 0 %}+{% endif %}{{ r.change }}%</span>{% endif %}</span></span></div>
+  {% empty %}<p class="muted">No numbers yet. They come from the Data dashboard once its sources are connected.</p>{% endfor %}
+</section>
+</div>
+
+<div class="grid-2">
+<section class="panel">
+  <div class="panel-head"><h2>Conversations</h2><a class="small" href="{% url 'success:talk' site.id %}">All →</a></div>
+  <p class="small">{% if h.days_since is not None %}Last contact {{ h.days_since }} day{{ h.days_since|pluralize }} ago. {% endif %}Next check-in {% if h.checkin_due %}<span class="badge-soft warn">due now</span>{% else %}{{ h.next_checkin|date:"M j" }}{% endif %}</p>
+  {% for t in touchpoints %}<div class="kv"><span><b>{{ t.get_kind_display }}</b> · {{ t.summary|truncatechars:90 }}</span><span class="muted small">{{ t.happened_at|date:"M j" }} · {{ t.get_mood_display }}</span></div>
+  {% empty %}<p class="muted">None logged yet.</p>{% endfor %}
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>Open requests</h2><a class="small" href="{% url 'success:talk' site.id %}#requests">All →</a></div>
+  {% for r in open_requests %}<div class="kv"><span>{{ r.title }}{% if r.overdue %} <span class="badge-soft bad">Late</span>{% endif %}</span><span class="muted small">{{ r.get_status_display }}{% if r.assignee %} · {{ r.assignee.first_name|default:r.assignee.username }}{% endif %}</span></div>
+  {% empty %}<p class="muted">Nothing open.</p>{% endfor %}
+</section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Looking after {{ client.name }}</h2></div>
+  {% if request.user.is_staff %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="care">
+    <div class="field"><label>Looks after them</label><select name="manager"><option value="">No one yet</option>{% for u in team %}<option value="{{ u.id }}"{% if care.manager_id == u.id %} selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Check in every (days)</label><input type="number" name="checkin_days" min="7" max="120" value="{{ care.checkin_days }}"></div>
+    <div class="field" style="grid-column:1/-1"><label>What they want out of this</label><textarea name="goals" rows="3" placeholder="In their words: more booked jobs in winter, fill Saturdays, stop relying on referrals…">{{ care.goals }}</textarea></div>
+    <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+  {% else %}
+  <dl class="facts"><dt>Looks after them</dt><dd>{% if care.manager %}{{ care.manager.get_full_name|default:care.manager.username }}{% else %}No one yet{% endif %}</dd><dt>Check in every</dt><dd>{{ care.checkin_days }} days</dd><dt>What they want</dt><dd>{{ care.goals|default:"—"|linebreaksbr }}</dd></dl>
+  {% endif %}
+</section>
+{% endblock %}

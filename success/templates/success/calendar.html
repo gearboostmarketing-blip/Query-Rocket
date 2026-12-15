@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ month|date:"F Y" }}</h1><p class="sub">{% if all %}Every client's{% else %}{{ client.name }}'s{% endif %} writing (Copy Rocket) and posts (Post Rocket) in one view.{% if late %} <span class="warn-text">{{ late }} late.</span>{% endif %} Items open in their own app if you have it.</p></div>
+  <div class="month-nav"><a class="btn btn-quiet" href="?m={{ prev|date:'Y-n' }}">← {{ prev|date:"M" }}</a><a class="btn btn-quiet" href="?m={{ next|date:'Y-n' }}">{{ next|date:"M" }} →</a></div>
+</div>
+{% include "content/_calendar_grid.html" %}
+{% endblock %}

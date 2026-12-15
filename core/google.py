@@ -44,8 +44,11 @@ def _http():
     return httpx.Client(timeout=60, transport=TRANSPORT)
 
 
-def auth_url(state, send_mail=False):
-    scopes = SCOPES + ([GMAIL_SEND_SCOPE] if send_mail else [])
+GBP_SCOPE = "https://www.googleapis.com/auth/business.manage"
+
+
+def auth_url(state, send_mail=False, gbp=False):
+    scopes = SCOPES + ([GMAIL_SEND_SCOPE] if send_mail else []) + ([GBP_SCOPE] if gbp else [])
     return AUTH_URL + "?" + urlencode({
         "client_id": conf.get("GOOGLE_CLIENT_ID"),
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
@@ -85,6 +88,7 @@ def save_account(email, refresh_token, access_token, expires_in, scopes=None):
     }
     if scopes is not None:  # Google lists every scope this sign-in holds (include_granted_scopes)
         defaults["can_send_mail"] = GMAIL_SEND_SCOPE in scopes.split()
+        defaults["can_manage_gbp"] = GBP_SCOPE in scopes.split()
     acct, _ = GoogleAccount.objects.update_or_create(email=email, defaults=defaults)
     return acct
 

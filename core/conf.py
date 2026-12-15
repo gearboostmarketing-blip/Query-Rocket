@@ -42,6 +42,19 @@ FIELDS = {
     "GEMINI_MODEL": ("gemini_model", False),
     "PERPLEXITY_MODEL": ("perplexity_model", False),
     "AI_VISIBILITY_RUNS": ("ai_visibility_runs", False),
+    "STRIPE_SECRET_KEY": ("stripe_key_enc", True),
+    "STRIPE_WEBHOOK_SECRET": ("stripe_webhook_secret_enc", True),
+    "TWILIO_ACCOUNT_SID": ("twilio_sid", False),
+    "TWILIO_AUTH_TOKEN": ("twilio_token_enc", True),
+    "AWS_ACCESS_KEY_ID": ("aws_key_id", False),
+    "AWS_SECRET_ACCESS_KEY": ("aws_secret_enc", True),
+    "AWS_REGION": ("aws_region", False),
+    "META_APP_ID": ("meta_app_id", False),
+    "META_APP_SECRET": ("meta_app_secret_enc", True),
+    "LINKEDIN_CLIENT_ID": ("linkedin_client_id", False),
+    "LINKEDIN_CLIENT_SECRET": ("linkedin_secret_enc", True),
+    "INBOUND_EMAIL_DOMAIN": ("inbound_email_domain", False),
+    "SERP_API_KEY": ("serp_key_enc", True),
 }
 
 

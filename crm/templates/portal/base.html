@@ -1,0 +1,28 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}Leads{% endblock %} · {{ client.name }}</title>
+<link rel="stylesheet" href="{% static 'core/app.css' %}">
+<script>(function(){try{var t=localStorage.getItem("qr-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body data-app="crm" style="--app:#0f8a8a;--app-dark:#3cc4c4" class="portal">
+<header class="portal-top">
+  <div class="portal-brand">{% include "core/_mark.html" %}<span><b>{{ client.name }}</b><span class="muted small">Lead Rocket</span></span></div>
+  {% with n=request.resolver_match.url_name %}
+  <nav class="portal-nav" aria-label="Main">
+    <a href="{% url 'portal:home' %}" class="{% if n == 'home' %}on{% endif %}">Today</a>
+    <a href="{% url 'portal:leads' %}" class="{% if n == 'leads' or n == 'lead' %}on{% endif %}">Leads</a>
+    <a href="{% url 'portal:calls' %}" class="{% if n == 'calls' %}on{% endif %}">Calls</a>
+    <a href="{% url 'portal:inbox' %}" class="{% if n == 'inbox' %}on{% endif %}">Chats</a>
+    <a href="{% url 'portal:bookings' %}" class="{% if n == 'bookings' %}on{% endif %}">Bookings</a>
+  </nav>
+  {% endwith %}
+  <div class="portal-me"><a href="{% url 'account' %}" class="muted small">{{ request.user.get_full_name|default:request.user.username }}</a>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-sm btn-quiet" type="submit">Log out</button></form></div>
+</header>
+<main class="portal-main">
+  {% for m in messages %}<div class="flash {{ m.tags }}" role="status">{{ m }}</div>{% endfor %}
+  {% if not acc.can_edit %}<div class="status-line"><span class="dot notice"></span>You can look at everything here. To make changes, ask your marketing team to turn on editing for you.</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body></html>

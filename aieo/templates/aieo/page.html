@@ -1,0 +1,78 @@
+{% extends "core/base.html" %}
+{% block title %}AIEO · {{ client.name|default:site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>AIEO</h1>
+    <p class="sub">Getting {{ client.name|default:site.name }} named and cited when people ask ChatGPT, Perplexity, Gemini and Claude, and making sure AI agents can actually use the site. Built from the AI visibility scans.</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'site_ai' site.id %}">AI visibility scans</a>
+</div>
+
+<div class="stats">
+  <div class="stat"><span class="k">AIEO score</span><span class="v">{% if now %}{{ now.score }}{% if before %} <span class="small muted">was {{ before.score }}</span>{% endif %}{% else %}–{% endif %}</span></div>
+  <div class="stat"><span class="k">Named in answers</span><span class="v">{% if now %}{{ now.mention_rate }}%{% else %}–{% endif %}</span></div>
+  <div class="stat"><span class="k">Site cited</span><span class="v">{% if now %}{{ now.cite_rate }}%{% else %}–{% endif %}</span></div>
+  <div class="stat"><span class="k">Agent readiness</span><span class="v">{% if check and not check.error %}{{ check.score }}{% else %}–{% endif %}</span></div>
+</div>
+{% if not scan %}<div class="status-line warn"><span class="dot warning"></span>No AI visibility scan yet.<a class="muted" href="{% url 'site_ai' site.id %}">Run one →</a></div>{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><h2>What to do next</h2>
+    <form method="post">{% csrf_token %}<input type="hidden" name="do" value="refresh"><button class="btn btn-sm btn-quiet" type="submit">Update from the latest scan</button></form></div>
+  {% for a in open_actions %}
+  <div class="aieo-action">
+    <div><b>{{ a.title }}</b><span class="tag">{{ a.get_kind_display }}</span>{% if a.weight > 1 %} <span class="muted small">· pointed at {{ a.weight }} times</span>{% endif %}
+      <p class="muted small">{{ a.detail }}</p></div>
+    <form method="post" class="bill-row-actions">{% csrf_token %}<input type="hidden" name="action" value="{{ a.id }}">
+      <button class="btn btn-sm btn-quiet" name="do" value="dismiss" type="submit">Not for us</button>
+      <button class="btn btn-sm" name="do" value="plan" type="submit">Add to checklist</button></form>
+  </div>
+  {% empty %}<p class="muted">Nothing new to decide. Actions appear after each AI visibility scan.</p>{% endfor %}
+  {% if planned %}<details class="quiet" style="margin-top:10px"><summary class="small muted">On the checklist or done ({{ planned|length }})</summary>
+    {% for a in planned %}<div class="aieo-action done"><div>{{ a.title }} <span class="muted small">· {{ a.get_status_display }}</span></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="{{ a.id }}">{% if a.status == "planned" %}<button class="btn btn-sm btn-quiet" name="do" value="done" type="submit">Mark done</button>{% endif %}</form></div>{% endfor %}
+  </details>{% endif %}
+</section>
+
+{% if gaps %}
+<div class="grid-2">
+  <section class="panel"><div class="panel-head"><h2>Sources AI trusted instead</h2></div>
+    {% for d, n in gaps.sources %}<div class="kv"><span>{{ d }}</span><b>{{ n }}</b></div>{% empty %}<p class="muted">None stood out.</p>{% endfor %}</section>
+  <section class="panel"><div class="panel-head"><h2>Named instead</h2></div>
+    {% for b, n in gaps.competitors %}<div class="kv"><span>{{ b }}</span><b>{{ n }}</b></div>{% empty %}<p class="muted">No one else came up.</p>{% endfor %}
+    {% if gaps.missing %}<p class="small muted" style="margin-top:10px">Never named for: {{ gaps.missing|join:" · " }}</p>{% endif %}</section>
+</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><h2>Can AI agents use the site?</h2>
+    <form method="post">{% csrf_token %}<input type="hidden" name="do" value="check"><button class="btn btn-sm" type="submit">Check now</button></form></div>
+  {% if check %}
+    {% if check.error %}<p class="err small">{{ check.error }}</p>{% endif %}
+    <ul class="checks-list">{% for r in check.results %}<li class="{% if r.ok %}ok{% else %}bad{% endif %}"><b>{{ r.label }}</b>{% if r.detail %} <span class="muted small">· {{ r.detail }}</span>{% endif %}{% if not r.ok %}<div class="small">{{ r.fix }}</div>{% endif %}</li>{% endfor %}</ul>
+    <p class="muted small">Checked {{ check.ran_at|timesince }} ago on the homepage, contact page and main service or product pages.</p>
+  {% else %}<p class="muted">Not checked yet.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Agent test runs</h2>
+    {% if tasks %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="run"><button class="btn btn-sm btn-primary" type="submit">Run them</button></form>{% endif %}</div>
+  <p class="muted small">An AI agent tries each job on the live site in a hidden browser, up to {{ max_steps }} steps. It never sends anything: when it presses send, Query Rocket stops it there and counts that as success.</p>
+  {% for t in tasks %}
+  <div class="agent-task">
+    <div><b>{{ t.goal }}</b>
+      {% if t.last %}<div class="small"><span class="badge-soft {% if t.last.status == 'passed' %}good{% elif t.last.status == 'failed' or t.last.status == 'error' %}bad{% endif %}">{% if t.last.status == "passed" %}Done{% elif t.last.status == "failed" %}Got stuck{% elif t.last.status == "error" %}Couldn't run{% else %}Running…{% endif %}</span> {{ t.last.summary }}</div>
+        {% if t.last.steps %}<details class="quiet"><summary class="small muted">{{ t.last.steps|length }} steps</summary><ol class="small">{% for s in t.last.steps %}<li class="{% if not s.ok %}warn-text{% endif %}">{{ s.do }} “{{ s.target }}”{% if s.value %} = {{ s.value }}{% endif %}{% if s.note %} · {{ s.note }}{% endif %}</li>{% endfor %}</ol></details>{% endif %}
+      {% else %}<div class="muted small">Not run yet</div>{% endif %}</div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="do" value="remove_task"><input type="hidden" name="task" value="{{ t.id }}"><button class="btn btn-sm btn-quiet" type="submit" title="Remove">✕</button></form>
+  </div>
+  {% endfor %}
+  <form method="post" class="log-form" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="do" value="add_task">
+    <input type="text" name="goal" placeholder="A job a customer's agent might do, e.g. Book an oil change for Thursday morning" aria-label="Job">
+    <input type="text" name="hint" placeholder="Done looks like… (optional)" aria-label="Done looks like">
+    <button class="btn" type="submit">Add</button>
+  </form>
+  {% for goal, hint in suggestions %}<form method="post" class="inline-suggest">{% csrf_token %}<input type="hidden" name="do" value="add_task"><input type="hidden" name="goal" value="{{ goal }}"><input type="hidden" name="hint" value="{{ hint }}"><button class="btn btn-sm btn-quiet" type="submit">+ {{ goal }}</button></form>{% endfor %}
+</section>
+{% endblock %}

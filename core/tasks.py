@@ -228,6 +228,8 @@ def build_monthly_reports():
     """On the 1st: draft last month's report for every site, ready for a person to check and send."""
     from .reports import build_report
     for site in Site.objects.all():
+        if not site.is_client_main:
+            continue  # one report per client, built on its main site
         try:
             build_report(site)
         except Exception:

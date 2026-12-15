@@ -1,0 +1,111 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}Pipeline · {{ client.name }}<div class="qr-modal" id="won-ask" hidden><div class="qr-modal-box narrow"><div class="qr-modal-head"><b id="won-title">Won</b></div>
+  <div style="padding:16px;display:grid;gap:10px"><label class="field"><span id="won-label">What's the job worth?</span><input id="won-in" inputmode="decimal" placeholder="$"><select id="lost-in" hidden>{% for k, l in lost_reasons %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+  <div class="qe-pop-actions"><button type="button" class="btn btn-quiet" id="won-cancel">Cancel</button><button type="button" class="btn btn-primary" id="won-ok">Save</button></div></div></div></div>
+<script>
+(function () {
+  const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "";
+  let card = null, from = null;
+  document.querySelectorAll(".board-card").forEach((c) => c.addEventListener("dragstart", (e) => { card = c; from = c.parentNode; e.dataTransfer.effectAllowed = "move"; c.classList.add("dragging"); }));
+  document.addEventListener("dragend", () => { if (card) card.classList.remove("dragging"); document.querySelectorAll(".board-col.over").forEach((x) => x.classList.remove("over")); });
+  function ask(stage) {
+    return new Promise((res) => {
+      const m = document.getElementById("won-ask"), inp = document.getElementById("won-in"), lost = document.getElementById("lost-in");
+      document.getElementById("won-title").textContent = stage === "won" ? "Won it" : "Lost it";
+      document.getElementById("won-label").textContent = stage === "won" ? "What's the job worth? (optional)" : "Why was it lost?";
+      inp.hidden = stage !== "won"; lost.hidden = stage !== "lost"; inp.value = card.dataset.value && card.dataset.value !== "0" ? (card.dataset.value / 100) : "";
+      m.hidden = false; (stage === "won" ? inp : lost).focus();
+      document.getElementById("won-ok").onclick = () => { m.hidden = true; res(stage === "won" ? { value: inp.value } : { lost_reason: lost.value }); };
+      document.getElementById("won-cancel").onclick = () => { m.hidden = true; res(null); };
+    });
+  }
+  document.querySelectorAll(".board-col").forEach((col) => {
+    col.addEventListener("dragover", (e) => { if (card) { e.preventDefault(); col.classList.add("over"); } });
+    col.addEventListener("dragleave", () => col.classList.remove("over"));
+    col.addEventListener("drop", async (e) => {
+      e.preventDefault(); col.classList.remove("over");
+      if (!card || col === from) return;
+      const stage = col.dataset.stage, c = card;
+      let extra = {};
+      if (stage === "won" || stage === "lost") { extra = await ask(stage); if (!extra) return; }
+      const r = await fetch(c.dataset.move, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(Object.assign({ stage }, extra)) });
+      if (r.ok) { col.appendChild(c); const empty = col.querySelector(".muted.small:not(.board-n)"); if (empty && empty.tagName === "P") empty.remove(); window.qrToast && qrToast("Moved."); }
+      else { const d = await r.json().catch(() => ({})); alert(d.error || "Couldn't move it."); }
+    });
+  });
+})();
+</script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Pipeline</h1><p class="sub">{{ client.name }}'s leads by stage. Won and lost show the last 30 days.</p></div>
+  <details class="add-lead"><summary class="btn">Add a lead</summary>
+    <form method="post" class="form-grid">{% csrf_token %}
+      <div class="field"><label>Name</label><input type="text" name="name" maxlength="200"></div>
+      <div class="field"><label>Phone</label><input type="tel" name="phone"></div>
+      <div class="field"><label>Email</label><input type="email" name="email"></div>
+      <div class="field"><label>Where they found you</label><input type="text" name="source" placeholder="e.g. Referral from a customer"></div>
+      <div class="field" style="grid-column:1/-1"><label>What they want</label><input type="text" name="summary" maxlength="500"></div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Add</button></div>
+    </form>
+  </details>
+</div>
+<div class="stats">
+  <div class="stat"><span class="k">Leads this month</span><span class="v">{{ m_leads }}</span></div>
+  <div class="stat"><span class="k">Won this month</span><span class="v">{{ won_n }}</span></div>
+  <div class="stat"><span class="k">Won value</span><span class="v">{{ won_v|money }}</span></div>
+  <div class="stat"><span class="k">Typical reply time</span><span class="v">{% if median_response is None %}–{% elif median_response < 60 %}{{ median_response }}m{% else %}{% widthratio median_response 60 1 %}h{% endif %}</span></div>
+</div>
+{% if by_source %}<p class="small muted">Won this month by where they first came from: {% for r in by_source %}{{ r.label }} {{ r.n }} ({{ r.v|money }}){% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<div class="board">
+  {% for c in cols %}
+  <section class="board-col" data-stage="{{ c.key }}">
+    <div class="board-head"><b>{{ c.label }}</b><span class="muted small board-n">{{ c.leads|length }}{% if c.total %} · {{ c.total|money }}{% endif %}</span></div>
+    {% for l in c.leads %}
+    <a class="board-card" href="{% url 'crm:lead' l.id %}" draggable="true" data-move="{% url 'crm:move' l.id %}" data-value="{{ l.value_cents }}">
+      <b>{{ l.person }}</b>
+      {% if l.summary %}<span class="small">{{ l.summary|truncatechars:80 }}</span>{% endif %}
+      <span class="muted small">{{ l.created_at|timesince }} ago{% if l.value_cents %} · {{ l.value_cents|money }}{% endif %}{% if l.stage == "new" and not l.first_response_at %} · <span class="warn-text">waiting</span>{% endif %}</span>
+    </a>
+    {% empty %}<p class="muted small">None</p>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<div class="qr-modal" id="won-ask" hidden><div class="qr-modal-box narrow"><div class="qr-modal-head"><b id="won-title">Won</b></div>
+  <div style="padding:16px;display:grid;gap:10px"><label class="field"><span id="won-label">What's the job worth?</span><input id="won-in" inputmode="decimal" placeholder="$"><select id="lost-in" hidden>{% for k, l in lost_reasons %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+  <div class="qe-pop-actions"><button type="button" class="btn btn-quiet" id="won-cancel">Cancel</button><button type="button" class="btn btn-primary" id="won-ok">Save</button></div></div></div></div>
+<script>
+(function () {
+  const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "";
+  let card = null, from = null;
+  document.querySelectorAll(".board-card").forEach((c) => c.addEventListener("dragstart", (e) => { card = c; from = c.parentNode; e.dataTransfer.effectAllowed = "move"; c.classList.add("dragging"); }));
+  document.addEventListener("dragend", () => { if (card) card.classList.remove("dragging"); document.querySelectorAll(".board-col.over").forEach((x) => x.classList.remove("over")); });
+  function ask(stage) {
+    return new Promise((res) => {
+      const m = document.getElementById("won-ask"), inp = document.getElementById("won-in"), lost = document.getElementById("lost-in");
+      document.getElementById("won-title").textContent = stage === "won" ? "Won it" : "Lost it";
+      document.getElementById("won-label").textContent = stage === "won" ? "What's the job worth? (optional)" : "Why was it lost?";
+      inp.hidden = stage !== "won"; lost.hidden = stage !== "lost"; inp.value = card.dataset.value && card.dataset.value !== "0" ? (card.dataset.value / 100) : "";
+      m.hidden = false; (stage === "won" ? inp : lost).focus();
+      document.getElementById("won-ok").onclick = () => { m.hidden = true; res(stage === "won" ? { value: inp.value } : { lost_reason: lost.value }); };
+      document.getElementById("won-cancel").onclick = () => { m.hidden = true; res(null); };
+    });
+  }
+  document.querySelectorAll(".board-col").forEach((col) => {
+    col.addEventListener("dragover", (e) => { if (card) { e.preventDefault(); col.classList.add("over"); } });
+    col.addEventListener("dragleave", () => col.classList.remove("over"));
+    col.addEventListener("drop", async (e) => {
+      e.preventDefault(); col.classList.remove("over");
+      if (!card || col === from) return;
+      const stage = col.dataset.stage, c = card;
+      let extra = {};
+      if (stage === "won" || stage === "lost") { extra = await ask(stage); if (!extra) return; }
+      const r = await fetch(c.dataset.move, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(Object.assign({ stage }, extra)) });
+      if (r.ok) { col.appendChild(c); const empty = col.querySelector(".muted.small:not(.board-n)"); if (empty && empty.tagName === "P") empty.remove(); window.qrToast && qrToast("Moved."); }
+      else { const d = await r.json().catch(() => ({})); alert(d.error || "Couldn't move it."); }
+    });
+  });
+})();
+</script>
+{% endblock %}

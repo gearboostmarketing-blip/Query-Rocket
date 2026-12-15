@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}{{ p }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'data:people' site.id %}">People</a> / {{ p }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ p.name|default:"No name given" }}</h1>
+    <p class="sub">{{ p.email }}{% if p.email and p.phone %} · {% endif %}{{ p.phone }} · first seen {{ p.first_seen|date:"M j, Y" }} from {{ first_label|default:"unknown" }}{% if p.first_source and p.first_source != "direct" %} ({{ p.first_source }}){% endif %}{% if p.first_landing %} on {{ p.first_landing }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-quiet" href="?export=1">Export</a>
+    {% if request.user.is_staff %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="forget"><button class="btn btn-quiet btn-danger" type="submit" onclick="return confirm('Erase this person and all their activity? This can\'t be undone. Use it when someone asks to be forgotten.');">Erase</button></form>{% endif %}
+  </div>
+</div>
+{% for v in visits %}
+<section class="panel visit">
+  <div class="panel-head"><h2>{{ v.start|date:"M j, g:i a" }}</h2><span class="muted small">{{ v.source|default:"" }}</span></div>
+  <ul class="journey">{% for e in v.events %}
+    <li class="{% if e.is_conversion %}conv{% endif %}"><span class="muted small">{{ e.ts|date:"g:i a" }}</span> {% if e.kind == "pageview" %}Viewed {{ e.title|default:e.path }}{% else %}<b>{{ e.get_kind_display }}</b>{% if e.path %} on {{ e.path }}{% endif %}{% if e.value_cents %} · {{ e.value_cents|money }}{% endif %}{% endif %}{% if e.site_id != site.id %} <span class="badge-soft">{{ e.site.domain }}</span>{% endif %}</li>
+  {% endfor %}</ul>
+</section>
+{% empty %}<p class="muted">No activity recorded.</p>{% endfor %}
+{% endblock %}

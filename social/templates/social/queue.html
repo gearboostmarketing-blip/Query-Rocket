@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Posts · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Posts</h1><p class="sub">Everything scheduled or published for {{ client.name }}. Schedule new ones from an approved post on the <a href="{% url 'content:calendar' site.id %}">calendar</a>.</p></div></div>
+<section class="panel">
+  {% for p in pubs %}
+  <div class="call-row"><span>{{ p.scheduled_at|date:"M j, g:i a" }}</span><b><a href="{% url 'content:item' p.item_id %}">{{ p.item|truncatechars:50 }}</a></b><span>{{ p.account }}</span>
+    <span class="badge-soft{% if p.status == 'published' %} good{% elif p.status == 'failed' %} bad{% endif %}">{{ p.status|title }}</span>
+    {% if p.url %}<a class="small" href="{{ p.url }}" target="_blank" rel="noopener">View ↗</a>{% endif %}
+    {% if p.error %}<span class="small err">{{ p.error|truncatechars:140 }}</span>{% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ p.id }}">{% if p.status == "failed" %}<button class="btn btn-sm" name="do" value="retry" type="submit">Try again</button>{% elif p.status == "queued" %}<button class="btn btn-sm btn-quiet" name="do" value="cancel" type="submit">Cancel</button>{% endif %}</form>
+  </div>
+  {% empty %}<p class="muted">Nothing yet.</p>{% endfor %}
+</section>
+{% endblock %}

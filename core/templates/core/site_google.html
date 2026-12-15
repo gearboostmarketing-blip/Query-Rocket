@@ -46,7 +46,7 @@
   <div class="field"><label for="client">Client name</label>
     <input id="client" name="client" list="client-names" value="{{ site.client.name|default:'' }}" placeholder="God's Country Maples" maxlength="200">
     <datalist id="client-names">{% for c in clients %}<option value="{{ c.name }}">{% endfor %}</datalist>
-    <span class="help">{% if sisters %}Grouped with {% for s in sisters %}{{ s.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Pick an existing client or type a new name. Leave empty to ungroup.</span>
+    <span class="help">{% if sisters %}Grouped with {% for s in sisters %}{{ s.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Pick an existing client or type a new name. Leave empty to make this site its own client. Agencies and main sites are set on the <a href="{% url 'clients' %}">Clients</a> page.</span>
   </div>
   <button class="btn" type="submit">Save client</button>
 </form>

@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ month|date:"F Y" }}</h1><p class="sub">{% if all %}Every client's social and Google posts. {% endif %}Planned posts from each client's plan fill in on their own; drag a post to move its day.{% if late %} <span class="warn-text">{{ late }} late.</span>{% endif %}</p></div>
+  <div class="month-nav">
+    <a class="btn btn-quiet" href="?m={{ prev|date:'Y-n' }}">← {{ prev|date:"M" }}</a><a class="btn btn-quiet" href="?m={{ next|date:'Y-n' }}">{{ next|date:"M" }} →</a>
+    <a class="btn btn-quiet{% if request.GET.mine == '1' %} on{% endif %}" href="?m={{ month|date:'Y-n' }}{% if request.GET.mine != '1' %}&mine=1{% endif %}">Mine</a>
+    {% if site %}<details class="add-lead"><summary class="btn">New post</summary>
+      <form method="post" action="{{ new_url }}" class="form-grid">{% csrf_token %}
+        <div class="field"><label>Where</label><select name="platform"><option value="">Facebook, Instagram, LinkedIn</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="linkedin">LinkedIn</option></select></div>
+        <div class="field"><label>Or</label><select name="kind"><option value="social">Social post</option><option value="gbp">Google profile post</option></select></div>
+        <div class="field"><label>Day</label><input type="date" name="due" value="{% now 'Y-m-d' %}"></div>
+        <div class="field" style="grid-column:1/-1"><label>What it's about</label><input type="text" name="title" maxlength="300"></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Write it</button></div>
+      </form></details>{% endif %}
+  </div>
+</div>
+{% if progress %}<section class="panel"><div class="panel-head"><h2>This month's plan</h2></div>
+  {% for p in progress %}<div class="bar-row wide"><span>{{ p.what }}</span><span class="health-bar"><span style="width:{{ p.pct }}%;background:{% if p.pct == 100 %}var(--good){% else %}var(--accent){% endif %}"></span></span><span class="num muted small">{{ p.done }} of {{ p.total }}</span></div>{% endfor %}
+</section>{% endif %}
+{% include "content/_calendar_grid.html" %}
+{% endblock %}

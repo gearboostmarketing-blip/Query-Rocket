@@ -1,0 +1,63 @@
+{% extends "core/base.html" %}
+{% block title %}Email setup · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Email setup</h1><p class="sub">Emails go out from {{ client.name }}'s own domain, so they reach inboxes and build the client's reputation, not anyone else's.</p></div></div>
+{% if st.paused %}<form method="post" class="status-line bad">{% csrf_token %}<input type="hidden" name="do" value="unpause"><span>{{ st.paused_reason }}</span><button class="btn btn-sm" type="submit">Unpause</button></form>{% endif %}
+{% if not configured %}
+<section class="panel"><div class="panel-head"><h2>Connect Amazon SES</h2></div>
+  {% if request.user.is_superuser %}<form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="aws">
+    <div class="field"><label>Access key ID</label><input type="text" name="key"></div><div class="field"><label>Secret access key</label><input type="password" name="secret" autocomplete="off"></div>
+    <div class="field"><label>Region</label><input type="text" name="region" value="us-east-1"></div><div class="form-actions"><button class="btn btn-primary" type="submit">Connect</button></div></form>
+  <p class="muted small">Use an IAM user that can only use SES. New SES accounts start in the sandbox; ask AWS for production access once the first client's domain is verified.</p>
+  {% else %}<p class="muted">An owner connects Amazon SES once for all clients.</p>{% endif %}
+</section>
+{% endif %}
+<section class="panel"><div class="panel-head"><h2>Business address</h2></div>
+  <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="address"><input type="text" name="postal_address" value="{{ st.postal_address }}" placeholder="10337 Route 104, Middleburg, PA 17842" style="flex:1"><button class="btn" type="submit">Save</button></form>
+  <p class="muted small">US law (CAN-SPAM) requires a real postal address in every marketing email.</p></section>
+<section class="panel"><div class="panel-head"><h2>Sending domains</h2></div>
+  {% for d in domains %}
+  <div class="domain-box">
+    <div class="call-row"><b>{{ d.domain }}</b><span class="badge-soft{% if d.status == 'verified' %} good{% endif %}">{% if d.status == "verified" %}Verified{% else %}Waiting for DNS{% endif %}</span>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ d.id }}"><button class="btn btn-sm" name="do" value="check" type="submit">Check</button> <button class="btn btn-sm btn-quiet btn-danger" name="do" value="remove" type="submit" onclick="return confirm('Remove {{ d.domain }}?');">Remove</button></form></div>
+    {% if d.status != "verified" %}<p class="small">Add these records at the domain's DNS host:</p>
+    <table class="small dns"><thead><tr><th>Type</th><th>Name</th><th>Value</th></tr></thead><tbody>
+      {% for t in d.dkim_tokens %}<tr><td>CNAME</td><td><code>{{ t }}._domainkey.{{ d.domain }}</code></td><td><code>{{ t }}.dkim.amazonses.com</code></td></tr>{% endfor %}
+      <tr><td>TXT</td><td><code>_dmarc.{{ d.domain }}</code></td><td><code>v=DMARC1; p=none; rua=mailto:dmarc@{{ d.domain }}</code></td></tr>
+    </tbody></table>{% if d.error %}<p class="muted small">{{ d.error }}</p>{% endif %}{% endif %}
+    <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="sender"><input type="hidden" name="id" value="{{ d.id }}">
+      <input type="text" name="from_name" value="{{ d.from_name }}" placeholder="From name"><input type="text" name="from_local" value="{{ d.from_local }}" placeholder="hello"><span class="muted">@{{ d.domain }}</span>
+      <input type="email" name="reply_to" value="{{ d.reply_to }}" placeholder="Replies go to (optional)"><button class="btn btn-sm" type="submit">Save</button></form>
+  </div>
+  {% endfor %}
+  {% if configured %}<form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="domain"><input type="text" name="domain" placeholder="mail.{{ site.domain }}"><button class="btn btn-primary" type="submit">Add a domain</button></form>
+  <p class="muted small">Use a subdomain like mail.{{ site.domain }} so marketing email never affects the client's everyday mail.</p>{% endif %}
+</section>
+<section class="panel"><div class="panel-head"><h2>Brand</h2><span class="muted small">How {{ client.name }}'s emails look</span></div>
+  <form method="post" class="form-grid" id="brand-form">{% csrf_token %}<input type="hidden" name="do" value="brand">
+    <div class="field" style="grid-column:1/-1"><label>Logo</label>
+      <div class="log-form"><span id="brand-logo">{% if brand.logo %}<img src="{{ brand.logo }}" alt="" style="max-height:48px">{% else %}<span class="muted small">None</span>{% endif %}</span>
+        <input type="hidden" name="logo" value="{{ brand.logo|default:'' }}"><input type="hidden" name="logo_wp_id" value="{{ brand.logo_wp_id|default:0 }}">
+        <button type="button" class="btn btn-sm" id="brand-pick"{% if not images_ready %} disabled title="Needs the Query Rocket Connector plugin 1.6.0+ on {{ site.domain }}"{% endif %}>Choose from WordPress</button>
+        <button type="button" class="btn btn-sm btn-quiet" id="brand-clear">Remove</button></div></div>
+    <div class="field"><label>Main colour (buttons and links)</label><input type="color" name="accent" value="{{ bstyle.button }}"></div>
+    <div class="field"><label>Text colour</label><input type="color" name="text" value="{{ bstyle.text }}"></div>
+    <div class="field"><label>Heading colour</label><input type="color" name="heading" value="{{ bstyle.heading }}"></div>
+    <div class="field"><label>Background</label><input type="color" name="bg" value="{{ bstyle.bg }}"></div>
+    <div class="field"><label>Font</label><select name="font">{% for f in fonts %}<option value="{{ f }}"{% if bstyle.font == f %} selected{% endif %}>{{ f|title }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Rounded corners (px)</label><input type="number" name="radius" min="0" max="30" value="{{ bstyle.radius }}"></div>
+    <div class="field" style="grid-column:1/-1"><label>Google review link</label><input type="url" name="review_url" value="{{ brand.review_url|default:'' }}" placeholder="Filled in from the Google profile when it's linked under Local"></div>
+    {% for k, l, v in networks %}<div class="field"><label>{{ l }}</label><input type="url" name="social_{{ k }}" value="{{ v }}" placeholder="https://"></div>{% endfor %}
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Save brand</button></div>
+  </form>
+</section>
+{% load static %}<script src="{% static 'core/js/qr-media.js' %}"></script>
+<script>
+(function(){ const f=document.getElementById("brand-form"); if(!f) return;
+  const show=(u)=>{document.getElementById("brand-logo").innerHTML=u?'<img src="'+u.replace(/"/g,"&quot;")+'" alt="" style="max-height:48px">':'<span class="muted small">None</span>';};
+  const pick=document.getElementById("brand-pick");
+  if(pick) pick.onclick=async()=>{const it=await QRMedia.pick({site:"{{ site.id }}"}); if(it){f.logo.value=it.url; f.logo_wp_id.value=it.id; show(it.url);}};
+  document.getElementById("brand-clear").onclick=()=>{f.logo.value=""; f.logo_wp_id.value=0; show("");};
+})();
+</script>
+{% endblock %}

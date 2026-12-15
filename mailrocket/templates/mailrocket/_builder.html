@@ -1,0 +1,35 @@
+{% load static %}
+{# The email builder: subject, preview text, the drag-and-drop canvas, preview and templates. Lives inside the page's <form>. #}
+<input type="hidden" name="doc" value="">
+<div class="mb-head">
+  <div class="field mb-subject"><label for="mb-subject">Subject line <span class="muted small" id="mb-subject-n"></span></label>
+    <div class="mb-inline"><input id="mb-subject" type="text" name="subject" value="{{ design.subject }}" maxlength="200" placeholder="What's inside, in a few words"{% if not builder.editable %} disabled{% endif %}>
+      <select class="mb-tag" data-for="mb-subject" aria-label="Insert a personal detail"{% if not builder.editable %} disabled{% endif %}><option value="">+ Personal</option>{% for k, l in builder.mergeTags %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div></div>
+  <div class="field mb-subject"><label for="mb-pre">Preview text <span class="muted small">shown after the subject in the inbox</span></label>
+    <input id="mb-pre" type="text" name="preheader" value="{{ design.preheader }}" maxlength="200" placeholder="The sentence that makes them open it"{% if not builder.editable %} disabled{% endif %}></div>
+  <div class="mb-headbar">
+    <span class="muted small" id="mb-state" aria-live="polite"></span><span class="mb-gap"></span>
+    {% if builder.editable %}<button type="button" class="btn btn-sm btn-quiet" id="mb-templates">Templates</button><button type="button" class="btn btn-sm btn-quiet" id="mb-save-template">Save as template</button>{% endif %}
+    <button type="button" class="btn btn-sm" id="mb-preview">Preview and check</button>
+  </div>
+</div>
+<div id="mb-host"{% if not builder.editable %} class="mb-locked"{% endif %}></div>
+{% if not builder.editable %}<p class="muted small">This email has been sent, so it can't change. Use “Resend to people who didn't open” or make a new one.</p>{% endif %}
+
+<div class="qr-modal" id="mb-prev" hidden><div class="qr-modal-box wide">
+  <div class="qr-modal-head"><b>Preview</b>
+    <div class="mb-seg" id="mb-prev-size"><button type="button" data-w="desktop" class="on">Desktop</button><button type="button" data-w="phone">Phone</button><button type="button" data-w="text">Plain text</button></div>
+    <span class="mb-gap"></span><button type="button" class="btn btn-sm btn-quiet" id="mb-links">Check every link</button><button type="button" class="btn btn-quiet" data-close aria-label="Close">✕</button></div>
+  <div class="mb-prev-grid">
+    <div class="mb-prev-frame"><div class="mb-inbox"><b id="mb-prev-subject"></b><span id="mb-prev-pre"></span></div><iframe id="mb-prev-iframe" title="Email preview" sandbox="allow-popups"></iframe><pre id="mb-prev-text" hidden></pre></div>
+    <div class="mb-prev-checks"><h4>Before you send</h4><div id="mb-checks"></div><p class="muted small" id="mb-kb"></p><p class="muted small">Shown with sample details (Mary Smith). Every email gets the business's address and an unsubscribe link.</p></div>
+  </div></div></div>
+
+<div class="qr-modal" id="mb-tpl" hidden><div class="qr-modal-box">
+  <div class="qr-modal-head"><b>Start from</b><span class="mb-gap"></span><button type="button" class="btn btn-quiet" data-close aria-label="Close">✕</button></div>
+  <div class="mb-tpl-grid" id="mb-tpl-list"></div></div></div>
+
+{{ builder|json_script:"mb-config" }}
+<script src="{% static 'core/js/qr-media.js' %}"></script>
+<script src="{% static 'core/js/qr-editor.js' %}"></script>
+<script src="{% static 'core/js/qr-mailpage.js' %}"></script>

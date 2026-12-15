@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}Inbox{% if client %} · {{ client.name }}{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Inbox</h1><p class="sub">Website chats{% if all %} for every client{% else %} on {{ client.name }}'s site{% endif %}. Answer here, or the business can answer from its own login.</p></div>
+<div class="seg"><a href="?" class="{% if not show_all %}on{% endif %}">Open</a><a href="?show=all" class="{% if show_all %}on{% endif %}">All</a></div></div>
+{% if not all and not client.widget.chat_on %}<div class="status-line warn"><span class="dot warning"></span>Chat is off for {{ client.name }}. Turn it on under <a href="{% url 'crm:website' site.id %}">On the website</a>.</div>{% endif %}
+<div class="inbox">
+  <nav class="inbox-list" aria-label="Chats">
+  {% for x in threads %}<a href="?chat={{ x.id }}{% if show_all %}&show=all{% endif %}" class="{% if t and x.id == t.id %}on{% endif %}{% if x.unread %} unread{% endif %}">
+    <b>{% if x.person %}{{ x.person.name|default:x.person.phone|default:x.person.email }}{% else %}Visitor{% endif %}</b>{% if all %}<span class="muted small">{{ x.client.name }}</span>{% endif %}
+    <span class="muted small">{{ x.last_at|timesince }} ago{% if x.closed %} · closed{% endif %}</span></a>
+  {% empty %}<p class="muted" style="padding:12px">No chats yet.</p>{% endfor %}
+  </nav>
+  <div>{% if t %}{% url 'crm:chat' t.id as post_url %}{% if t.lead %}{% url 'crm:lead' t.lead.id as lead_url %}{% endif %}{% include "crm/_chat_pane.html" with readonly=False %}{% else %}<section class="panel"><p class="muted">Pick a chat.</p></section>{% endif %}</div>
+</div>
+{% endblock %}

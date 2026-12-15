@@ -1,0 +1,26 @@
+{% extends "crm/w/_base.html" %}
+{% block title %}Your appointment · {{ client.name }}{% endblock %}
+{% block body %}<div class="wrap" style="max-width:560px;margin:32px auto;padding:28px;border:1px solid var(--line);border-radius:14px">
+<h1>{{ a.service.name|default:"Your appointment" }}</h1><p class="sub">{{ client.name }}</p>
+{% if msg %}<div class="ok" role="status" style="margin-bottom:14px">{{ msg }}</div>{% endif %}{% if err %}<p class="err" role="alert">{{ err }}</p>{% endif %}
+<p style="font-size:17px"><b>{{ when }}</b>{% if a.status == "cancelled" %} · <span style="color:var(--err)">Cancelled</span>{% endif %}</p>
+{% if a.address %}<p class="sub">{{ a.address }}</p>{% endif %}
+{% if a.status == "booked" and not past %}
+<details style="margin:18px 0"><summary style="cursor:pointer;font-weight:600">Pick a different time</summary>
+  <form method="post" id="mv" style="margin-top:12px"><input type="hidden" name="do" value="move"><input type="hidden" name="start" id="mv-start">
+  <div id="mv-grid" class="sub">Finding open times…</div><button class="btn" type="submit" id="mv-btn" disabled style="margin-top:12px">Move my appointment</button></form>
+</details>
+<form method="post" onsubmit="return confirm('Cancel this appointment?')"><input type="hidden" name="do" value="cancel">
+  <label for="why">Cancelling? A reason helps (optional)</label><input id="why" name="why" maxlength="300">
+  <button class="btn btn-ghost" style="margin-top:10px" type="submit">Cancel appointment</button></form>
+{% elif a.status == "cancelled" %}<p><a class="btn" href="/w/{{ w.key }}/book/">Book another time</a></p>{% endif %}
+</div>{% endblock %}
+{% block js %}{% if a.status == "booked" and not past and a.service %}<script>
+(function(){var g=document.getElementById('mv-grid');
+qrJSON('/w/{{ w.key|escapejs }}/book/slots/?service={{ a.service.id }}').then(function(j){
+  if(!j.ok){g.textContent='Online changes are unavailable. Please call us.';return;}
+  g.innerHTML='';var sel=document.createElement('select');sel.setAttribute('aria-label','New time');sel.innerHTML='<option value="">Choose a time…</option>';
+  j.days.forEach(function(d){if(!d.times.length)return;var og=document.createElement('optgroup');og.label=d.label+' '+d.month+' '+d.day;d.times.forEach(function(t){var o=document.createElement('option');o.value=t.iso;o.textContent=t.label;og.appendChild(o);});sel.appendChild(og);});
+  sel.onchange=function(){document.getElementById('mv-start').value=sel.value;document.getElementById('mv-btn').disabled=!sel.value;};g.appendChild(sel);
+});})();
+</script>{% endif %}{% endblock %}

@@ -1,0 +1,7 @@
+{{ d.client }}: your {{ month|date:"F Y" }} marketing report
+{% if note %}
+{{ note }}
+{% endif %}{% load qr_report %}{% for n in d.numbers %}
+{{ n.label }}: {{ n|fmt }}{% if n.change is not None %} ({% if n.change > 0 %}+{% endif %}{{ n.change }}%){% endif %}{% endfor %}
+
+See the full report: {{ link }}

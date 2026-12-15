@@ -1,0 +1,95 @@
+{% extends "core/base.html" %}
+{% block title %}Call setup · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Call tracking</h1><p class="sub">Tracking numbers ring {{ client.name }}'s real phone and tell you where each caller found them. Each visitor to the website sees the number for where they came from. Listings and print get their own numbers.</p></div></div>
+
+<section class="panel">
+  <div class="panel-head"><h2>How calls ring</h2></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="settings">
+    <div class="field"><label>Ring this phone</label><input type="tel" name="forward_to" value="{{ ps.forward_to }}" placeholder="(570) 555-0100"><span class="help">The business's real number. Calls forward here.</span></div>
+    <div class="field"><label>Number printed on the website</label><input type="tel" name="business_number" value="{{ ps.business_number }}"><span class="help">Swapped for the right tracking number for each visitor.</span></div>
+    <div class="field"><label>Ring for (seconds)</label><input type="number" name="ring_seconds" value="{{ ps.ring_seconds }}" min="10" max="60"></div>
+    <div class="field"><label class="check"><input type="checkbox" name="swap_on_site" value="1"{% if ps.swap_on_site %} checked{% endif %}> Show tracking numbers on the website</label></div>
+    <div class="field"><label class="check"><input type="checkbox" name="record" value="1"{% if ps.record %} checked{% endif %}> Record calls</label>
+      <span class="help">Several states, including Pennsylvania, require everyone on the call to know. Keep the message below.</span></div>
+    <div class="field"><label>What callers hear first</label><input type="text" name="greeting" value="{{ ps.greeting }}" maxlength="300"></div>
+    <div class="field"><label class="check"><input type="checkbox" name="text_back" value="1"{% if ps.text_back %} checked{% endif %}> Text missed callers</label>
+      {% if request.user.is_superuser %}<label class="check"><input type="checkbox" name="texting_registered" value="1"{% if ps.texting_registered %} checked{% endif %}> Texting is registered (A2P 10DLC approved)</label>{% endif %}
+      <span class="help">{% if ps.texting_registered %}Registered: texts can go out.{% else %}Texts only go out once the client's business is registered for texting (A2P 10DLC) in Twilio. Unregistered texts get blocked.{% endif %}</span></div>
+    <div class="field"><label>Missed-call text</label><input type="text" name="text_back_message" value="{{ ps.text_back_message }}" maxlength="300"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Tracking numbers</h2></div>
+  {% for n in numbers %}
+  <div class="call-row"><b>{{ n.number }}</b><span>{{ n.get_source_display }}</span><span class="muted small">{{ n.label }}</span>
+    {% if request.user.is_superuser %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="release"><input type="hidden" name="number_id" value="{{ n.id }}"><button class="btn btn-sm btn-quiet btn-danger" type="submit" onclick="return confirm('Release {{ n.number }}? Calls to it stop working and you may not get it back.');">Release</button></form>{% endif %}</div>
+  {% empty %}<p class="muted">No numbers yet.</p>{% endfor %}
+
+  {% if request.user.is_superuser %}
+    {% if not configured %}
+    <form method="post" class="form-grid" style="margin-top:14px">{% csrf_token %}<input type="hidden" name="do" value="twilio">
+      <p class="small muted" style="grid-column:1/-1">Connect Twilio once for all clients: in the Twilio Console, copy the <b>Account SID</b> and <b>Auth Token</b>. They're stored encrypted.</p>
+      <div class="field"><label>Account SID</label><input type="text" name="sid" placeholder="AC…"></div>
+      <div class="field"><label>Auth Token</label><input type="password" name="token" autocomplete="off"></div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Connect Twilio</button></div>
+    </form>
+    {% else %}
+    <form method="post" class="log-form" style="margin-top:14px">{% csrf_token %}<input type="hidden" name="do" value="search">
+      <input type="text" name="area_code" maxlength="3" inputmode="numeric" placeholder="Area code (e.g. 570)" aria-label="Area code"><button class="btn" type="submit">Find numbers</button>
+      <span class="muted small">Twilio account {{ sid }}… · local numbers cost about $1.15 a month plus minutes</span>
+    </form>
+    {% for f in found %}
+    <form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="do" value="buy"><input type="hidden" name="number" value="{{ f.phone_number }}">
+      <b>{{ f.friendly_name }}</b><span class="muted small">{{ f.locality }}, {{ f.region }}</span>
+      <select name="source" aria-label="Tracks">{% for k, l in sources %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+      <button class="btn btn-sm btn-primary" type="submit" onclick="return confirm('Buy {{ f.friendly_name }}? Twilio bills a monthly fee for it.');">Buy</button>
+    </form>
+    {% endfor %}
+    <details class="quiet" style="margin-top:12px"><summary class="small muted">Use a number you already have in Twilio</summary>
+      <form method="post" class="log-form" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="do" value="existing">
+        <input type="tel" name="number" placeholder="+1 570 555 0100" aria-label="Number"><input type="text" name="sid" placeholder="PN…" aria-label="Number SID">
+        <select name="source" aria-label="Tracks">{% for k, l in sources %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </details>
+    {% endif %}
+  {% endif %}
+</section>
+<section class="panel" id="alerts">
+  <div class="panel-head"><h2>New-lead alerts</h2><span class="muted small">Sent the moment a lead arrives, once per lead</span></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="alerts">
+    <div class="field" style="grid-column:1/-1"><label>Email these people</label><input name="emails" value="{{ alerts.emails|join:', ' }}" placeholder="owner@business.com, frontdesk@business.com"></div>
+    <div class="field" style="grid-column:1/-1"><label>Text these numbers</label><input name="texts" value="{{ alerts.texts|join:', ' }}" placeholder="+1 570 555 0100"><span class="help">Texts need a tracking number and registered texting.</span></div>
+    <label class="check"><input type="checkbox" name="portal_users" value="1"{% if not alerts or alerts.portal_users %} checked{% endif %}> Also email everyone from {{ client.name }} who has access</label>
+    <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+</section>
+<section class="panel" id="replies">
+  <div class="panel-head"><h2>Saved replies</h2><span class="muted small">One click on a lead fills them in</span></div>
+  {% for r in replies %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="do" value="reply_del"><input type="hidden" name="id" value="{{ r.id }}"><b>{{ r.title }}</b><span class="muted small">{{ r.body|truncatechars:90 }}{% if not r.client_id %} · every client{% endif %}</span><button class="btn btn-sm btn-quiet" type="submit">Remove</button></form>{% empty %}<p class="muted small">None yet.</p>{% endfor %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="reply_add">
+    <div class="field"><label>Name</label><input name="title" maxlength="80" placeholder="First reply" required></div>
+    <div class="field" style="grid-column:1/-1"><label>Message</label><textarea name="body" rows="3" required placeholder="Hi {first_name}, thanks for reaching out to {business}! When's a good time for a quick call?"></textarea></div>
+    {% if request.user.is_superuser %}<label class="check"><input type="checkbox" name="shared" value="1"> For every client</label>{% endif %}
+    <div class="form-actions"><button class="btn" type="submit">Add</button></div>
+  </form>
+</section>
+<section class="panel" id="portal">
+  <div class="panel-head"><h2>Access for {{ client.name }}</h2><span class="muted small">They sign in to see their own leads, follow-ups and calls. Nothing else.</span></div>
+  {% for a in portal_users %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="id" value="{{ a.id }}">
+    <b>{{ a.user.get_full_name|default:a.user.username }}</b><span class="muted small">{{ a.user.email }} · since {{ a.created_at|date:"M j, Y" }}{% if a.user.last_login %} · last in {{ a.user.last_login|timesince }} ago{% endif %}</span>
+    <label class="check small"><input type="checkbox" name="can_edit" value="1"{% if a.can_edit %} checked{% endif %} onchange="this.form.querySelector('[name=do]').value='portal_edit';this.form.submit()"> Can update leads</label>
+    <input type="hidden" name="do" value="portal_remove"><button class="btn btn-sm btn-quiet btn-danger" type="submit" onclick="this.form.querySelector('[name=do]').value='portal_remove';return confirm('Remove their access?')">Remove</button></form>
+  {% empty %}<p class="muted small">Nobody from {{ client.name }} has access yet.</p>{% endfor %}
+  {% for i in portal_invites %}<div class="call-row"><span>{{ i.email }}</span><span class="badge-soft">Invited {{ i.created_at|timesince }} ago</span></div>{% endfor %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="portal_invite">
+    <div class="field"><label>Their email</label><input type="email" name="email" required></div>
+    <div class="field"><label>Their name</label><input type="text" name="name"></div>
+    <label class="check"><input type="checkbox" name="can_edit" value="1" checked> Can update leads (stages, notes, follow-ups)</label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Send an invite</button></div>
+  </form>
+</section>
+{% endblock %}

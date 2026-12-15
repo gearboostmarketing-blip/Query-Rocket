@@ -26,9 +26,11 @@ def new_token(invite):
     return token
 
 
-def create(email, name="", is_staff=False, invited_by=None):
+def create(email, name="", is_staff=False, invited_by=None, areas=None):
+    from .areas import DEFAULT_CLIENT_AREAS
     Invite.objects.filter(email__iexact=email, accepted_at__isnull=True).delete()  # one open invite per address
-    inv = Invite(email=email.strip(), name=name.strip(), is_staff=is_staff, invited_by=invited_by)
+    inv = Invite(email=email.strip(), name=name.strip(), is_staff=is_staff, invited_by=invited_by,
+                 areas=list(DEFAULT_CLIENT_AREAS if areas is None else areas))
     token = new_token(inv)
     inv.save()
     return inv, token
@@ -48,7 +50,8 @@ def send(invite, url):
     """Email the link. Returns (sent, note); sent is False when no mail server is set up."""
     who = invite.invited_by.get_full_name() or invite.invited_by.get_username() if invite.invited_by else "GearBoost"
     ctx = {"invite": invite, "url": url, "who": who, "days": Invite.DAYS}
-    msg = EmailMultiAlternatives(f"{who} invited you to Query Rocket",
+    subject = (f"See your leads and calls for {invite.client.name}" if invite.client_id else f"{who} invited you to Query Rocket")
+    msg = EmailMultiAlternatives(subject,
                                  render_to_string("core/email_invite.txt", ctx),
                                  conf.get("DEFAULT_FROM_EMAIL"), [invite.email], connection=conf.mail_connection())
     msg.attach_alternative(render_to_string("core/email_invite.html", ctx), "text/html")

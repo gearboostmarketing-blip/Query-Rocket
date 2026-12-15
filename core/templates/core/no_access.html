@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Not in your areas{% endblock %}
+{% block content %}
+<section class="panel empty-calm">
+  <h1>{% if area %}{{ area.label }} isn't one of your areas yet{% else %}This page isn't one of your areas{% endif %}</h1>
+  <p class="muted">An owner can give you access under Settings → Team.</p>
+  <p><a class="btn" href="{% url 'dashboard' %}">Back to all clients</a></p>
+</section>
+{% endblock %}

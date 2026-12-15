@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ title }}</h1><p class="sub">{{ sub }}</p></div>
+  {% if actions %}<div class="actions">{% for label, href in actions %}<a class="btn{% if forloop.last %} btn-primary{% endif %}" href="{{ href }}">{{ label }}</a>{% endfor %}</div>{% endif %}
+</div>
+{% if stats %}<div class="stats">{% for s in stats %}{% if s.href %}<a class="stat" href="{{ s.href }}">{% else %}<div class="stat">{% endif %}<span class="k">{{ s.label }}</span><span class="v"{% if s.tone == 'bad' %} style="color:var(--bad)"{% elif s.tone == 'accent' %} style="color:var(--accent)"{% endif %}>{{ s.value }}</span>{% if s.href %}</a>{% else %}</div>{% endif %}{% endfor %}</div>{% endif %}
+{% if agencies %}
+<nav class="agency-tabs" aria-label="Agency">
+  <a href="?" class="{% if not agency_pick %}on{% endif %}">All</a>
+  {% for a in agencies %}<a href="?agency={{ a.id }}" class="{% if agency_pick == a.id|stringformat:'s' %}on{% endif %}">{{ a.name }}</a>{% endfor %}
+  {% if has_unassigned %}<a href="?agency=none" class="{% if agency_pick == 'none' %}on{% endif %}">No agency</a>{% endif %}
+</nav>
+{% endif %}
+<div class="panel site-list app-list" style="--cols:{{ columns|length }}">
+  <div class="site-head"><span>Client</span>{% for c in columns %}<span class="num">{{ c }}</span>{% endfor %}<span class="col-status">Status</span></div>
+  {% for g in groups %}
+  {% if agencies %}<div class="agency-label">{% if g.agency %}{{ g.agency.name }}{% else %}No agency{% endif %}</div>{% endif %}
+  {% for r in g.rows %}
+  <a class="site-row" href="{{ r.href }}">
+    <span class="who-site"><span class="initial" aria-hidden="true">{{ r.client.name|first|upper }}</span><span style="min-width:0"><span class="name">{{ r.client.name }}</span><span class="dom">{{ r.sub|default:r.client.main_site.domain }}</span></span></span>
+    {% for v in r.cells %}<span class="num">{{ v }}</span>{% endfor %}
+    <span class="col-status chips">{% for text, tone in r.chips %}<span class="badge-soft {{ tone }}">{{ text }}</span>{% endfor %}</span>
+  </a>
+  {% endfor %}
+  {% empty %}<p class="muted" style="padding:16px;margin:0">{{ empty|default:"No clients use this app yet. Tick it on a client's plan under Rocket HQ → Clients." }}</p>
+  {% endfor %}
+</div>
+{% endblock %}

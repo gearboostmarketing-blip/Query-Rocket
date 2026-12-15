@@ -30,7 +30,9 @@ def _connect(request):
     request.session["google_return_site"] = request.GET.get("site", "")
     send_mail = request.GET.get("send") == "1" and request.user.is_superuser  # email is owner-only (master setup)
     request.session["google_return_email"] = send_mail
-    return redirect(google.auth_url(state, send_mail=send_mail))
+    gbp = request.GET.get("gbp") == "1"
+    request.session["google_return_gbp"] = request.GET.get("site", "") if gbp else ""
+    return redirect(google.auth_url(state, send_mail=send_mail, gbp=gbp))
 
 
 def _callback(request):
@@ -57,6 +59,13 @@ def _callback(request):
         return redirect(reverse("master_setup") + "#email")
     messages.success(request, f"Connected {acct.email}. Matching your sites to their Search Console and GA4 properties "
                               "and pulling data now. Anything it can't match shows below for you to pick.")
+    gbp_site = request.session.pop("google_return_gbp", "")
+    if gbp_site.isdigit():
+        if acct.can_manage_gbp:
+            messages.success(request, f"{acct.email} can now read Google Business Profiles. Pick the client's profile below.")
+        else:
+            messages.error(request, "Google didn't grant Business Profile access. Try again and allow 'manage your business listings'.")
+        return redirect("local:profile", site_id=int(gbp_site))
     site_id = request.session.pop("google_return_site", "")
     return redirect("site_google", site_id=int(site_id)) if site_id.isdigit() else redirect("google_home")
 
@@ -89,9 +98,8 @@ def site_google(request, site_id):
     if request.method == "POST" and request.POST.get("action") == "client":
         set_client(site, request.POST.get("client", ""))
         others = [s.domain for s in site.client.sites.exclude(id=site.id)] if site.client else []
-        messages.success(request, (f"{site.domain} is now part of {site.client.name}"
-                                   + (f", with {', '.join(others)}." if others else ". Add its other sites to the same client.")
-                                   if site.client else f"{site.domain} isn't grouped with a client anymore."))
+        messages.success(request, f"{site.domain} is now part of {site.client.name}, with {', '.join(others)}."
+                         if others else f"{site.domain} is its own client, {site.client.name}.")
         return redirect("site_google", site_id=site.id)
 
     if request.method == "POST":
@@ -123,13 +131,27 @@ def site_google(request, site_id):
 
 
 def set_client(site, name):
-    """Put a site under a client by name (created if new), or take it out with an empty name.
-    A client left with no sites is removed."""
+    """Move a site to a client by name (created if new). An empty name gives the site a client of its own.
+    A client left with no sites is removed. The site takes its new client's SEO plan."""
+    from . import checklists
     old = site.client
     name = " ".join((name or "").split())[:200]
-    site.client = Client.objects.get_or_create(name=name)[0] if name else None
-    site.save(update_fields=["client"])
-    if old and old != site.client and not old.sites.exists():
+    target = Client.objects.filter(name=name).first() if name else None
+    if target is None:
+        if not name and old and old.sites.count() == 1:
+            return  # already on its own
+        target = Client.objects.create(name=Client.unique_name(name or site.name), agency=old.agency if old else None,
+                                       main_site=site)
+    if old and old.id == target.id:
+        return
+    main = target.main
+    site.client = target
+    tier_changed = bool(main and main.id != site.id and main.seo_tier != site.seo_tier)
+    if tier_changed:
+        site.seo_tier = main.seo_tier
+    site.save(update_fields=["client", "seo_tier"])
+    checklists.sync_tier(site)  # follow the client's plan; business-wide tasks stay with the main site
+    if old and not old.sites.exists():
         old.delete()
 
 

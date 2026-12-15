@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% block title %}{{ a.name }}{% endblock %}
+{% load qr_nav %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'email:automations' site.id %}">Automations</a> / {{ a.name }}</div>
+<form method="post" id="mb-form">{% csrf_token %}{% if step %}<input type="hidden" name="step" value="{{ step.id }}">{% endif %}
+<div class="page-head"><div><h1><input class="title-input" type="text" name="name" value="{{ a.name }}" aria-label="Name"></h1><p class="sub">{% if a.active %}On{% else %}Off{% endif %} · {{ enrolled }} started · {{ in_progress }} part-way through · {{ sent }} email{{ sent|pluralize }} sent</p></div>
+  <div class="actions">{% if a.active %}<button class="btn" name="do" value="off" type="submit">Turn off</button>{% else %}<button class="btn btn-primary" name="do" value="on" type="submit">Turn on</button>{% endif %}</div></div>
+<section class="panel"><div class="form-grid">
+  <div class="field"><label>Starts when</label><select name="trigger">{% for k, l in triggers %}<option value="{{ k }}"{% if a.trigger == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Only for (optional)</label><input type="text" name="trigger_value" value="{{ a.trigger_value }}" placeholder="A form name or tag, e.g. winter-checklist"></div>
+  <div class="field"><label>From</label><select name="domain">{% for d in domains %}<option value="{{ d.id }}"{% if a.domain_id == d.id %} selected{% endif %}>{{ d.from_name }} &lt;{{ d.from_address }}&gt;</option>{% empty %}<option value="">No verified domain yet</option>{% endfor %}</select></div>
+</div></section>
+<nav class="areas" aria-label="Steps">{% for s in steps %}<a href="?step={{ s.id }}" class="{% if step and s.id == step.id %}on{% endif %}">Email {{ forloop.counter }}{% if s.wait_days %} · day +{{ s.wait_days }}{% endif %}</a>{% endfor %}</nav>
+<div class="table-wrap" style="margin:8px 0"><table><thead><tr><th>Email</th><th>Subject</th><th>Wait</th><th>Sent</th><th>Opened</th><th>Clicked</th></tr></thead><tbody>
+{% for s in steps %}{% with st=step_stats|get_item:s.id %}<tr><td>{{ forloop.counter }}</td><td>{{ s.design.subject|default:"(no subject)" }}</td><td>{% if s.wait_days %}{{ s.wait_days }} day{{ s.wait_days|pluralize }}{% else %}right away{% endif %}</td>
+<td>{{ st.sent }}</td><td>{% if st.open_rate is not None %}{{ st.open_rate }}%{% else %}–{% endif %}</td><td>{% if st.click_rate is not None %}{{ st.click_rate }}%{% else %}–{% endif %}</td></tr>{% endwith %}{% endfor %}
+</tbody></table></div>
+<button class="btn btn-sm btn-quiet" name="do" value="add_step" type="submit">+ Add an email</button>
+{% if step %}
+<section class="panel" style="margin-top:10px">
+  <div class="field" style="max-width:260px"><label>Wait before sending (days)</label><input type="number" name="wait_days" value="{{ step.wait_days }}" min="0" max="365"><span class="help">{% if forloop.first or step == steps.0 %}After the trigger{% else %}After the email before{% endif %}</span></div>
+  {% include "mailrocket/_builder.html" %}
+</section>
+{% endif %}
+<div class="form-actions sticky-actions"><button class="btn btn-primary" type="submit" name="do" value="save">Save</button>{% if steps|length > 1 %}<button class="btn btn-quiet btn-danger" name="do" value="del_step" type="submit" onclick="return confirm('Remove this email from the series?');">Remove this email</button>{% endif %}</div>
+</form>
+{% endblock %}

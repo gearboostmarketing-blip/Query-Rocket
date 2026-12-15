@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% block title %}{{ form.name }} entries · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'crm:forms' client.main.id %}">Forms</a> / <a href="{% url 'crm:form' form.id %}">{{ form.name }}</a> / Entries</div>
+<div class="page-head"><div><h1>{{ form.name }}</h1><p class="sub">{% if spam %}Caught as spam. Real ones can be moved back and become leads.{% else %}Everything sent through this form.{% endif %}</p></div>
+<div class="row-actions"><div class="seg"><a href="?" class="{% if not spam %}on{% endif %}">Entries</a><a href="?spam=1" class="{% if spam %}on{% endif %}">Spam ({{ spam_count }})</a></div><a class="btn btn-sm" href="?format=csv{% if spam %}&spam=1{% endif %}">Download CSV</a></div></div>
+{% for e in rows %}<section class="panel entry">
+  <div class="panel-head"><div><b>{{ e.at|date:"M j, Y g:i a" }}</b>{% if e.page %} <span class="muted small">on {{ e.page|truncatechars:70 }}</span>{% endif %}</div>
+  <div class="row-actions">{% if e.lead %}<a class="btn btn-sm" href="{% url 'crm:lead' e.lead.id %}">Lead</a>{% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="entry" value="{{ e.id }}">{% if spam %}<button class="btn btn-sm" name="do" value="not_spam">Not spam</button>{% else %}<button class="btn btn-sm btn-quiet" name="do" value="spam">Spam</button>{% endif %}</form></div></div>
+  <dl class="kv">{% for k, v in e.data %}<dt>{{ k }}</dt><dd style="white-space:pre-wrap">{{ v }}</dd>{% endfor %}</dl>
+</section>{% empty %}<section class="panel"><p class="muted">Nothing here yet.</p></section>{% endfor %}
+{% endblock %}
