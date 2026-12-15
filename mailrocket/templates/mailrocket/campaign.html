@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'email:home' site.id %}">Email</a> / {{ c.name }}</div>
+<form method="post">{% csrf_token %}
+<div class="page-head">
+  <div><h1>{% if editable %}<input class="title-input" type="text" name="name" value="{{ c.name }}" aria-label="Campaign name">{% else %}{{ c.name }}{% endif %}</h1>
+    <p class="sub">{{ c.get_status_display }}{% if c.send_at and c.status == "scheduled" %} for {{ c.send_at|date:"D M j, g:i a" }}{% endif %}{% if c.approved_by %} · approved by {{ c.approved_by.first_name|default:c.approved_by.username }}{% endif %}</p></div>
+</div>
+{% if stats.n %}<div class="stats">
+  <div class="stat"><span class="k">Sent</span><span class="v">{{ stats.n }}</span></div>
+  <div class="stat"><span class="k">Opened</span><span class="v">{{ stats.o }}</span></div>
+  <div class="stat"><span class="k">Clicked</span><span class="v">{{ stats.k }}</span></div>
+  <div class="stat"><span class="k">Bounced / spam</span><span class="v">{{ stats.b }} / {{ stats.x }}</span></div>
+</div>{% endif %}
+<section class="panel">
+  <div class="form-grid">
+    <div class="field"><label>Send to</label><select name="audience"{% if not editable %} disabled{% endif %}>{% for k, l in audiences %}<option value="{{ k }}"{% if c.audience == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><span class="help">{{ audience_n }} subscribed {{ audience_n|pluralize:"person,people" }} right now</span></div>
+    <div class="field"><label>Tag (when sending to a tag)</label><input type="text" name="tag" value="{{ c.tag }}"{% if not editable %} disabled{% endif %}></div>
+    <div class="field"><label>From</label><select name="domain"{% if not editable %} disabled{% endif %}>{% for d in domains %}<option value="{{ d.id }}"{% if c.domain_id == d.id %} selected{% endif %}>{{ d.from_name }} &lt;{{ d.from_address }}&gt;</option>{% empty %}<option value="">No verified domain yet</option>{% endfor %}</select></div>
+  </div>
+</section>
+<section class="panel">{% include "mailrocket/_editor.html" %}</section>
+<div class="form-actions sticky-actions">
+  {% if editable %}<button class="btn" type="submit" name="do" value="save">Save</button>
+  <button class="btn" type="submit" name="do" value="test">Send me a test</button>
+  {% if request.user.is_staff %}<span class="spacer"></span>
+  <input type="datetime-local" name="send_at" aria-label="When"><button class="btn" type="submit" name="do" value="schedule">Schedule</button>
+  <button class="btn btn-primary" type="submit" name="do" value="send" onclick="return confirm('Send this to {{ audience_n }} {{ audience_n|pluralize:"person,people" }} now?');">Send now</button>{% endif %}{% endif %}
+  {% if c.status == "sending" or c.status == "scheduled" %}<button class="btn btn-quiet btn-danger" type="submit" name="do" value="stop">Stop</button>{% endif %}
+</div>
+</form>
+{% endblock %}

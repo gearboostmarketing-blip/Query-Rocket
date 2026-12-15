@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing data crm aieo localrocket content   # should end with "OK"
+docker compose exec web python manage.py test core billing data crm aieo localrocket content mailrocket   # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
@@ -85,6 +85,14 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 2. Switch **Content** on under **Clients → Areas on this server**, tick it on client plans, and give writers Content access.
 3. Upload plugin 1.5.0 on sites where you want **Send to WordPress as a draft**.
 4. Add each client's planning meeting under **Content → Meetings**.
+
+## Stage 8 specifically (Email)
+
+1. New requirements `mjml` and `boto3` install during the rebuild.
+2. In AWS: create an IAM user with SES permissions only, and in SES create a **configuration set** named `query-rocket` with an event destination to an **SNS topic** (events: delivery, bounce, complaint, open, click). Subscribe `https://<your hub>/e/ses/events/` to that topic over HTTPS; Query Rocket confirms the subscription itself.
+3. Request SES production access (out of the sandbox) once the first domain is verified.
+4. Upload plugin 1.5.0 if you haven't, so website forms with an opt-in checkbox add subscribers.
+5. Switch **Email** on under **Clients → Areas on this server**, tick it on client plans, and give the right people Email access.
 
 ## If a stage misbehaves
 

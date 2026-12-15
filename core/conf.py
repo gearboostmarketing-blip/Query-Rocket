@@ -46,6 +46,9 @@ FIELDS = {
     "STRIPE_WEBHOOK_SECRET": ("stripe_webhook_secret_enc", True),
     "TWILIO_ACCOUNT_SID": ("twilio_sid", False),
     "TWILIO_AUTH_TOKEN": ("twilio_token_enc", True),
+    "AWS_ACCESS_KEY_ID": ("aws_key_id", False),
+    "AWS_SECRET_ACCESS_KEY": ("aws_secret_enc", True),
+    "AWS_REGION": ("aws_region", False),
 }
 
 

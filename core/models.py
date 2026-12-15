@@ -544,6 +544,10 @@ class AppSettings(models.Model):
     # Twilio, for call tracking and texts (crm app).
     twilio_sid = models.CharField(max_length=64, blank=True)
     twilio_token_enc = models.TextField(blank=True)
+    # Amazon SES, for client email (mailrocket app).
+    aws_key_id = models.CharField(max_length=40, blank=True)
+    aws_secret_enc = models.TextField(blank=True)
+    aws_region = models.CharField(max_length=20, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 

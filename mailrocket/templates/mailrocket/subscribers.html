@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block title %}Subscribers · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Subscribers</h1><p class="sub">People who said yes to {{ client.name }}'s emails: from signup forms (with an opt-in box or a newsletter/lead magnet form), checkout opt-ins, or added by hand with their permission.</p></div>
+  <div class="month-nav">{% for k, l in statuses %}<a class="btn btn-quiet{% if status == k %} on{% endif %}" href="?status={{ k }}">{{ l }}</a>{% endfor %}</div></div>
+<section class="panel">
+  {% for s in subs %}<div class="call-row"><b>{{ s.person.name|default:s.person.email }}</b><span class="muted small">{{ s.person.email }} · since {{ s.consented_at|date:"M j, Y" }} · {{ s.source }}{% if s.tags %} · {{ s.tags|join:", " }}{% endif %}</span>
+    {% if s.status == "subscribed" %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="unsubscribe"><input type="hidden" name="id" value="{{ s.id }}"><button class="btn btn-sm btn-quiet" type="submit">Unsubscribe</button></form>{% endif %}</div>
+  {% empty %}<p class="muted">No one here.</p>{% endfor %}
+</section>
+<section class="panel"><div class="panel-head"><h2>Add people</h2></div>
+  <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="add"><input type="email" name="email" placeholder="Email" required><input type="text" name="name" placeholder="Name">
+    <label class="check"><input type="checkbox" name="consent" value="1"> They asked for these emails</label><button class="btn" type="submit">Add</button></form>
+  <form method="post" enctype="multipart/form-data" class="log-form" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="do" value="import"><input type="file" name="file" accept=".csv">
+    <label class="check"><input type="checkbox" name="consent" value="1"> Everyone in this file asked for these emails</label><button class="btn" type="submit">Import CSV</button></form>
+  <p class="muted small">CSV columns: email, name (or first name and last name). Never import bought or scraped lists: they bounce, get marked as spam, and pause sending.</p>
+</section>
+{% endblock %}

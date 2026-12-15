@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Automations · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Automations</h1><p class="sub">Emails that send themselves when something happens: someone subscribes, orders, or a job is won.</p></div></div>
+<section class="panel">
+  {% for a in autos %}<a class="plan-card" href="{% url 'email:automation' a.id %}"><div><b>{{ a.name }}</b> <span class="badge-soft{% if a.active %} good{% endif %}">{% if a.active %}On{% else %}Off{% endif %}</span><div class="muted small">When {{ a.get_trigger_display|lower }} · {{ a.n }} started</div></div><span class="muted">→</span></a>
+  {% empty %}<p class="muted">None yet.</p>{% endfor %}
+</section>
+<section class="panel"><div class="panel-head"><h2>New automation</h2></div>
+  <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="new">
+    <input type="text" name="name" placeholder="e.g. Welcome series" aria-label="Name"><select name="trigger" aria-label="When">{% for k, l in triggers %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+    <button class="btn btn-primary" type="submit">Make it</button></form>
+  <p class="muted small">Ideas: a welcome series that sends the lead magnet and introduces the business; a thank-you and review request a day after a job is won; a "time for your next service" email 6 months after an order.</p>
+</section>
+{% endblock %}
