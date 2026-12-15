@@ -1,9 +1,10 @@
 from django.urls import path
 
-from . import views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
+from . import views_home, views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
 
 urlpatterns = [
-    path("", views.dashboard, name="dashboard"),
+    path("", views_home.home, name="home"),
+    path("seo/", views.dashboard, name="dashboard"),
     path("clients/", views_clients.clients, name="clients"),
     path("clients/<int:client_id>/plan/", views_plans.client_plan, name="client_plan"),
     path("plans/", views_plans.plan_templates, name="plan_templates"),

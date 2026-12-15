@@ -50,25 +50,76 @@ class Subscription(models.Model):
 
 
 class Design(models.Model):
-    """An email's content as blocks (see render.py). Used by campaigns and automation steps."""
+    """An email's content (see doc.py). Used by campaigns and automation steps. `blocks` is the older flat format."""
     subject = models.CharField(max_length=200, blank=True)
     preheader = models.CharField(max_length=200, blank=True)
     blocks = models.JSONField(default=list, blank=True)
+    doc = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True, null=True)
+    updated_by = models.CharField(max_length=150, blank=True)
+
+
+class Brand(models.Model):
+    """A client's email look: logo, colours, font, social links. New emails start from it."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="email_brand")
+    logo = models.URLField(max_length=1000, blank=True)
+    logo_wp_id = models.PositiveBigIntegerField(default=0)
+    style = models.JSONField(default=dict, blank=True)     # doc.clean_style keys
+    social = models.JSONField(default=list, blank=True)    # [{"net", "url"}]
+    review_url = models.URLField(max_length=1000, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class SavedTemplate(models.Model):
+    """A whole email saved to start others from. No client means every client can use it (agency templates)."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, null=True, blank=True, related_name="email_templates")
+    name = models.CharField(max_length=120)
+    subject = models.CharField(max_length=200, blank=True)
+    preheader = models.CharField(max_length=200, blank=True)
+    doc = models.JSONField(default=dict)
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+
+class SavedSection(models.Model):
+    """A row (with its columns and blocks) saved to drop into other emails: a footer, a team photo strip, an offer box."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, null=True, blank=True, related_name="email_sections")
+    name = models.CharField(max_length=120)
+    row = models.JSONField(default=dict)
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
 
 
 class Campaign(models.Model):
     DRAFT, SCHEDULED, SENDING, SENT, STOPPED = "draft", "scheduled", "sending", "sent", "stopped"
     STATUSES = [(DRAFT, "Draft"), (SCHEDULED, "Scheduled"), (SENDING, "Sending"), (SENT, "Sent"), (STOPPED, "Stopped")]
     AUDIENCES = [("all", "Everyone subscribed"), ("customers", "Customers (won or ordered)"), ("leads", "Leads not yet customers"),
-                 ("quiet", "No activity in 90 days"), ("tag", "People with a tag")]
+                 ("engaged", "Opened or clicked in the last 90 days"), ("quiet", "No activity in 90 days"), ("tag", "People with a tag"),
+                 ("custom", "Custom: people who match rules")]
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="campaigns")
     name = models.CharField(max_length=200)
     design = models.OneToOneField(Design, on_delete=models.CASCADE, related_name="campaign")
     domain = models.ForeignKey(SendingDomain, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     audience = models.CharField(max_length=12, choices=AUDIENCES, default="all")
     tag = models.CharField(max_length=60, blank=True)
+    rules = models.JSONField(default=list, blank=True)    # custom audience, see sending.RULES
     status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
     send_at = models.DateTimeField(null=True, blank=True)
+    # A/B subject test: ab_pct% get A or B, then the winner goes to everyone else after ab_hours.
+    subject_b = models.CharField(max_length=200, blank=True)
+    ab_pct = models.PositiveSmallIntegerField(default=0)
+    ab_hours = models.PositiveSmallIntegerField(default=4)
+    ab_metric = models.CharField(max_length=8, default="opens")
+    ab_winner = models.CharField(max_length=1, blank=True)
+    ab_test_sent_at = models.DateTimeField(null=True, blank=True)
+    resend_of = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="resends")
+    heartbeat_at = models.DateTimeField(null=True, blank=True)   # a sending worker's last sign of life
     sent_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -91,6 +142,13 @@ class Send(models.Model):
     bounced = models.BooleanField(default=False)
     complained = models.BooleanField(default=False)
     error = models.CharField(max_length=300, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    variant = models.CharField(max_length=1, blank=True)   # "a" or "b" in an A/B subject test
+    open_count = models.PositiveIntegerField(default=0)
+    click_count = models.PositiveIntegerField(default=0)
+    mail_app = models.CharField(max_length=30, blank=True)
+    device = models.CharField(max_length=20, blank=True)
+    machine_open = models.BooleanField(default=False)     # opened by Apple's privacy proxy, not a person
 
     class Meta:
         constraints = [
@@ -131,3 +189,13 @@ class Enrollment(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["automation", "person"], name="one_enrollment")]
+
+
+class Click(models.Model):
+    """Which link someone clicked (from SES click events), for the per-link report."""
+    send = models.ForeignKey(Send, on_delete=models.CASCADE, related_name="clicks")
+    url = models.URLField(max_length=2000)
+    at = models.DateTimeField()
+
+    class Meta:
+        indexes = [models.Index(fields=["send", "url"])]

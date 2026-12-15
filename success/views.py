@@ -162,3 +162,17 @@ def public(request, token):
     resp["X-Robots-Tag"] = "noindex, nofollow"
     resp["Referrer-Policy"] = "no-referrer"
     return resp
+
+
+@login_required
+def calendar(request, site_id=None):
+    """Writing and social posts together, so whoever looks after a client sees everything going out. Read-only here."""
+    from content import calendars
+    site = client = None
+    if site_id:
+        site, client = _client(site_id)
+        clients = [client]
+    else:
+        clients = list(Client.objects.exclude(main_site=None))
+    cal = calendars.build(request, clients, calendars.CONTENT_KINDS + calendars.SOCIAL_KINDS, movable=False)
+    return render(request, "success/calendar.html", {"site": site, "client": client, "all": not site_id, **cal})

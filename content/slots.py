@@ -92,13 +92,16 @@ def sync_client(client, months=None):
     return made
 
 
-def progress(client, month):
+def progress(client, month, kinds=None):
     """{commitment id: (done, total, what)} for the month: how the client's plan is being delivered."""
     plan = plans.plan_for(client, create=False)
     names = {c["id"]: c["what"] for c in (plan.commitments if plan else [])}
     end = month.replace(day=calendar.monthrange(month.year, month.month)[1])
     out = {}
-    for it in Item.objects.filter(client=client, due__gte=month, due__lte=end).exclude(commitment=""):
+    qs = Item.objects.filter(client=client, due__gte=month, due__lte=end).exclude(commitment="")
+    if kinds:
+        qs = qs.filter(kind__in=kinds)
+    for it in qs:
         d, t, w = out.get(it.commitment, (0, 0, names.get(it.commitment, it.get_kind_display())))
         out[it.commitment] = (d + int(it.is_done), t + 1, w)
     return out

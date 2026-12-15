@@ -1,0 +1,9 @@
+{% load qr_report %}<!DOCTYPE html><html><body style="margin:0;background:#f7f7f5;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#37352f">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:10px">
+<tr><td style="padding:28px 28px 8px"><p style="margin:0;color:#787774;font-size:13px">{{ d.agency|default:"Your marketing team" }}</p>
+<h1 style="margin:4px 0 0;font-size:22px">{{ d.client }}: {{ month|date:"F Y" }}</h1></td></tr>
+{% if note %}<tr><td style="padding:12px 28px 0"><div style="background:#f7f7f5;border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.55;white-space:pre-line">{{ note }}</div></td></tr>{% endif %}
+<tr><td style="padding:16px 28px 4px">{% for n in d.numbers|slice:":6" %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e9e9e7"><tr><td style="padding:9px 0;font-size:14px">{{ n.label }}</td><td align="right" style="padding:9px 0;font-size:15px"><b>{{ n|fmt }}</b>{% if n.change is not None %} <span style="color:{% if n.change >= 0 %}#2e7d4f{% else %}#c4554d{% endif %};font-size:13px">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span>{% endif %}</td></tr></table>{% endfor %}</td></tr>
+<tr><td style="padding:18px 28px 30px"><a href="{{ link }}" style="display:inline-block;background:#3b4fd6;color:#fff;text-decoration:none;padding:11px 18px;border-radius:7px;font-weight:600;font-size:15px">See the full report</a></td></tr>
+</table><p style="color:#9b9a97;font-size:12px">Questions? Just reply to this email.</p></td></tr></table></body></html>

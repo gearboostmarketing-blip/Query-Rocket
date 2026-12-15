@@ -67,11 +67,28 @@ def apply(event):
     suppress = None
     if kind == "Delivery":
         row.delivered = True
-    elif kind == "Open" and not row.opened_at:
-        row.opened_at = now
+    elif kind == "Open":
+        from .reporting import mail_app
+        app, device, machine = mail_app((event.get("open") or {}).get("userAgent", ""))
+        row.open_count += 1
+        if not row.opened_at:
+            row.opened_at = now
+            row.mail_app, row.device, row.machine_open = app, device, machine
+        elif row.machine_open and not machine:
+            # a person opened it after Apple's proxy did: it's a real open
+            row.mail_app, row.device, row.machine_open = app, device, False
     elif kind == "Click":
+        from .reporting import mail_app
         row.clicked_at = row.clicked_at or now
         row.opened_at = row.opened_at or now
+        row.click_count += 1
+        if row.machine_open or not row.mail_app:
+            app, device, _ = mail_app((event.get("click") or {}).get("userAgent", ""))
+            row.mail_app, row.device, row.machine_open = app or row.mail_app, device or row.device, False
+        link = str((event.get("click") or {}).get("link") or "")[:2000]
+        if link.startswith(("http://", "https://")):
+            from .models import Click
+            Click.objects.create(send=row, url=link, at=now)
     elif kind == "Bounce":
         if (event.get("bounce") or {}).get("bounceType") == "Permanent":
             row.bounced, suppress = True, Subscription.BOUNCED

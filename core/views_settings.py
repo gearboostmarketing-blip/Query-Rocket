@@ -486,7 +486,7 @@ def invite_accept(request, token):
     """Public page behind the emailed link: the new person picks their login."""
     from django.contrib.auth import login
     if request.user.is_authenticated:
-        return redirect("dashboard")
+        return redirect("home")
     inv = invites.find(token)
     if not inv or not inv.usable:
         state = "used" if inv and inv.accepted_at else "expired" if inv else "missing"
@@ -499,15 +499,21 @@ def invite_accept(request, token):
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         u = User.objects.create_user(d["username"], inv.email, d["password"], first_name=d["first_name"],
-                                     last_name=d["last_name"], is_staff=inv.is_staff)
+                                     last_name=d["last_name"], is_staff=inv.is_staff and not inv.client_id)
         inv.accepted_at, inv.user = timezone.now(), u
         inv.save(update_fields=["accepted_at", "user"])
-        areas.set_user_areas(u, inv.areas)
+        if inv.client_id:
+            from .models import ClientAccess
+            ClientAccess.objects.create(user=u, client=inv.client, can_edit=inv.client_can_edit,
+                                        invited_by=inv.invited_by.get_username() if inv.invited_by else "")
+            areas.set_user_areas(u, [])
+        else:
+            areas.set_user_areas(u, inv.areas)
         security.record(SecurityEvent.ACTION, request, username=u.username, actor=u.username,
                         detail=f"Joined from an invite ({inv.email})")
         login(request, u, backend="django.contrib.auth.backends.ModelBackend")
         messages.success(request, f"Welcome, {u.first_name or u.username}.")
-        return redirect("dashboard")
+        return redirect("home")
     return render(request, "core/invite_accept.html", {"state": "ok", "form": form, "invite": inv})
 
 

@@ -16,3 +16,6 @@ django-anymail>=12
 reportlab>=4.0
 mjml>=0.12
 boto3>=1.34
+Pillow>=11.0
+nh3>=0.3
+css-inline>=0.14

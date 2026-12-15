@@ -58,5 +58,20 @@ class ReviewRequest(models.Model):
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="review_requests")
     person = models.ForeignKey("data.Person", on_delete=models.CASCADE, related_name="review_requests")
     channel = models.CharField(max_length=10)  # email, text
+    lead = models.ForeignKey("crm.Lead", on_delete=models.SET_NULL, null=True, blank=True, related_name="review_requests")
     sent_at = models.DateTimeField(auto_now_add=True)
     sent_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+
+class ReviewSettings(models.Model):
+    """How a client asks for reviews, and what their website's reviews widget shows."""
+    DEFAULT = ("Hi {first_name}, thank you for choosing {business}! If you have a minute, a quick Google review would mean a lot "
+               "to us: {link}")
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="review_settings")
+    message = models.TextField(default=DEFAULT)
+    email_subject = models.CharField(max_length=150, default="Thank you from {business}")
+    widget_on = models.BooleanField(default=False)
+    widget_min_stars = models.PositiveSmallIntegerField(default=4)
+    widget_count = models.PositiveSmallIntegerField(default=6)
+    widget_pushed_at = models.DateTimeField(null=True, blank=True)
+    widget_error = models.CharField(max_length=300, blank=True)

@@ -1,0 +1,13 @@
+{% extends "portal/base.html" %}
+{% block title %}Calls{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Calls</h1><p class="sub">Calls to your tracking numbers, and where each caller found you.</p></div>
+  <div class="month-nav"><a class="btn btn-quiet{% if not show %} on{% endif %}" href="?">All</a><a class="btn btn-quiet{% if show == 'missed' %} on{% endif %}" href="?show=missed">Missed</a></div></div>
+<section class="panel">
+  {% for c in calls %}<div class="call-row"><span class="muted small" style="width:120px">{{ c.started_at|date:"M j, g:i a" }}</span><b>{% if c.lead %}<a href="{% url 'portal:lead' c.lead.id %}">{{ c.person.name|default:c.caller }}</a>{% else %}{{ c.person.name|default:c.caller }}{% endif %}</b>
+    <span class="badge-soft{% if c.missed %} bad{% elif c.first_time %} accent{% endif %}">{% if c.missed %}Missed{% elif c.first_time %}New caller{% else %}{{ c.seconds }}s{% endif %}</span>
+    <span class="muted small">{% if c.tracking %}{{ c.tracking.get_source_display }}{% endif %}</span>
+    {% if c.recording_sid %}<audio controls preload="none" src="{% url 'portal:recording' c.id %}"></audio>{% endif %}</div>
+  {% empty %}<p class="muted">No calls yet.</p>{% endfor %}
+</section>
+{% endblock %}

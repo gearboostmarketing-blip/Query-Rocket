@@ -31,6 +31,10 @@ def sync(link, days=35):
         link.rating, link.review_count = avg, total
         link.synced_at, link.error = timezone.now(), ""
         link.save(update_fields=["rating", "review_count", "synced_at", "error"])
+        from .models import ReviewSettings
+        if ReviewSettings.objects.filter(client=link.client, widget_on=True).exists():
+            from . import widget
+            widget.push(link.client)  # keep the website's reviews fresh
         return ""
     except GoogleError as exc:
         link.error = str(exc)[:1000]

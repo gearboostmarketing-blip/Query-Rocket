@@ -115,7 +115,7 @@ STORAGES = {
 }
 
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "dashboard"
+LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "login"
 
 if not DEBUG:
@@ -226,6 +226,7 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["report-drafts"] = {"task": "data.tasks_reports.make_report_drafts", "schedule": crontab(hour=6, minute=20)}
 CELERY_BEAT_SCHEDULE["success-digest"] = {"task": "success.tasks.morning_digest", "schedule": crontab(hour=7, minute=40)}
 CELERY_BEAT_SCHEDULE["social-due"] = {"task": "social.tasks.publish_due", "schedule": crontab(minute="*/5")}
 CELERY_BEAT_SCHEDULE["email-due"] = {"task": "mailrocket.tasks.every_few_minutes", "schedule": crontab(minute="*/5")}
@@ -244,3 +245,6 @@ CELERY_BEAT_SCHEDULE["weekly-index-check"] = {"task": "core.tasks_google.check_a
 CELERY_BEAT_SCHEDULE["monthly-speed-check"] = {"task": "core.tasks_google.check_all_speed", "schedule": crontab(hour=4, minute=50, day_of_month=2)}
 CELERY_BEAT_SCHEDULE["refresh-checklists"] = {"task": "core.tasks.refresh_checklists", "schedule": crontab(hour=6, minute=40)}
 CELERY_BEAT_SCHEDULE["monthly-reports"] = {"task": "core.tasks.build_monthly_reports", "schedule": crontab(hour=7, minute=10, day_of_month=1)}
+
+# Emails per second through Amazon SES (your account's "maximum send rate"; new accounts start at 14).
+SES_RATE = float(os.environ.get("SES_RATE", "10"))

@@ -24,6 +24,17 @@ class Item(models.Model):
     commitment = models.CharField(max_length=20, blank=True)     # the plan commitment this slot fulfils
     slot = models.CharField(max_length=20, blank=True)           # which occurrence (date) of that commitment
     published_url = models.URLField(max_length=1000, blank=True)
+    # Long-form writing (blog posts, pages, lead magnets) is kept as clean HTML from the editor; older items are Markdown.
+    body_format = models.CharField(max_length=4, default="md")
+    slug = models.SlugField(max_length=120, blank=True, allow_unicode=False)
+    excerpt = models.TextField(blank=True)
+    meta_title = models.CharField(max_length=120, blank=True)
+    meta_description = models.CharField(max_length=320, blank=True)
+    focus_keyword = models.CharField(max_length=100, blank=True)
+    categories = models.JSONField(default=list, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    featured = models.JSONField(default=dict, blank=True)          # {"id": WordPress attachment id, "url", "alt"}
+    link = models.URLField(max_length=1000, blank=True)            # social and Google posts: where the post sends people
     wp_post_id = models.PositiveIntegerField(null=True, blank=True)
     pdf_token = models.CharField(max_length=40, blank=True)      # lead magnets: the public download link's key
     updated_at = models.DateTimeField(auto_now=True)
@@ -56,3 +67,18 @@ class Meeting(models.Model):
 
     class Meta:
         ordering = ["first"]
+
+
+class Revision(models.Model):
+    """A saved version of a piece of writing. Kept so nothing typed is ever lost, and any version can be restored."""
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="revisions")
+    title = models.CharField(max_length=300, blank=True)
+    body = models.TextField(blank=True)
+    body_format = models.CharField(max_length=4, default="html")
+    words = models.PositiveIntegerField(default=0)
+    note = models.CharField(max_length=120, blank=True)    # "Autosave", "Saved", "AI draft", "Before restore"…
+    by = models.CharField(max_length=150, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at", "-id"]

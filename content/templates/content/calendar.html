@@ -4,14 +4,14 @@
 <div class="page-head">
   <div>
     <h1>{{ month|date:"F Y" }}</h1>
-    <p class="sub">{% if all %}Every client's content and meetings. {% endif %}Plan commitments fill in as slots to write; drag an item to move its day.{% if late %} <span class="warn-text">{{ late }} late.</span>{% endif %}</p>
+    <p class="sub">{% if all %}Every client's writing and meetings. {% endif %}Plan commitments fill in as slots to write; drag an item to move its day.{% if late %} <span class="warn-text">{{ late }} late.</span>{% endif %}</p>
   </div>
   <div class="month-nav">
     <a class="btn btn-quiet" href="?m={{ prev|date:'Y-n' }}">← {{ prev|date:"M" }}</a>
     <a class="btn btn-quiet" href="?m={{ next|date:'Y-n' }}">{{ next|date:"M" }} →</a>
     <a class="btn btn-quiet{% if request.GET.mine == '1' %} on{% endif %}" href="?m={{ month|date:'Y-n' }}{% if request.GET.mine != '1' %}&mine=1{% endif %}">Mine</a>
     {% if site %}<details class="add-lead"><summary class="btn">New</summary>
-      <form method="post" action="{% url 'content:new' site.id %}" class="form-grid">{% csrf_token %}
+      <form method="post" action="{{ new_url }}" class="form-grid">{% csrf_token %}
         <div class="field"><label>What</label><select name="kind">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
         <div class="field"><label>Due</label><input type="date" name="due" value="{% now 'Y-m-d' %}"></div>
         <div class="field" style="grid-column:1/-1"><label>Working title</label><input type="text" name="title" maxlength="300"></div>
@@ -25,32 +25,6 @@
   {% for p in progress %}<div class="bar-row wide"><span>{{ p.what }}</span><span class="health-bar"><span style="width:{{ p.pct }}%;background:{% if p.pct == 100 %}var(--good){% else %}var(--accent){% endif %}"></span></span><span class="num muted small">{{ p.done }} of {{ p.total }}</span></div>{% endfor %}
 </section>
 {% endif %}
-<div class="cal" data-cal>
-  <div class="cal-head"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
-  {% for w in weeks %}<div class="cal-week">
-    {% for d in w %}<div class="cal-day{% if not d.in %} out{% endif %}{% if d.today %} today{% endif %}" data-date="{{ d.date|date:'Y-m-d' }}">
-      <span class="cal-n">{{ d.date.day }}</span>
-      {% for t, m in d.meetings %}<span class="cal-meet" title="{{ m.client.name }}">{{ t|time:"g:i a" }} {{ m.title }}{% if all %} · {{ m.client.name }}{% endif %}</span>{% endfor %}
-      {% for i in d.items %}<a class="cal-item k-{{ i.kind }}{% if i.is_done %} done{% elif i.late %} late{% endif %}" href="{% url 'content:item' i.id %}" draggable="true" data-move="{% url 'content:move' i.id %}" title="{{ i.get_kind_display }}{% if i.assignee %} · {{ i.assignee.first_name|default:i.assignee.username }}{% endif %}">
-        {% if all %}<b>{{ i.client.name|truncatechars:14 }}</b> {% endif %}{{ i.title|default:i.get_kind_display|truncatechars:28 }}{% if i.platform %} · {{ i.platform|title }}{% endif %}</a>{% endfor %}
-    </div>{% endfor %}
-  </div>{% endfor %}
-</div>
-<p class="small muted cal-key">{% for k, l in kinds %}<span class="cal-item k-{{ k }}">{{ l }}</span>{% endfor %}</p>
+{% include "content/_calendar_grid.html" %}
 {% endblock %}
-{% block scripts %}
-<script>
-(function () {
-  var cal = document.querySelector("[data-cal]"), dragging = null, csrf = ((document.querySelector("[name=csrfmiddlewaretoken]") || {}).value) || (document.cookie.match(/csrftoken=([^;]+)/) || [])[1];
-  if (!cal) return;
-  cal.addEventListener("dragstart", function (e) { var a = e.target.closest("[data-move]"); if (a) { dragging = a; e.dataTransfer.effectAllowed = "move"; } });
-  cal.addEventListener("dragover", function (e) { if (dragging && e.target.closest(".cal-day")) e.preventDefault(); });
-  cal.addEventListener("drop", function (e) {
-    var day = e.target.closest(".cal-day"); if (!dragging || !day) return; e.preventDefault();
-    var fd = new FormData(); fd.append("due", day.getAttribute("data-date"));
-    fetch(dragging.getAttribute("data-move"), { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRFToken": csrf || "" } })
-      .then(function (r) { if (r.ok) { day.appendChild(dragging); window.qrToast && qrToast("Moved."); } else { window.qrToast && qrToast("Couldn't move it.", "error"); } dragging = null; });
-  });
-})();
-</script>
-{% endblock %}
+

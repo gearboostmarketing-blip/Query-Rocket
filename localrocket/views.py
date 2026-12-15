@@ -16,6 +16,7 @@ from core.models import GoogleAccount, Site
 from core.views_settings import staff_required
 
 from . import gbp, sync
+from . import asking, widget
 from .models import GbpDaily, GbpLink, Review, ReviewRequest
 
 REPLY_TOOL = {"name": "write_reply", "description": "A reply to a Google review, posted publicly by the business.",
@@ -150,43 +151,50 @@ def profile(request, site_id):
 @login_required
 @require_POST
 def ask_review(request, lead_id):
-    """Ask a won customer for a Google review, by email or text. Once per person."""
+    """Ask a won customer for a Google review, by email or text. A person decides; nobody is asked twice by accident."""
     from crm.models import Lead
-    from crm import leads as crm_leads
-    from crm.models import Activity, PhoneSettings, TrackingNumber
     lead = get_object_or_404(Lead.objects.select_related("person", "client"), id=lead_id)
-    p, client = lead.person, lead.client
-    back = redirect("crm:lead", lead_id=lead.id)
-    url = review_link(client)
-    if not url:
-        messages.error(request, "Link the client's Google Business Profile (Local → Profile) so there's a review link to send.")
-        return back
-    if ReviewRequest.objects.filter(person=p).exists() and request.POST.get("again") != "1":
-        messages.info(request, f"{p} was already asked for a review.")
-        return back
-    first = (p.name or "").split(" ")[0]
-    text = (f"Hi{(' ' + first) if first else ''}, thank you for choosing {client.name}! If you have a minute, a quick Google "
-            f"review would mean a lot to us: {url}")
-    channel = request.POST.get("channel", "email")
     try:
-        if channel == "text":
-            from crm import twilio
-            ps = PhoneSettings.objects.filter(client=client).first()
-            tn = TrackingNumber.objects.filter(client=client, active=True).first()
-            if not (p.phone and ps and ps.texting_registered and tn):
-                messages.error(request, "Texting needs their phone number, a tracking number, and registered texting (CRM → Setup).")
-                return back
-            twilio.send_text(tn.number, twilio.e164(p.phone), text)
-        else:
-            if not p.email:
-                messages.error(request, "There's no email address for them.")
-                return back
-            EmailMessage(f"Thank you from {client.name}", text, conf.get("DEFAULT_FROM_EMAIL"), [p.email],
-                         connection=conf.mail_connection()).send()
+        asking.ask(lead, "text" if request.POST.get("channel") == "text" else "email", request.user, again=request.POST.get("again") == "1")
+        messages.success(request, f"Asked {lead.person} for a review.")
+    except asking.CantAsk as exc:
+        messages.error(request, str(exc))
     except Exception as exc:
         messages.error(request, f"Couldn't send: {exc}")
-        return back
-    ReviewRequest.objects.create(client=client, person=p, channel=channel, sent_by=request.user)
-    crm_leads.log(p, Activity.TEXT if channel == "text" else Activity.EMAIL, "Asked for a Google review", lead=lead, by=request.user)
-    messages.success(request, f"Asked {p} for a review by {channel}.")
-    return back
+    nxt = request.POST.get("next", "")
+    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else reverse("crm:lead", args=[lead.id]))
+
+
+@login_required
+def review_requests(request, site_id):
+    site, client = _client(site_id)
+    s = asking.settings_for(client)
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do == "message":
+            msg = request.POST.get("message", "").strip()[:1000]
+            if "{link}" not in msg:
+                messages.error(request, "Keep {link} in the message: it's where the review link goes.")
+            else:
+                s.message, s.email_subject = msg, request.POST.get("email_subject", "").strip()[:150] or s.email_subject
+                s.save(update_fields=["message", "email_subject"])
+                messages.success(request, "Saved.")
+        elif do == "widget":
+            s.widget_on = request.POST.get("widget_on") == "1"
+            try:
+                s.widget_min_stars = max(1, min(5, int(request.POST.get("min_stars") or 4)))
+                s.widget_count = max(1, min(20, int(request.POST.get("count") or 6)))
+            except ValueError:
+                pass
+            s.save()
+            err = widget.push(client)
+            (messages.error if err else messages.success)(request, err or ("Reviews sent to the website. Add [query_rocket_reviews] to any page." if s.widget_on else "Widget off."))
+        return redirect("local:requests", site_id=site.id)
+    history = list(ReviewRequest.objects.filter(client=client).select_related("person", "sent_by").order_by("-sent_at")[:100])
+    for r in history:
+        r.review = asking.reviewed_after(r)
+    got = sum(1 for r in history if r.review)
+    return render(request, "localrocket/requests.html", {
+        "site": site, "client": client, "s": s, "queue": asking.to_ask(client), "history": history, "got": got,
+        "link": asking.link_for(client), "sample": asking.text_for(type("L", (), {"client": client, "person": type("P", (), {"name": "Mary Smith"})()})())[1] if asking.link_for(client) else "",
+    })

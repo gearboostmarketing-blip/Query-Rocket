@@ -92,6 +92,7 @@ SUBTABS = {
     "local": [
         ("site_local", "Map pack", False, ()),
         ("local:reviews", "Reviews", False, ()),
+        ("local:requests", "Review requests", False, ()),
         ("local:profile", "Google profile", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -99,6 +100,7 @@ SUBTABS = {
         ("data:dashboard", "Dashboard", False, ()),
         ("data:overview", "Website", False, ()),
         ("data:people", "People", False, ("data:person",)),
+        ("data:reports", "Client reports", False, ("data:report",)),
         ("data:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -108,14 +110,15 @@ SUBTABS = {
         ("site_checklist", "Checklist", False, ()),
     ],
     "social": [
+        ("social:calendar", "Calendar", False, ()),
         ("social:queue", "Posts", False, ()),
         ("social:accounts", "Accounts", False, ()),
-        ("content:calendar", "Calendar", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
     "success": [
         ("success:client", "Overview", False, ()),
         ("success:talk", "Conversations", False, ()),
+        ("success:client_calendar", "Calendar", False, ()),
         ("success:snapshots", "Share an update", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -138,7 +141,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:queue", "success": "success:client"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:calendar", "success": "success:client"}
 
 
 def area_of(url_name):
@@ -149,7 +152,7 @@ def area_of(url_name):
 
 # Pages anyone signed in can open, whatever areas they have: home, account, team, settings and owner tools.
 NEUTRAL_PAGES = {
-    "dashboard", "clients", "healthz", "manifest", "service_worker", "setup", "master_setup", "settings",
+    "home", "clients", "healthz", "manifest", "service_worker", "setup", "master_setup", "settings",
     "settings_test", "user_add", "user_remove", "user_edit", "user_restore", "user_delete", "invite_send",
     "invite_action", "invite_accept", "account", "learning", "lessons_find", "lesson_action", "login", "logout",
     "ops_health", "ops_health_check", "ops_security", "ops_security_action",
@@ -158,7 +161,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images", "report"}
 
 
 def user_keys(user):
@@ -167,10 +170,31 @@ def user_keys(user):
         return set()
     if user.is_superuser:
         return {a.key for a in AREAS if a.built}
+    if is_client_user(user):
+        return set()
     from .models import TeamAccess
     row = TeamAccess.objects.filter(user=user).only("areas").first()
     chosen = row.areas if row else DEFAULT_CLIENT_AREAS
     return {a.key for a in AREAS if a.key in set(chosen or [])}
+
+
+def is_client_user(user):
+    """People from a client's business: they only ever use the client portal."""
+    if not getattr(user, "is_authenticated", False) or user.is_staff or user.is_superuser:
+        return False
+    cached = getattr(user, "_qr_client_access", None)
+    if cached is None:
+        from .models import ClientAccess
+        cached = ClientAccess.objects.filter(user=user).select_related("client").first() or False
+        user._qr_client_access = cached
+    return bool(cached)
+
+
+def client_access(user):
+    return getattr(user, "_qr_client_access", None) if is_client_user(user) else None
+
+
+PORTAL_OPEN = {"login", "logout", "account", "invite_accept", "manifest", "service_worker", "healthz", "password_reset"}
 
 
 def page_area(match):

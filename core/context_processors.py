@@ -1,3 +1,4 @@
+from django.urls import reverse
 from django.db.models import Count, Q
 
 from .models import Fix, Lesson, Site
@@ -34,7 +35,7 @@ def nav(request):
         if not cs:
             continue
         main = c.main
-        nav_clients.append({"id": c.id, "name": c.name, "site_id": main.id, "site_ids": [x.id for x in cs],
+        nav_clients.append({"id": c.id, "client": c, "name": c.name, "site_id": main.id, "site_ids": [x.id for x in cs],
                             "domains": " ".join(x.domain for x in cs), "waiting": sum(waiting_by_site.get(x.id, 0) for x in cs)})
     claimed = {i for c in nav_clients for i in c["site_ids"]}
     for x in sites:
@@ -53,7 +54,28 @@ def nav(request):
     late = 0
     if "success" in live and "success" in user_areas:
         late = _success_badge()
-    return {"live_areas": live, "nav_leads_waiting": waiting, "nav_success": late,
+    from . import workspaces as ws
+    spaces, here = ws.for_user(request, live, user_areas)
+    jump = []
+    for c in nav_clients:
+        if not c.get("id"):
+            continue
+        keys = [k for k in areas.client_keys(c["client"], live) if k in user_areas]
+        links = []
+        for k in keys:
+            name = areas.AREA_HOME.get(k)
+            try:
+                links.append((areas.BY_KEY[k].label, reverse(name, args=[c["site_id"]])))
+            except Exception:
+                pass
+        jump.append({"name": c["name"], "domains": c["domains"], "links": links})
+    current_app = ws.app(here)
+    if areas.is_client_user(request.user):
+        return {"portal_user": areas.client_access(request.user), "app": ws.app("crm"), "user_areas": set(), "live_areas": live}
+    return {"live_areas": live, "nav_leads_waiting": waiting, "nav_success": late, "workspaces": spaces, "workspace": here, "jump_clients": jump,
+            "app": current_app, "apps": ws.apps_for(request.user, live, spaces),
+            "app_clients": ws.clients_in(here, request.user, live, nav_clients),
+            "app_items": next((w["items"] for w in spaces if w["key"] == here), []),
             "nav_billing": _billing_badge() if request.user.is_superuser else 0,
             "nav_sites": sites, "nav_clients": nav_clients, "user_areas": user_areas,
             "nav_waiting_by_site": waiting_by_site, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),

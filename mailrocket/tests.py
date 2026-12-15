@@ -14,7 +14,7 @@ from core.models import Agency, AppSettings, Client, Site, SiteConnector
 from data.ingest import find_or_create_person
 from data.models import Collector
 
-from . import events, hooks, render, sending, ses
+from . import doc as doc_mod, events, hooks, render, sending, ses
 from .models import Automation, AutomationStep, Campaign, Design, Enrollment, Send, SendingDomain, Settings, Subscription
 
 STATIC = {"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
@@ -208,12 +208,12 @@ class MailRocketTests(TestCase):
     def test_editor_test_send_and_send(self):
         self.person("a@example.com")
         c = self.campaign()
-        r = self.client.post(f"/email/campaigns/{c.id}/", {"subject": "Hello", "act": "add:button", "b_type": ["heading"], "b_text": ["Hi"],
-                                                            "b_label": [""], "b_url": [""], "b_src": [""], "b_alt": [""], "b_left": [""], "b_right": [""]})
+        doc = {"rows": [{"layout": "1", "cols": [{"blocks": [{"type": "heading", "html": "Hi"}, {"type": "button", "label": "Go", "url": "https://gcm.test"}]}]}]}
+        self.client.post(f"/email/campaigns/{c.id}/", {"subject": "Hello", "doc": json.dumps(doc)})
         c.design.refresh_from_db()
-        self.assertEqual([b["type"] for b in c.design.blocks], ["heading", "button"])
-        self.client.post(f"/email/campaigns/{c.id}/", {"do": "test"})
-        self.assertEqual(self.ses.sent[-1]["Destination"]["ToAddresses"], ["j@test.com"])
+        self.assertEqual([b["type"] for b in doc_mod.blocks(c.design.doc)], ["heading", "button"])
+        self.client.post(f"/email/campaigns/{c.id}/", {"do": "test", "test_to": "j@test.com, boss@test.com"})
+        self.assertEqual([m["Destination"]["ToAddresses"] for m in self.ses.sent[-2:]], [["j@test.com"], ["boss@test.com"]])
         self.assertTrue(self.ses.sent[-1]["Content"]["Simple"]["Subject"]["Data"].startswith("[Test]"))
         with mock.patch("mailrocket.tasks.send_campaign_task.delay") as d:
             self.client.post(f"/email/campaigns/{c.id}/", {"do": "send"})

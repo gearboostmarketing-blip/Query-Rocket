@@ -58,4 +58,38 @@
     {% endif %}
   {% endif %}
 </section>
+<section class="panel" id="alerts">
+  <div class="panel-head"><h2>New-lead alerts</h2><span class="muted small">Sent the moment a lead arrives, once per lead</span></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="alerts">
+    <div class="field" style="grid-column:1/-1"><label>Email these people</label><input name="emails" value="{{ alerts.emails|join:', ' }}" placeholder="owner@business.com, frontdesk@business.com"></div>
+    <div class="field" style="grid-column:1/-1"><label>Text these numbers</label><input name="texts" value="{{ alerts.texts|join:', ' }}" placeholder="+1 570 555 0100"><span class="help">Texts need a tracking number and registered texting.</span></div>
+    <label class="check"><input type="checkbox" name="portal_users" value="1"{% if not alerts or alerts.portal_users %} checked{% endif %}> Also email everyone from {{ client.name }} who has access</label>
+    <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+</section>
+<section class="panel" id="replies">
+  <div class="panel-head"><h2>Saved replies</h2><span class="muted small">One click on a lead fills them in</span></div>
+  {% for r in replies %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="do" value="reply_del"><input type="hidden" name="id" value="{{ r.id }}"><b>{{ r.title }}</b><span class="muted small">{{ r.body|truncatechars:90 }}{% if not r.client_id %} · every client{% endif %}</span><button class="btn btn-sm btn-quiet" type="submit">Remove</button></form>{% empty %}<p class="muted small">None yet.</p>{% endfor %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="reply_add">
+    <div class="field"><label>Name</label><input name="title" maxlength="80" placeholder="First reply" required></div>
+    <div class="field" style="grid-column:1/-1"><label>Message</label><textarea name="body" rows="3" required placeholder="Hi {first_name}, thanks for reaching out to {business}! When's a good time for a quick call?"></textarea></div>
+    {% if request.user.is_superuser %}<label class="check"><input type="checkbox" name="shared" value="1"> For every client</label>{% endif %}
+    <div class="form-actions"><button class="btn" type="submit">Add</button></div>
+  </form>
+</section>
+<section class="panel" id="portal">
+  <div class="panel-head"><h2>Access for {{ client.name }}</h2><span class="muted small">They sign in to see their own leads, follow-ups and calls. Nothing else.</span></div>
+  {% for a in portal_users %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="id" value="{{ a.id }}">
+    <b>{{ a.user.get_full_name|default:a.user.username }}</b><span class="muted small">{{ a.user.email }} · since {{ a.created_at|date:"M j, Y" }}{% if a.user.last_login %} · last in {{ a.user.last_login|timesince }} ago{% endif %}</span>
+    <label class="check small"><input type="checkbox" name="can_edit" value="1"{% if a.can_edit %} checked{% endif %} onchange="this.form.querySelector('[name=do]').value='portal_edit';this.form.submit()"> Can update leads</label>
+    <input type="hidden" name="do" value="portal_remove"><button class="btn btn-sm btn-quiet btn-danger" type="submit" onclick="this.form.querySelector('[name=do]').value='portal_remove';return confirm('Remove their access?')">Remove</button></form>
+  {% empty %}<p class="muted small">Nobody from {{ client.name }} has access yet.</p>{% endfor %}
+  {% for i in portal_invites %}<div class="call-row"><span>{{ i.email }}</span><span class="badge-soft">Invited {{ i.created_at|timesince }} ago</span></div>{% endfor %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="portal_invite">
+    <div class="field"><label>Their email</label><input type="email" name="email" required></div>
+    <div class="field"><label>Their name</label><input type="text" name="name"></div>
+    <label class="check"><input type="checkbox" name="can_edit" value="1" checked> Can update leads (stages, notes, follow-ups)</label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Send an invite</button></div>
+  </form>
+</section>
 {% endblock %}

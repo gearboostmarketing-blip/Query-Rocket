@@ -141,3 +141,34 @@ class Metric(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["client", "date", "source", "metric", "dim"], name="one_metric_per_day")]
         indexes = [models.Index(fields=["client", "source", "metric", "date"])]
+
+
+class ReportSettings(models.Model):
+    """What goes in a client's monthly marketing report, who gets it, and when the draft is made.
+    A draft is never sent on its own: a person reviews it and presses Send."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="report_settings")
+    sections = models.JSONField(default=list, blank=True)       # section keys in order (see data/report.py SECTIONS)
+    numbers = models.JSONField(default=list, blank=True)        # ["source:metric", …] for the headline numbers
+    recipients = models.TextField(blank=True)                   # comma separated
+    draft_day = models.PositiveSmallIntegerField(default=3)     # day of the month the draft is made (0 = only by hand)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Report(models.Model):
+    """One month's report for a client: numbers frozen when made, a note from the team, then sent."""
+    DRAFT, SENT = "draft", "sent"
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="marketing_reports")
+    month = models.DateField()
+    data = models.JSONField(default=dict)
+    note = models.TextField(blank=True)
+    status = models.CharField(max_length=6, default=DRAFT)
+    token = models.CharField(max_length=40, unique=True)
+    made_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    sent_by = models.CharField(max_length=150, blank=True)
+    sent_to = models.TextField(blank=True)
+    views = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-month"]
+        constraints = [models.UniqueConstraint(fields=["client", "month"], name="one_marketing_report_per_month")]

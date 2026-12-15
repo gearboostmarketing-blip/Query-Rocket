@@ -31,6 +31,9 @@ def ensure_lead(person, came_by, at=None, summary="", source="", medium="", valu
             source=source or person.first_source, medium=medium or person.first_medium,
             summary=summary[:2000], created_at=at, title=_title(person, summary),
             closed_at=at if stage in (Lead.WON, Lead.LOST) else None)
+    if stage == Lead.NEW:
+        from . import alerts
+        transaction.on_commit(lambda: alerts.queue(lead))
     return lead, True
 
 

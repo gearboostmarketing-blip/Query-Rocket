@@ -5,21 +5,22 @@ import json
 from django.conf import settings as dj_settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import models
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from core import conf, security
+from core import conf, security, wp_images
 from core.crypto import encrypt
 from core.models import AppSettings, Site
 from core.views_settings import staff_required
 from data.ingest import find_or_create_person, norm_email
 
-from . import events, render as rnd, sending, ses
+from . import builder, doc as rdoc, events, render as rnd, sending, ses
 from .models import Automation, AutomationStep, Campaign, Design, Send, SendingDomain, Settings, Subscription
 
 
@@ -36,39 +37,19 @@ def _client(site_id):
 
 # ------------------------------------------------------------------ the block editor (campaigns and automation steps)
 
-def blocks_from_post(post):
-    types = post.getlist("b_type")
-    cols = {f: post.getlist(f"b_{f}") for f in ("text", "label", "url", "src", "alt", "left", "right")}
-    out = []
-    for i, t in enumerate(types):
-        if t not in dict(rnd.BLOCK_TYPES):
-            continue
-        b = {"type": t}
-        for f in rnd.FIELDS[t]:
-            vals = cols.get(f, [])
-            b[f] = (vals[i] if i < len(vals) else "")[:5000]
-        out.append(b)
-    return out
-
-
-def edit_design(design, post):
-    """Apply the editor's form to a design: fields, then one action (add, move, delete). Returns a message or ""."""
-    design.subject = post.get("subject", design.subject)[:200]
-    design.preheader = post.get("preheader", design.preheader)[:200]
-    blocks = blocks_from_post(post) if "b_type" in post else list(design.blocks or [])
-    act = post.get("act", "")
-    kind, _, arg = act.partition(":")
-    if kind == "add" and arg in dict(rnd.BLOCK_TYPES):
-        blocks.append({"type": arg, **{f: "" for f in rnd.FIELDS[arg]}})
-    elif kind in ("up", "down", "del") and arg.isdigit() and int(arg) < len(blocks):
-        i = int(arg)
-        if kind == "del":
-            blocks.pop(i)
-        elif kind == "up" and i > 0:
-            blocks[i - 1], blocks[i] = blocks[i], blocks[i - 1]
-        elif kind == "down" and i < len(blocks) - 1:
-            blocks[i + 1], blocks[i] = blocks[i], blocks[i + 1]
-    design.blocks = blocks[:40]
+def edit_design(design, post, user=None):
+    """Apply the builder's fields from a page form (the builder also autosaves on its own)."""
+    if "subject" in post:
+        design.subject = post.get("subject", "")[:200]
+    if "preheader" in post:
+        design.preheader = post.get("preheader", "")[:200]
+    if post.get("doc"):
+        try:
+            design.doc = rdoc.clean(json.loads(post["doc"]))
+        except ValueError:
+            pass
+    if user:
+        design.updated_by = user.get_username()
     design.save()
 
 
@@ -87,11 +68,18 @@ def home(request, site_id):
     subs = Subscription.objects.filter(client=client)
     counts = {r["status"]: r["n"] for r in subs.values("status").annotate(n=Count("id"))}
     camps = list(Campaign.objects.filter(client=client).select_related("design")[:20])
+    from .reporting import summary
     for c in camps:
-        agg = c.sends.aggregate(n=Count("id", filter=~Q(sent_at=None)), o=Count("id", filter=~Q(opened_at=None)), k=Count("id", filter=~Q(clicked_at=None)))
-        c.n, c.open_pct, c.click_pct = agg["n"], round(100 * agg["o"] / agg["n"]) if agg["n"] else None, round(100 * agg["k"] / agg["n"]) if agg["n"] else None
+        agg = summary(c.sends.all())
+        c.n = agg["sent"]
+        c.open_pct, c.click_pct = (round(agg["real_open_pct"]), round(agg["click_pct"])) if agg["sent"] else (None, None)
     ok, why = sending.health(client)
-    return render(request, "mailrocket/home.html", {
+    from . import reporting
+    growth = reporting.list_growth(client, 12)
+    top = max([g["total"] for g in growth] or [0]) or 1
+    for g in growth:
+        g["pct"] = round(100 * g["total"] / top)
+    return render(request, "mailrocket/home.html", {"growth": growth,
         "site": site, "client": client, "st": st, "counts": counts, "camps": camps, "ok": ok, "why": why,
         "autos": Automation.objects.filter(client=client).annotate(n=Count("enrollments")),
         "domains": SendingDomain.objects.filter(client=client), "configured": ses.configured(),
@@ -120,6 +108,22 @@ def setup(request, site_id):
             st.postal_address = request.POST.get("postal_address", "").strip()[:300]
             st.save(update_fields=["postal_address"])
             messages.success(request, "Saved.")
+        elif do == "brand":
+            from .models import Brand
+            b, _ = Brand.objects.get_or_create(client=client)
+            b.logo = rdoc.safe_url(request.POST.get("logo", ""), allow_merge=False)
+            try:
+                b.logo_wp_id = int(request.POST.get("logo_wp_id") or 0)
+            except ValueError:
+                b.logo_wp_id = 0
+            accent = request.POST.get("accent", "")
+            b.style = rdoc.clean_style({"link": accent, "button": accent, "text": request.POST.get("text"), "heading": request.POST.get("heading"),
+                                        "bg": request.POST.get("bg"), "font": request.POST.get("font"), "radius": request.POST.get("radius")})
+            b.social = [{"net": k, "url": rdoc.safe_url(request.POST.get(f"social_{k}", ""), allow_merge=False)}
+                        for k, _ in rdoc.NETWORKS if rdoc.safe_url(request.POST.get(f"social_{k}", ""), allow_merge=False)]
+            b.review_url = rdoc.safe_url(request.POST.get("review_url", ""), allow_merge=False)
+            b.save()
+            messages.success(request, "Brand saved. New emails start with it; in an existing email use Style → Use the brand's style.")
         elif do == "unpause":
             st.paused, st.paused_reason = False, ""
             st.save(update_fields=["paused", "paused_reason"])
@@ -156,8 +160,14 @@ def setup(request, site_id):
             else:
                 d.delete()
         return redirect("email:setup", site_id=site.id)
+    from .models import Brand
+    brand = Brand.objects.filter(client=client).first()
+    bstyle = rdoc.clean_style(brand.style if brand else {})
+    social = {l["net"]: l["url"] for l in (brand.social if brand else [])}
     return render(request, "mailrocket/setup.html", {"site": site, "client": client, "st": st, "configured": ses.configured(),
-                                                     "domains": SendingDomain.objects.filter(client=client)})
+                                                     "domains": SendingDomain.objects.filter(client=client), "brand": brand, "bstyle": bstyle,
+                                                     "networks": [(k, l, social.get(k, "")) for k, l in rdoc.NETWORKS], "fonts": list(rdoc.FONTS),
+                                                     "images_ready": bool(site) and wp_images.ready(site)})
 
 
 @login_required
@@ -202,10 +212,18 @@ def subscribers(request, site_id):
 @require_POST
 def campaign_new(request, site_id):
     site, client = _client(site_id)
-    design = Design.objects.create(subject="", blocks=rnd.STARTER)
+    design = Design.objects.create(subject="", doc=rdoc.starter("blank", builder.brand_dict(client)))
     c = Campaign.objects.create(client=client, name=request.POST.get("name", "").strip()[:200] or "New email", design=design,
                                 domain=SendingDomain.objects.filter(client=client, status=SendingDomain.VERIFIED).first())
     return redirect("email:campaign", campaign_id=c.id)
+
+
+def _parse_when(raw):
+    from datetime import datetime
+    try:
+        return timezone.make_aware(datetime.fromisoformat(raw))
+    except (ValueError, TypeError):
+        return None
 
 
 @login_required
@@ -213,31 +231,62 @@ def campaign(request, campaign_id):
     from .tasks import send_campaign_task
     c = get_object_or_404(Campaign.objects.select_related("client", "design", "domain"), id=campaign_id)
     client, site = c.client, c.client.main
+    editable = c.status in (Campaign.DRAFT, Campaign.SCHEDULED)
     if request.method == "POST":
         do = request.POST.get("do", "save")
-        if c.status in (Campaign.DRAFT, Campaign.SCHEDULED):
-            edit_design(c.design, request.POST)
-            c.name = request.POST.get("name", c.name)[:200]
+        if editable:
+            edit_design(c.design, request.POST, request.user)
+            c.name = request.POST.get("name", c.name)[:200] or c.name
             if request.POST.get("audience") in dict(Campaign.AUDIENCES):
                 c.audience = request.POST["audience"]
             c.tag = request.POST.get("tag", c.tag)[:60]
+            if "rules" in request.POST:
+                try:
+                    c.rules = sending.clean_rules(json.loads(request.POST.get("rules") or "[]"))
+                except ValueError:
+                    pass
             did = request.POST.get("domain")
             if did:
                 c.domain = SendingDomain.objects.filter(id=did, client=client).first()
+            c.subject_b = request.POST.get("subject_b", c.subject_b)[:200] if request.POST.get("ab") == "1" else ""
+            try:
+                c.ab_pct = max(10, min(50, int(request.POST.get("ab_pct") or 20))) if c.subject_b else 0
+                c.ab_hours = max(1, min(48, int(request.POST.get("ab_hours") or 4)))
+            except ValueError:
+                pass
+            c.ab_metric = "clicks" if request.POST.get("ab_metric") == "clicks" else "opens"
             c.save()
         if do == "test":
-            if not request.user.email:
-                messages.error(request, "Add your email on your Account page first.")
+            to = [e.strip() for e in (request.POST.get("test_to") or request.user.email or "").replace(";", ",").split(",") if e.strip()][:5]
+            from django.core.validators import validate_email
+            try:
+                for e in to:
+                    validate_email(e)
+            except Exception:
+                to = []
+            if not to:
+                messages.error(request, "Enter up to 5 email addresses for the test, separated by commas.")
             elif not c.domain or c.domain.status != SendingDomain.VERIFIED:
                 messages.error(request, "Pick a verified sending domain first.")
             else:
                 st, _ = Settings.objects.get_or_create(client=client)
-                subject, html, text = rnd.render(c.design, {"first_name": request.user.first_name}, client.name, st.postal_address, base_url(request))
-                try:
-                    ses.send(f"{c.domain.from_name or client.name} <{c.domain.from_address}>", request.user.email, "[Test] " + subject, html, text, base_url(request))
-                    messages.success(request, f"Test sent to {request.user.email}.")
-                except Exception as exc:
-                    messages.error(request, f"Couldn't send the test: {exc}")
+                ctx = {"first_name": request.user.first_name, "name": request.user.get_full_name(), "email": to[0], "business": client.name,
+                       "website": site.url if site else ""}
+                compiled = rnd.compile_design(c.design, client.name, st.postal_address)
+                sent = []
+                for i, addr in enumerate(to):
+                    variants = [("", None)] + ([(" B", c.subject_b)] if c.subject_b else [])
+                    for label, subj in variants:
+                        comp = (subj,) + tuple(compiled[1:]) if subj else compiled
+                        subject, html, text = rnd.personalize(comp, ctx, base_url(request))
+                        try:
+                            ses.send(f"{c.domain.from_name or client.name} <{c.domain.from_address}>", addr, f"[Test{label}] " + subject, html, text,
+                                     base_url(request), reply_to=c.domain.reply_to)
+                            sent.append(addr)
+                        except Exception as exc:
+                            messages.error(request, f"Couldn't send the test to {addr}: {exc}")
+                if sent:
+                    messages.success(request, f"Test sent to {', '.join(sorted(set(sent)))}.")
         elif do in ("send", "schedule"):
             ok, why = sending.health(client)
             if not request.user.is_staff:
@@ -248,33 +297,72 @@ def campaign(request, campaign_id):
                 messages.error(request, "Add a subject line.")
             elif not c.domain or c.domain.status != SendingDomain.VERIFIED:
                 messages.error(request, "Pick a verified sending domain first.")
+            elif not list(rdoc.blocks(rdoc.of(c.design))):
+                messages.error(request, "The email is empty.")
+            elif c.audience == "custom" and not c.rules:
+                messages.error(request, "Add at least one rule for a custom audience.")
             elif do == "schedule":
-                from datetime import datetime
-                try:
-                    c.send_at = timezone.make_aware(datetime.fromisoformat(request.POST.get("send_at", "")))
-                    c.status, c.approved_by = Campaign.SCHEDULED, request.user
+                when = _parse_when(request.POST.get("send_at", ""))
+                if not when or when < timezone.now():
+                    messages.error(request, "Pick a date and time in the future.")
+                else:
+                    c.send_at, c.status, c.approved_by = when, Campaign.SCHEDULED, request.user
                     c.save(update_fields=["send_at", "status", "approved_by"])
-                    messages.success(request, f"Scheduled for {timezone.localtime(c.send_at):%b %-d at %-I:%M %p}.")
-                except ValueError:
-                    messages.error(request, "Pick a date and time.")
+                    security.action(request, f"Email: scheduled campaign {c.name} for {client.name}")
+                    messages.success(request, f"Scheduled for {timezone.localtime(c.send_at):%a %b %-d at %-I:%M %p}.")
             else:
-                c.approved_by, c.status = request.user, Campaign.SENDING
-                c.save(update_fields=["approved_by", "status"])
+                c.approved_by, c.status, c.heartbeat_at = request.user, Campaign.SENDING, timezone.now()
+                c.save(update_fields=["approved_by", "status", "heartbeat_at"])
                 send_campaign_task.delay(c.id, base_url(request))
                 security.action(request, f"Email: sent campaign {c.name} for {client.name}")
-                messages.success(request, "Sending now. Numbers fill in as people open it.")
+                messages.success(request, "Sending now." + (f" First the A/B test to {c.ab_pct}%; the winner goes to everyone else after {c.ab_hours} hours." if c.subject_b else "")
+                                 + " Numbers fill in as people open it.")
+        elif do == "unschedule" and c.status == Campaign.SCHEDULED:
+            c.status, c.send_at = Campaign.DRAFT, None
+            c.save(update_fields=["status", "send_at"])
+            messages.success(request, "Back to a draft. Nothing was sent.")
         elif do == "stop" and c.status in (Campaign.SENDING, Campaign.SCHEDULED):
             c.status = Campaign.STOPPED
             c.save(update_fields=["status"])
             messages.success(request, "Stopped. Anyone already sent to keeps theirs; nobody else gets it.")
         return redirect("email:campaign", campaign_id=c.id)
     stats = c.sends.aggregate(n=Count("id", filter=~Q(sent_at=None)), d=Count("id", filter=Q(delivered=True)), o=Count("id", filter=~Q(opened_at=None)),
-                              k=Count("id", filter=~Q(clicked_at=None)), b=Count("id", filter=Q(bounced=True)), x=Count("id", filter=Q(complained=True)))
+                              k=Count("id", filter=~Q(clicked_at=None)), b=Count("id", filter=Q(bounced=True)), x=Count("id", filter=Q(complained=True)),
+                              f=Count("id", filter=Q(sent_at=None, attempts__gte=sending.MAX_ATTEMPTS)))
+    if stats["n"]:
+        stats["open_pct"] = round(100 * stats["o"] / stats["n"])
+        stats["click_pct"] = round(100 * stats["k"] / stats["n"])
+        stats["ctor"] = round(100 * stats["k"] / stats["o"]) if stats["o"] else 0
+        stats["unsubs"] = Subscription.objects.filter(client=client, status=Subscription.UNSUBSCRIBED, person__email_sends__campaign=c,
+                                                      changed_at__gte=c.sent_at or c.created_at).count()
+    from .models import Click
+    links = list(Click.objects.filter(send__campaign=c).values("url").annotate(people=Count("send", distinct=True), n=Count("id")).order_by("-people")[:15])
+    ab = sending.ab_result(c) if c.subject_b and c.ab_test_sent_at else None
+    from .models import Campaign as C
     return render(request, "mailrocket/campaign.html", {
-        "site": site, "client": client, "c": c, "design": c.design, "editable": c.status in (Campaign.DRAFT, Campaign.SCHEDULED),
+        "site": site, "client": client, "c": c, "design": c.design, "editable": editable,
         "audiences": Campaign.AUDIENCES, "domains": SendingDomain.objects.filter(client=client, status=SendingDomain.VERIFIED),
-        "audience_n": len(sending.audience(c)), "stats": stats, "block_types": rnd.BLOCK_TYPES, "preview": preview_html(c.design, client),
+        "audience_n": len(sending.audience(c)), "stats": stats, "links": links, "ab": ab, "rules_def": sending.RULES,
+        "rules_json": json.dumps(c.rules or []), "past": C.objects.filter(client=client).exclude(id=c.id).exclude(sent_at=None).order_by("-sent_at")[:30],
+        "tags": sorted({t for tags in Subscription.objects.filter(client=client).values_list("tags", flat=True) for t in (tags or [])}),
+        **builder_context(c.design, client, site),
     })
+
+
+@login_required
+@require_POST
+def campaign_resend(request, campaign_id):
+    """A copy for the people who didn't open it, with a new subject. A draft, so someone reviews it first."""
+    from .models import Design
+    c = get_object_or_404(Campaign.objects.select_related("client", "design"), id=campaign_id)
+    if c.status != Campaign.SENT:
+        messages.error(request, "Only a sent campaign can be resent.")
+        return redirect("email:campaign", campaign_id=c.id)
+    d = Design.objects.create(subject=c.design.subject, preheader=c.design.preheader, doc=rdoc.of(c.design))
+    copy = Campaign.objects.create(client=c.client, name=f"{c.name} (to people who didn't open)"[:200], design=d, domain=c.domain,
+                                   audience=c.audience, tag=c.tag, rules=c.rules, resend_of=c)
+    messages.success(request, "Made a copy for the people who didn't open it. Give it a fresh subject line, then send it.")
+    return redirect("email:campaign", campaign_id=copy.id)
 
 
 @login_required
@@ -285,7 +373,8 @@ def automations(request, site_id):
             a = Automation.objects.create(client=client, name=request.POST.get("name", "").strip()[:200] or "Welcome series",
                                           trigger=request.POST.get("trigger") if request.POST.get("trigger") in dict(Automation.TRIGGERS) else "signup",
                                           domain=SendingDomain.objects.filter(client=client, status=SendingDomain.VERIFIED).first())
-            AutomationStep.objects.create(automation=a, order=0, wait_days=0, design=Design.objects.create(subject="Welcome!", blocks=rnd.STARTER))
+            AutomationStep.objects.create(automation=a, order=0, wait_days=0, design=Design.objects.create(
+                subject="Welcome!", doc=rdoc.starter("welcome", builder.brand_dict(client))))
             return redirect("email:automation", automation_id=a.id)
     return render(request, "mailrocket/automations.html", {"site": site, "client": client, "triggers": Automation.TRIGGERS,
                                                            "autos": Automation.objects.filter(client=client).annotate(n=Count("enrollments"))})
@@ -319,7 +408,7 @@ def automation(request, automation_id):
             a.active = False
         a.save()
         if step:
-            edit_design(step.design, request.POST)
+            edit_design(step.design, request.POST, request.user)
             try:
                 step.wait_days = max(0, min(365, int(request.POST.get("wait_days", step.wait_days))))
             except ValueError:
@@ -327,15 +416,22 @@ def automation(request, automation_id):
             step.save(update_fields=["wait_days"])
         if do == "add_step":
             step = AutomationStep.objects.create(automation=a, order=len(steps), wait_days=3,
-                                                 design=Design.objects.create(subject="", blocks=rnd.STARTER))
+                                                 design=Design.objects.create(subject="", doc=rdoc.starter("blank", builder.brand_dict(client))))
         elif do == "del_step" and step and len(steps) > 1:
+            from .models import Enrollment
+            idx = [s_.id for s_ in steps].index(step.id)
             step.design.delete()
+            # People part-way through keep their place: anyone due a later email moves back by one.
+            Enrollment.objects.filter(automation=a, finished_at=None, next_step__gt=idx).update(next_step=models.F("next_step") - 1)
+            for i, s_ in enumerate(a.steps.all()):
+                if s_.order != i:
+                    AutomationStep.objects.filter(id=s_.id).update(order=i)
             step = None
         return redirect(reverse("email:automation", args=[a.id]) + (f"?step={step.id}" if step else ""))
     return render(request, "mailrocket/automation.html", {
         "site": site, "client": client, "a": a, "steps": steps, "step": step, "design": step.design if step else None,
         "triggers": Automation.TRIGGERS, "domains": SendingDomain.objects.filter(client=client, status=SendingDomain.VERIFIED),
-        "block_types": rnd.BLOCK_TYPES, "preview": preview_html(step.design, client) if step else "",
+        **(builder_context(step.design, client, site) if step else {}),
         "sent": Send.objects.filter(step__automation=a).exclude(sent_at=None).count(),
     })
 
@@ -373,3 +469,220 @@ def ses_events(request):
     except ValueError:
         return HttpResponse("ignored")
     return HttpResponse(events.apply(inner))
+
+
+# ------------------------------------------------------------------ the email builder's endpoints (JSON)
+
+def _design_for(request, design_id):
+    from .models import Design
+    design = get_object_or_404(Design, id=design_id)
+    client = builder.client_of(design)
+    if client is None:
+        raise Http404
+    return design, client
+
+
+def _json(request):
+    try:
+        return json.loads(request.body or b"{}")
+    except ValueError:
+        return {}
+
+
+@login_required
+@require_POST
+def design_save(request, design_id):
+    design, client = _design_for(request, design_id)
+    if not builder.editable(design):
+        return JsonResponse({"error": "This email has started sending, so it can't change."}, status=409)
+    data = _json(request)
+    version = data.get("version") or ""
+    if design.updated_at and version and design.updated_at.isoformat() != version and design.updated_by != request.user.get_username():
+        return JsonResponse({"conflict": True, "by": design.updated_by,
+                             "at": timezone.localtime(design.updated_at).strftime("%-I:%M %p")}, status=409)
+    if "doc" in data:
+        design.doc = rdoc.clean(data["doc"])
+    if "subject" in data:
+        design.subject = str(data["subject"])[:200]
+    if "preheader" in data:
+        design.preheader = str(data["preheader"])[:200]
+    design.updated_by = request.user.get_username()
+    design.save()
+    return JsonResponse({"ok": True, "version": design.updated_at.isoformat(), "saved_at": timezone.localtime(design.updated_at).strftime("%-I:%M %p")})
+
+
+@login_required
+@require_POST
+def design_preview(request, design_id):
+    """Render exactly what would be sent (desktop or phone width is the browser's job), plus the checks."""
+    from types import SimpleNamespace
+    design, client = _design_for(request, design_id)
+    data = _json(request)
+    d = rdoc.clean(data["doc"]) if "doc" in data else rdoc.of(design)
+    subject = str(data.get("subject", design.subject))[:200]
+    pre = str(data.get("preheader", design.preheader))[:200]
+    st, _ = Settings.objects.get_or_create(client=client)
+    ctx = {"first_name": "Mary", "last_name": "Smith", "name": "Mary Smith", "email": "mary@example.com", "business": client.name,
+           "website": client.main.url if client.main else ""}
+    sid = data.get("as")
+    if sid:
+        sub = Subscription.objects.filter(id=sid, client=client).select_related("person").first()
+        if sub:
+            ctx = sending.context(sub.person, client)
+    fake = SimpleNamespace(doc=d, blocks=[], subject=subject, preheader=pre)
+    compiled = rnd.compile_design(fake, client.name, st.postal_address or "[postal address: add it in Email → Setup]")
+    subj, html, text = rnd.personalize(compiled, ctx, "#unsubscribe")
+    checks = builder.subject_checks(subject, pre) + builder.content_checks(d, html)
+    if not st.postal_address:
+        checks.insert(0, ("bad", "Add the business's postal address in Email → Setup. Every marketing email must show one."))
+    if data.get("links"):
+        checks += builder.link_checks(d)
+    return JsonResponse({"subject": subj, "preheader": rnd.merge(pre, ctx), "html": html, "text": text, "kb": round(len(html.encode()) / 1024),
+                         "checks": [{"state": s, "msg": m} for s, m in checks]})
+
+
+@login_required
+def design_templates(request, design_id):
+    from .models import SavedTemplate
+    design, client = _design_for(request, design_id)
+    if request.method == "POST":
+        if not builder.editable(design):
+            return JsonResponse({"error": "This email has started sending, so it can't change."}, status=409)
+        data = _json(request)
+        if data.get("saved"):
+            t = get_object_or_404(SavedTemplate, Q(client=client) | Q(client=None), id=data["saved"])
+            return JsonResponse({"doc": rdoc.clean(t.doc), "subject": t.subject, "preheader": t.preheader})
+        key = data.get("starter", "blank")
+        if key not in dict((k, l) for k, l, _ in rdoc.STARTERS):
+            return JsonResponse({"error": "Unknown template."}, status=400)
+        return JsonResponse({"doc": rdoc.starter(key, builder.brand_dict(client))})
+    saved = SavedTemplate.objects.filter(Q(client=client) | Q(client=None))
+    return JsonResponse({"starters": [{"key": k, "name": l, "about": a} for k, l, a in rdoc.STARTERS],
+                         "saved": [{"id": t.id, "name": t.name, "shared": t.client_id is None, "by": t.created_by} for t in saved]})
+
+
+@login_required
+@require_POST
+def template_save(request, design_id):
+    from .models import SavedTemplate
+    design, client = _design_for(request, design_id)
+    data = _json(request)
+    name = str(data.get("name", "")).strip()[:120]
+    if not name:
+        return JsonResponse({"error": "Give it a name."}, status=400)
+    shared = bool(data.get("shared")) and request.user.is_staff
+    t = SavedTemplate.objects.create(client=None if shared else client, name=name, subject=design.subject, preheader=design.preheader,
+                                     doc=rdoc.of(design), created_by=request.user.get_username())
+    return JsonResponse({"id": t.id, "name": t.name, "shared": shared})
+
+
+@login_required
+@require_POST
+def section_save(request, design_id):
+    from .models import SavedSection
+    design, client = _design_for(request, design_id)
+    data = _json(request)
+    name = str(data.get("name", "")).strip()[:120]
+    row = rdoc.clean_row(data.get("row"))
+    if not name or not row:
+        return JsonResponse({"error": "Give the section a name."}, status=400)
+    shared = bool(data.get("shared")) and request.user.is_staff
+    s = SavedSection.objects.create(client=None if shared else client, name=name, row=row, created_by=request.user.get_username())
+    return JsonResponse({"id": s.id, "name": s.name, "row": s.row, "shared": shared})
+
+
+def builder_context(design, client, site):
+    from .models import SavedSection
+    st, _ = Settings.objects.get_or_create(client=client)
+    sections = [{"id": s.id, "name": s.name, "row": s.row, "shared": s.client_id is None}
+                for s in SavedSection.objects.filter(Q(client=client) | Q(client=None))]
+    images_site = site.id if site and wp_images.ready(site) else None
+    return {
+        "builder": {
+            "design": design.id, "doc": rdoc.of(design), "subject": design.subject, "preheader": design.preheader,
+            "version": design.updated_at.isoformat() if design.updated_at else "", "site": images_site,
+            "brand": builder.brand_dict(client), "sections": sections, "mergeTags": rnd.TAGS,
+            "footer": f"{client.name} · {st.postal_address or '[postal address]'} · Unsubscribe",
+            "editable": builder.editable(design), "fresh": not design.updated_by,
+            "urls": {"save": reverse("email:design_save", args=[design.id]), "preview": reverse("email:design_preview", args=[design.id]),
+                     "templates": reverse("email:design_templates", args=[design.id]), "saveTemplate": reverse("email:template_save", args=[design.id]),
+                     "saveSection": reverse("email:section_save", args=[design.id])},
+        },
+    }
+
+
+# ------------------------------------------------------------------ reports
+
+SHOWS = [("all", "Everyone"), ("opened", "Opened"), ("clicked", "Clicked"), ("not_opened", "Didn't open"), ("bounced", "Bounced"), ("spam", "Marked as spam")]
+
+
+@login_required
+def campaign_report(request, campaign_id):
+    from types import SimpleNamespace
+    from . import reporting
+    c = get_object_or_404(Campaign.objects.select_related("client", "design"), id=campaign_id)
+    client, site = c.client, c.client.main
+    show = request.GET.get("show", "all")
+    if request.method == "POST" and request.POST.get("do") == "tag":
+        tag = " ".join(request.POST.get("tag", "").split())[:60]
+        if tag:
+            people = list(reporting.recipients(c, request.POST.get("show", "all")).values_list("person_id", flat=True))
+            n = 0
+            for sub in Subscription.objects.filter(client=client, person_id__in=people):
+                if tag.lower() not in [t.lower() for t in sub.tags or []]:
+                    sub.tags = (sub.tags or []) + [tag]
+                    sub.save(update_fields=["tags"])
+                    n += 1
+            messages.success(request, f"Tagged {n} subscriber{'s' if n != 1 else ''} “{tag}”. Send them a follow-up with a campaign to that tag.")
+        return redirect(reverse("email:report", args=[c.id]) + f"?show={request.POST.get('show', 'all')}")
+    rows = reporting.recipients(c, show)
+    if request.GET.get("format") == "csv":
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="{c.name[:40]} - {show}.csv"'
+        w = csv.writer(resp)
+        w.writerow(["Name", "Email", "Sent", "Opened", "Clicked", "Clicks", "Mail app", "Device", "Bounced", "Spam"])
+        for s in rows[:50000]:
+            w.writerow([s.person.name, s.person.email, s.sent_at and timezone.localtime(s.sent_at).strftime("%Y-%m-%d %H:%M"),
+                        s.opened_at and timezone.localtime(s.opened_at).strftime("%Y-%m-%d %H:%M"),
+                        s.clicked_at and timezone.localtime(s.clicked_at).strftime("%Y-%m-%d %H:%M"), s.click_count, s.mail_app, s.device,
+                        "yes" if s.bounced else "", "yes" if s.complained else ""])
+        return resp
+    r = reporting.campaign(c)
+    peak = max([h["opens"] + h["clicks"] for h in r["hours"]] or [0]) or 1
+    for h in r["hours"]:
+        h["o_pct"], h["c_pct"] = round(100 * h["opens"] / peak), round(100 * h["clicks"] / peak)
+    st, _ = Settings.objects.get_or_create(client=client)
+    compiled = rnd.compile_design(c.design, client.name, st.postal_address or "")
+    _, html, _ = rnd.personalize(compiled, {"first_name": "Mary", "name": "Mary Smith", "business": client.name, "website": site.url if site else ""}, "#")
+    apps_total = sum(n for _, n in r["apps"]) or 1
+    return render(request, "mailrocket/report.html", {
+        "site": site, "client": client, "c": c, "r": r, "show": show, "shows": SHOWS, "rows": rows[:300], "rows_n": rows.count(),
+        "map_html": reporting.click_map(html, r["links"], r["sent"]), "apps_total": apps_total,
+        "ab": sending.ab_result(c) if c.subject_b and c.ab_test_sent_at else None,
+    })
+
+
+@login_required
+def subscriber(request, sub_id):
+    s = get_object_or_404(Subscription.objects.select_related("person", "client"), id=sub_id)
+    client, site = s.client, s.client.main
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do == "tags":
+            tags = []
+            for t in request.POST.get("tags", "").split(","):
+                t = " ".join(t.split())[:60]
+                if t and t.lower() not in [x.lower() for x in tags]:
+                    tags.append(t)
+            s.tags = tags[:30]
+            s.save(update_fields=["tags"])
+            messages.success(request, "Tags saved.")
+        elif do == "unsubscribe" and s.status == Subscription.SUBSCRIBED:
+            s.status = Subscription.UNSUBSCRIBED
+            s.save(update_fields=["status", "changed_at"])
+            messages.success(request, "Unsubscribed. They won't get marketing email from this business again.")
+        return redirect("email:subscriber", sub_id=s.id)
+    sends = Send.objects.filter(client=client, person=s.person).select_related("campaign", "step__automation").order_by("-sent_at")[:100]
+    return render(request, "mailrocket/subscriber.html", {"site": site, "client": client, "s": s, "p": s.person, "sends": sends,
+                                                          "opens": sum(1 for x in sends if x.opened_at and not x.machine_open),
+                                                          "clicks": sum(1 for x in sends if x.clicked_at)})

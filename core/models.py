@@ -538,6 +538,7 @@ class AppSettings(models.Model):
     lessons_check_summary = models.CharField(max_length=300, blank=True)
     # Areas switched on for this server, once deployed (see areas.py).
     areas_live = models.JSONField(default=default_live, blank=True)
+    scorecard = models.JSONField(default=dict, blank=True)  # the owner's targets: {kpi key: number}
     # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
     stripe_key_enc = models.TextField(blank=True)
     stripe_webhook_secret_enc = models.TextField(blank=True)
@@ -945,6 +946,9 @@ class Invite(models.Model):
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
     user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # An invite for someone at a client's business (the client portal), not for the agency team.
+    client = models.ForeignKey("Client", on_delete=models.CASCADE, null=True, blank=True, related_name="portal_invites")
+    client_can_edit = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -956,3 +960,16 @@ class Invite(models.Model):
     @property
     def usable(self):
         return self.accepted_at is None and not self.expired
+
+
+class ClientAccess(models.Model):
+    """Someone at a client's business who signs in to see their own leads and calls (the client portal).
+    They only ever see their own business and never any of the agency's apps."""
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="client_access")
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="portal_users")
+    can_edit = models.BooleanField(default=True)   # change stages, add notes and follow-ups; off = look only
+    invited_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} at {self.client}"

@@ -18,6 +18,13 @@ class AreaAccessMiddleware:
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated or user.is_superuser:
             return None
+        if areas.is_client_user(user):
+            # Someone from a client's business: the portal and their own account, nothing else.
+            match = getattr(request, "resolver_match", None)
+            if match and (match.namespace in ("portal", "report") or (not match.namespace and match.url_name in areas.PORTAL_OPEN)):
+                return None
+            from django.shortcuts import redirect
+            return redirect("portal:home")
         area = areas.page_area(getattr(request, "resolver_match", None))
         if area is None:
             return None

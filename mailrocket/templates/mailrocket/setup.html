@@ -33,4 +33,31 @@
   {% if configured %}<form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="domain"><input type="text" name="domain" placeholder="mail.{{ site.domain }}"><button class="btn btn-primary" type="submit">Add a domain</button></form>
   <p class="muted small">Use a subdomain like mail.{{ site.domain }} so marketing email never affects the client's everyday mail.</p>{% endif %}
 </section>
+<section class="panel"><div class="panel-head"><h2>Brand</h2><span class="muted small">How {{ client.name }}'s emails look</span></div>
+  <form method="post" class="form-grid" id="brand-form">{% csrf_token %}<input type="hidden" name="do" value="brand">
+    <div class="field" style="grid-column:1/-1"><label>Logo</label>
+      <div class="log-form"><span id="brand-logo">{% if brand.logo %}<img src="{{ brand.logo }}" alt="" style="max-height:48px">{% else %}<span class="muted small">None</span>{% endif %}</span>
+        <input type="hidden" name="logo" value="{{ brand.logo|default:'' }}"><input type="hidden" name="logo_wp_id" value="{{ brand.logo_wp_id|default:0 }}">
+        <button type="button" class="btn btn-sm" id="brand-pick"{% if not images_ready %} disabled title="Needs the Query Rocket Connector plugin 1.6.0+ on {{ site.domain }}"{% endif %}>Choose from WordPress</button>
+        <button type="button" class="btn btn-sm btn-quiet" id="brand-clear">Remove</button></div></div>
+    <div class="field"><label>Main colour (buttons and links)</label><input type="color" name="accent" value="{{ bstyle.button }}"></div>
+    <div class="field"><label>Text colour</label><input type="color" name="text" value="{{ bstyle.text }}"></div>
+    <div class="field"><label>Heading colour</label><input type="color" name="heading" value="{{ bstyle.heading }}"></div>
+    <div class="field"><label>Background</label><input type="color" name="bg" value="{{ bstyle.bg }}"></div>
+    <div class="field"><label>Font</label><select name="font">{% for f in fonts %}<option value="{{ f }}"{% if bstyle.font == f %} selected{% endif %}>{{ f|title }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Rounded corners (px)</label><input type="number" name="radius" min="0" max="30" value="{{ bstyle.radius }}"></div>
+    <div class="field" style="grid-column:1/-1"><label>Google review link</label><input type="url" name="review_url" value="{{ brand.review_url|default:'' }}" placeholder="Filled in from the Google profile when it's linked under Local"></div>
+    {% for k, l, v in networks %}<div class="field"><label>{{ l }}</label><input type="url" name="social_{{ k }}" value="{{ v }}" placeholder="https://"></div>{% endfor %}
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Save brand</button></div>
+  </form>
+</section>
+{% load static %}<script src="{% static 'core/js/qr-media.js' %}"></script>
+<script>
+(function(){ const f=document.getElementById("brand-form"); if(!f) return;
+  const show=(u)=>{document.getElementById("brand-logo").innerHTML=u?'<img src="'+u.replace(/"/g,"&quot;")+'" alt="" style="max-height:48px">':'<span class="muted small">None</span>';};
+  const pick=document.getElementById("brand-pick");
+  if(pick) pick.onclick=async()=>{const it=await QRMedia.pick({site:"{{ site.id }}"}); if(it){f.logo.value=it.url; f.logo_wp_id.value=it.id; show(it.url);}};
+  document.getElementById("brand-clear").onclick=()=>{f.logo.value=""; f.logo_wp_id.value=0; show("");};
+})();
+</script>
 {% endblock %}

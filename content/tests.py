@@ -84,7 +84,8 @@ class ContentTests(TestCase):
                                first=timezone.make_aware(timezone.datetime(2027, 1, 5, 10, 0)), repeat="monthly")
         r = self.client.get(f"/content/sites/{self.site.id}/calendar/?m=2027-3")
         self.assertContains(r, "Monthly content planning")
-        self.assertContains(r, "Facebook posts")
+        self.assertNotContains(r, "Facebook posts")  # social posts are planned in Post Rocket
+        self.assertContains(self.client.get(f"/social/sites/{self.site.id}/calendar/?m=2027-3"), "Facebook posts")
         it = Item.objects.filter(kind="blog").first()
         r = self.client.post(f"/content/items/{it.id}/move/", {"due": "2027-03-20"})
         it.refresh_from_db()
@@ -104,12 +105,13 @@ class ContentTests(TestCase):
             self.client.post(f"/content/items/{it.id}/", {"do": "draft"})
         it.refresh_from_db()
         self.assertEqual((it.status, it.title), ("draft", "Brake cost"))
-        self.assertIn("## The short answer", it.body)
+        self.assertEqual(it.body_format, "html")
+        self.assertIn("<h2>The short answer</h2>", it.body)
         SiteConnector.objects.create(site=self.site, secret_enc=encrypt("s"), plugin_version="1.5.0", last_ok_at=timezone.now())
         with mock.patch("core.connector.call", return_value={"post_id": 77, "edit_url": "https://joesauto.com/wp-admin/post.php?post=77&action=edit"}) as call:
             self.client.post(f"/content/items/{it.id}/", {"do": "wordpress"})
         payload = call.call_args[0][3]
-        self.assertIn("<h3>The short answer</h3>", payload["html"])
+        self.assertIn("<h2>The short answer</h2>", payload["html"])
         it.refresh_from_db()
         self.assertEqual(it.wp_post_id, 77)
         mag = Item.objects.create(client=self.joe, kind="magnet", due=timezone.localdate(), title="Winter checklist", body="## Before snow\n- [ ] Tires")
