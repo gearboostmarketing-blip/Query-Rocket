@@ -1,0 +1,36 @@
+{# The conversation: shared by Lead Rocket's inbox and the business's own login. Needs t, post_url, can_text, can_email, readonly #}
+<section class="panel chat-pane" data-url="{{ post_url }}">
+  <div class="panel-head"><div><h2>{% if t.person %}{{ t.person.name|default:t.person.phone|default:t.person.email }}{% else %}Visitor{% endif %}</h2>
+    <p class="muted small">{% if all %}{{ t.client.name }} · {% endif %}started {{ t.started_at|date:"M j, g:i a" }}{% if t.page %} on <a href="{{ t.page }}" target="_blank" rel="noopener">{{ t.page|truncatechars:60 }}</a>{% endif %}</p></div>
+    <span class="chat-live small" hidden><span class="dot good"></span> On the page now</span></div>
+  {% if t.person %}<p class="small muted" style="margin:0 0 8px">{% if t.person.phone %}{{ t.person.phone }}{% endif %}{% if t.person.phone and t.person.email %} · {% endif %}{% if t.person.email %}{{ t.person.email }}{% endif %}{% if t.lead and lead_url %} · <a href="{{ lead_url }}">Open lead</a>{% endif %}</p>
+  {% else %}<p class="small muted" style="margin:0 0 8px">No contact details yet. The chat asks for them if nobody answers within {{ t.client.widget.chat_ask_after }} min.</p>{% endif %}
+  <div class="thread chat-log" aria-live="polite"></div>
+  {% if not readonly %}
+  <form class="compose-form chat-send">{% csrf_token %}
+    <textarea name="body" rows="3" placeholder="Reply…" aria-label="Reply" maxlength="2000"></textarea>
+    <div class="compose-bar"><button class="btn btn-primary btn-sm" name="do" value="send" type="submit">Send in chat</button>
+      {% if can_text %}<button class="btn btn-sm" name="do" value="text" type="submit" title="If they've left the page">Send as text</button>{% endif %}
+      {% if can_email %}<button class="btn btn-sm" name="do" value="email" type="submit" title="If they've left the page">Send as email</button>{% endif %}
+      <span class="mb-gap"></span><button class="btn btn-sm btn-quiet" name="do" value="close" type="submit">{% if t.closed %}Reopen{% else %}Close chat{% endif %}</button></div>
+    <span class="small err chat-err" role="alert"></span>
+  </form>{% endif %}
+</section>
+<script>
+(function(){
+var pane=document.querySelector('.chat-pane'),url=pane.dataset.url,log=pane.querySelector('.chat-log'),after=0,live=pane.querySelector('.chat-live');
+function add(m){var b=document.createElement('div');b.className='bubble '+(m.who==='visitor'?'theirs':'ours')+(m.who==='auto'?' auto':'');
+  var t=document.createElement('span');t.textContent=m.body;b.appendChild(t);var s=document.createElement('small');s.textContent=(m.who==='auto'?'Automatic · ':m.by?m.by+' · ':'')+m.at;b.appendChild(s);log.appendChild(b);}
+function poll(){fetch(url+'?after='+after,{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(j){
+  var stick=log.scrollTop+log.clientHeight>=log.scrollHeight-30;j.messages.forEach(function(m){after=Math.max(after,m.id);add(m);});
+  if(stick||after&&j.messages.length)log.scrollTop=log.scrollHeight;if(live)live.hidden=!j.here;});}
+var f=pane.querySelector('.chat-send');
+if(f){var ta=f.querySelector('textarea');ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();f.requestSubmit(f.querySelector('[value=send]'));}});
+f.addEventListener('submit',function(e){e.preventDefault();var do_=(e.submitter&&e.submitter.value)||'send',fd=new FormData(f);fd.set('do',do_);
+  if(do_!=='close'&&!ta.value.trim())return;f.querySelector('.chat-err').textContent='';
+  fetch(url+'?after='+after,{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json();}).then(function(j){
+    if(!j.ok){f.querySelector('.chat-err').textContent=j.error||'Not sent.';return;}
+    if(do_==='close'){location.reload();return;}ta.value='';j.messages.forEach(function(m){after=Math.max(after,m.id);add(m);});log.scrollTop=log.scrollHeight;});});}
+poll();setInterval(poll,4000);
+})();
+</script>

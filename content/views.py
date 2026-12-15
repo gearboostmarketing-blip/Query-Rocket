@@ -288,3 +288,30 @@ def magnet(request, token):
     resp = HttpResponse(data, content_type="application/pdf")
     resp["Content-Disposition"] = f'inline; filename="{(it.title or "guide")[:60]}.pdf"'
     return resp
+
+
+
+@login_required
+def brief(request, item_id):
+    """GET: the brief as JSON. POST: build (or rebuild) it for the focus keyword, from search or pasted links."""
+    from django.http import JsonResponse
+    from . import brief as brief_
+    from .models import Brief
+    it = get_object_or_404(Item.objects.select_related("client"), id=item_id)
+    b = Brief.objects.filter(item=it).first()
+    if request.method == "POST":
+        kw = (request.POST.get("keyword") or it.focus_keyword or it.title or "").strip()[:120]
+        urls = [u.strip() for u in (request.POST.get("urls") or "").split() if u.strip().startswith(("http://", "https://"))][:10]
+        if not kw:
+            return JsonResponse({"status": "failed", "error": "Add a focus keyword first."}, status=400)
+        if not urls and not brief_.configured():
+            return JsonResponse({"status": "failed", "error": "No search key is set up. Paste the top results' links instead.", "need_urls": True}, status=400)
+        b, _ = Brief.objects.get_or_create(item=it, defaults={"keyword": kw})
+        b.keyword, b.status, b.error, b.made_by = kw, Brief.QUEUED, "", (request.user.get_full_name() or request.user.username)[:150]
+        b.location = (request.POST.get("location") or "").strip()[:120]
+        b.save()
+        brief_.build_task.delay(b.id, urls or None)
+        b.refresh_from_db()
+    if not b:
+        return JsonResponse({"status": "none", "can_search": brief_.configured(), "keyword": it.focus_keyword})
+    return JsonResponse({**brief_.as_json(b), "can_search": brief_.configured()})

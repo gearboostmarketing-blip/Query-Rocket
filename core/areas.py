@@ -93,6 +93,7 @@ SUBTABS = {
         ("site_local", "Map pack", False, ()),
         ("local:reviews", "Reviews", False, ()),
         ("local:requests", "Review requests", False, ()),
+        ("local:listings", "Listings", False, ()),
         ("local:profile", "Google profile", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -133,6 +134,11 @@ SUBTABS = {
         ("crm:today", "Today", False, ()),
         ("crm:pipeline", "Pipeline", False, ("crm:lead",)),
         ("crm:calls", "Calls", False, ()),
+        ("crm:inbox", "Inbox", False, ()),
+        ("crm:bookings", "Bookings", False, ()),
+        ("crm:forms", "Forms", False, ("crm:form", "crm:form_entries")),
+        ("crm:automations", "Automations", False, ("crm:automation",)),
+        ("crm:website", "On the website", False, ()),
         ("crm:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -161,7 +167,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images", "report"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images", "report", "widget"}
 
 
 def user_keys(user):

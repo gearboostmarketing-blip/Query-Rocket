@@ -1,0 +1,51 @@
+{% extends "core/base.html" %}
+{% block title %}Listings · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Listings</h1><p class="sub">Is {{ client.name }} shown the same everywhere? Google and customers trust a business more when its name, address and phone match on every site.</p></div>
+<form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="do" value="check"><button class="btn btn-primary" type="submit">Check all listings</button></form></div>
+<div class="stats">
+  <div class="stat"><span class="k">Consistency</span><span class="v">{% if score is not None %}{{ score }}%{% else %}–{% endif %}</span></div>
+  <div class="stat"><span class="k">Match</span><span class="v">{{ counts.match }}</span></div>
+  <div class="stat"><span class="k">Need fixing</span><span class="v"{% if counts.mismatch %} style="color:var(--bad)"{% endif %}>{{ counts.mismatch }}</span></div>
+  <div class="stat"><span class="k">Missing or to check by hand</span><span class="v">{{ counts.missing|add:counts.manual }}</span></div>
+</div>
+<div class="grid-2">
+<div>
+{% for label, items in groups %}<section class="panel"><div class="panel-head"><h2>{{ label }}</h2></div>
+  {% for r, d in items %}<details class="listing"{% if r.status == "mismatch" %} open{% endif %}>
+    <summary><span class="lst-dot lst-{{ r.status }}" aria-hidden="true"></span><b>{{ d.0 }}</b><span class="badge-soft{% if r.status == 'match' %} good{% elif r.status == 'mismatch' %} bad{% endif %}">{{ r.get_status_display }}</span>
+      <span class="muted small">{% if r.checked_at %}{{ r.checked_at|timesince }} ago{% if r.checked_by %} by {{ r.checked_by }}{% endif %}{% endif %}</span></summary>
+    {% if r.issues %}<ul class="small">{% for i in r.issues %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+    {% if r.status == "mismatch" or r.status == "missing" or r.status == "manual" %}<p class="small"><b>How to fix:</b> {{ d.3 }}{% if d.2 %} <a href="{{ d.2 }}" target="_blank" rel="noopener">Open {{ d.0 }} ↗</a>{% endif %}</p>{% endif %}
+    {% if r.directory != "google" %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="do" value="url"><input type="hidden" name="directory" value="{{ r.directory }}">
+      <input name="url" value="{{ r.url }}" placeholder="Link to the listing" aria-label="Link to the {{ d.0 }} listing"><button class="btn btn-sm" type="submit">Save and check</button>{% if r.url %}<a class="btn btn-sm btn-quiet" href="{{ r.url }}" target="_blank" rel="noopener">Open ↗</a>{% endif %}</form>{% endif %}
+    <form method="post" class="row-actions" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="id" value="{{ r.id }}"><span class="small muted">Checked by hand:</span>
+      <button class="btn btn-sm btn-quiet" name="do" value="ok">Looks right</button><button class="btn btn-sm btn-quiet" name="do" value="fix">Needs fixing</button><button class="btn btn-sm btn-quiet" name="do" value="missing">Not listed</button>
+      {% if r.directory not in "google website bing apple facebook yelp bbb nextdoor" %}<button class="btn btn-sm btn-quiet btn-danger" name="do" value="remove">Remove</button>{% endif %}</form>
+  </details>{% endfor %}
+</section>{% endfor %}
+<section class="panel"><div class="panel-head"><h2>Track another site</h2></div>
+<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="do" value="add"><select name="directory" aria-label="Directory">{% for k, name, kind in addable %}<option value="{{ k }}">{{ name }} ({{ kind }})</option>{% endfor %}</select><input name="url" placeholder="Link to the listing (optional)" aria-label="Link"><button class="btn btn-sm" type="submit">Add</button></form>
+</section>
+</div>
+<section class="panel" id="info"><div class="panel-head"><h2>The right details</h2><span class="muted small">{% if info.updated_by %}Updated by {{ info.updated_by }}{% endif %}</span></div>
+<form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="info"><input type="hidden" name="anchor" value="#info">
+  <div class="field"><label>Business name (exactly as it should appear)</label><input name="name" value="{{ info.name }}" required></div>
+  <div class="field"><label>Street</label><input name="street" value="{{ info.street }}" autocomplete="off"></div>
+  <div class="field"><label>Suite / unit</label><input name="street2" value="{{ info.street2 }}"></div>
+  <div class="grid-form"><div class="field"><label>City</label><input name="city" value="{{ info.city }}"></div><div class="field"><label>State</label><input name="region" value="{{ info.region }}" maxlength="60"></div><div class="field"><label>ZIP</label><input name="postal" value="{{ info.postal }}" maxlength="20"></div></div>
+  <label class="check"><input type="checkbox" name="service_area" value="1"{% if info.service_area %} checked{% endif %}> Service-area business (the address isn't shown publicly)</label>
+  <div class="grid-form"><div class="field"><label>Phone</label><input name="phone" value="{{ info.phone }}"></div><div class="field"><label>Email</label><input name="email" value="{{ info.email }}" type="email"></div></div>
+  <div class="field"><label>Website</label><input name="website" value="{{ info.website }}"></div>
+  <div class="field"><label>Main category</label><input name="category" value="{{ info.category }}" placeholder="Auto repair shop"></div>
+  <div class="field"><label>Description (up to 750 characters)</label><textarea name="description" rows="4" maxlength="750">{{ info.description }}</textarea></div>
+  <fieldset class="field"><legend>Hours</legend>{% include "crm/_hours.html" %}</fieldset>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+<div class="panel-head" style="margin-top:14px"><h2>Send these details out</h2></div>
+<form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="anchor" value="#info">
+  <button class="btn" name="do" value="google" type="submit" onclick="return confirm('Update the Google profile with these details (name, phone, website, hours, description)?')">Send to Google</button>
+  <button class="btn" name="do" value="website" type="submit">Send to website</button></form>
+<p class="small muted">Google: name, phone, website, hours and description (address changes go through Google's own screens, because they can trigger re-verification). Website: adds schema.org business details to the home page, which search engines read.</p>
+</section></div>
+{% endblock %}

@@ -433,7 +433,22 @@ def automation(request, automation_id):
         "triggers": Automation.TRIGGERS, "domains": SendingDomain.objects.filter(client=client, status=SendingDomain.VERIFIED),
         **(builder_context(step.design, client, site) if step else {}),
         "sent": Send.objects.filter(step__automation=a).exclude(sent_at=None).count(),
+        "step_stats": _step_stats(steps),
+        "enrolled": a.enrollments.count(), "in_progress": a.enrollments.filter(finished_at=None).count(),
     })
+
+
+def _step_stats(steps):
+    """Per email in the series: sent, opened by people (not Apple's proxy), clicked."""
+    from django.db.models import Q as Q_
+    out = {}
+    for st in steps:
+        agg = Send.objects.filter(step=st).exclude(sent_at=None).aggregate(
+            sent=Count("id"), opened=Count("id", filter=~Q_(opened_at=None) & Q_(machine_open=False)), clicked=Count("id", filter=~Q_(clicked_at=None)))
+        agg["open_rate"] = round(100 * agg["opened"] / agg["sent"]) if agg["sent"] else None
+        agg["click_rate"] = round(100 * agg["clicked"] / agg["sent"]) if agg["sent"] else None
+        out[st.id] = agg
+    return out
 
 
 # ------------------------------------------------------------------ public: unsubscribe, SES events

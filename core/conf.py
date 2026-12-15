@@ -53,6 +53,8 @@ FIELDS = {
     "META_APP_SECRET": ("meta_app_secret_enc", True),
     "LINKEDIN_CLIENT_ID": ("linkedin_client_id", False),
     "LINKEDIN_CLIENT_SECRET": ("linkedin_secret_enc", True),
+    "INBOUND_EMAIL_DOMAIN": ("inbound_email_domain", False),
+    "SERP_API_KEY": ("serp_key_enc", True),
 }
 
 

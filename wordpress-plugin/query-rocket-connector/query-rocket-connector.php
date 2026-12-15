@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.6.0
+ * Version: 1.7.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.6.0');
+define('QR_VERSION', '1.7.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -699,6 +699,8 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/media-upload', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_upload'));
     register_rest_route(QR_NS, '/media-alt', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_alt'));
     register_rest_route(QR_NS, '/reviews', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_reviews'));
+    register_rest_route(QR_NS, '/widget', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_widget'));
+    register_rest_route(QR_NS, '/schema', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_schema'));
     // Public: the visitor's browser sends events here, on this site's own domain (first-party).
     register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
@@ -793,6 +795,68 @@ function qr_rest_draft(WP_REST_Request $request) {
     return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'),
                  'preview_url' => get_preview_post_link($id), 'seo_plugin' => qr_seo_plugin());
 }
+
+/* ------------------------------------------------------------------ forms, chat and booking from Lead Rocket */
+
+function qr_rest_widget(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $hub = isset($p['hub']) ? esc_url_raw($p['hub']) : '';
+    if ($hub && stripos($hub, 'https://') !== 0 && stripos($hub, 'http://localhost') !== 0) {
+        return new WP_Error('qr_hub', 'The hub address must use https.', array('status' => 400));
+    }
+    $key = isset($p['key']) ? preg_replace('/[^A-Za-z0-9_-]/', '', (string) $p['key']) : '';
+    update_option('qr_widget', array('on' => !empty($p['on']) && $hub && $key, 'hub' => $hub, 'key' => substr($key, 0, 40)), false);
+    return array('ok' => true);
+}
+
+function qr_widget_settings() {
+    $w = get_option('qr_widget');
+    return is_array($w) && !empty($w['on']) && !empty($w['hub']) && !empty($w['key']) ? $w : null;
+}
+
+add_action('wp_footer', function () {
+    $w = qr_widget_settings();
+    if (!$w || is_admin() || is_feed()) {
+        return;
+    }
+    printf('<script src="%s" async></script>' . "\n", esc_url(rtrim($w['hub'], '/') . '/w/' . rawurlencode($w['key']) . '/loader.js'));
+}, 30);
+
+/** The business's details for search engines (schema.org LocalBusiness), from Local Rocket → Listings. */
+function qr_rest_schema(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $schema = isset($p['schema']) && is_array($p['schema']) ? $p['schema'] : null;
+    if (!$schema || !isset($schema['@type'])) {
+        delete_option('qr_schema');
+        return array('ok' => true, 'removed' => true);
+    }
+    $json = wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (!$json || strlen($json) > 20000) {
+        return new WP_Error('qr_schema', 'Schema too large.', array('status' => 400));
+    }
+    update_option('qr_schema', $json, true);
+    return array('ok' => true);
+}
+
+add_action('wp_head', function () {
+    $json = get_option('qr_schema');
+    if (!$json || !(is_front_page() || is_home())) {
+        return;
+    }
+    // Encode once more so nothing in the data can close the script tag.
+    echo '<script type="application/ld+json">' . str_replace('</', '<\/', $json) . "</script>\n";
+}, 5);
+
+add_shortcode('query_rocket_form', function ($atts) {
+    $atts = shortcode_atts(array('id' => ''), $atts);
+    $id = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $atts['id']);
+    return $id ? '<div data-qr-form="' . esc_attr($id) . '"></div>' : '';
+});
+
+add_shortcode('query_rocket_booking', function ($atts) {
+    $atts = shortcode_atts(array('service' => ''), $atts);
+    return '<div data-qr-booking="' . esc_attr(sanitize_text_field($atts['service'])) . '"></div>';
+});
 
 /* ------------------------------------------------------------------ reviews widget: [query_rocket_reviews] */
 

@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Forms · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Forms</h1><p class="sub">Forms for {{ client.name }}'s website. Every answer becomes a lead with where they came from. Forms the site already has (WPForms, Gravity, Contact Form 7…) are picked up too; these are for sites without one.</p></div>
+<form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="do" value="new"><select name="starter" aria-label="Start from">{% for k, v in starters.items %}<option value="{{ k }}">{{ v.0 }}</option>{% endfor %}</select><button class="btn btn-primary" type="submit">New form</button></form></div>
+<section class="panel">
+{% for f in rows %}<div class="call-row"><a href="{% url 'crm:form' f.id %}"><b>{{ f.name }}</b></a>{% if not f.active %}<span class="badge-soft">Off</span>{% endif %}
+  <span class="muted small">{{ f.n }} entr{{ f.n|pluralize:"y,ies" }} · {{ f.recent }} in the last 30 days</span><span class="mb-gap"></span>
+  <a class="btn btn-sm" href="{% url 'crm:form_entries' f.id %}">Entries</a><a class="btn btn-sm btn-quiet" href="{% url 'crm:form' f.id %}">Edit</a></div>
+{% empty %}<p class="muted">No forms yet. Start from a contact, quote or call-back form and change anything.</p>{% endfor %}
+</section>
+{% endblock %}

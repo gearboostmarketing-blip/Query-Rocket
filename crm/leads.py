@@ -32,8 +32,9 @@ def ensure_lead(person, came_by, at=None, summary="", source="", medium="", valu
             summary=summary[:2000], created_at=at, title=_title(person, summary),
             closed_at=at if stage in (Lead.WON, Lead.LOST) else None)
     if stage == Lead.NEW:
-        from . import alerts
+        from . import alerts, automation
         transaction.on_commit(lambda: alerts.queue(lead))
+        transaction.on_commit(lambda: automation.fire("new_lead", lead, value=came_by))
     return lead, True
 
 
@@ -80,6 +81,10 @@ def set_stage(lead, stage, by=None, value_cents=None, lost_reason=""):
         except ImportError:
             pass
     log(lead.person, Activity.STAGE, f"{old} → {lead.get_stage_display()}", lead=lead, by=by)
+    from . import automation
+    started = automation.fire("stage", lead, value=stage)
+    if stage in (Lead.WON, Lead.LOST):
+        automation.stop(lead.person, f"Lead {lead.get_stage_display().lower()}", lead=lead, keep=started)
     return True
 
 

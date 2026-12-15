@@ -16,4 +16,5 @@ urlpatterns = [
     path("items/<int:item_id>/autosave/", views.autosave, name="autosave"),
     path("items/<int:item_id>/revisions/", views.revisions, name="revisions"),
     path("items/<int:item_id>/rewrite/", views.rewrite, name="rewrite"),
+    path("items/<int:item_id>/brief/", views.brief, name="brief"),
 ]

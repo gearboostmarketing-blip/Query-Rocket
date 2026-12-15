@@ -48,6 +48,8 @@ class Person(models.Model):
     first_landing = models.CharField(max_length=500, blank=True)
     how_known = models.CharField(max_length=40, blank=True)  # form, order, import...
     do_not_sell = models.BooleanField(default=False)          # Global Privacy Control or an opt-out
+    texts_off = models.BooleanField(default=False)            # replied STOP: no more texts, ever, unless they text START
+    emails_off = models.BooleanField(default=False)           # opted out of follow-up emails from Lead Rocket
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

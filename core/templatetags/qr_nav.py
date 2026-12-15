@@ -61,3 +61,12 @@ def sitebar(context, site):
         "subtabs": subtabs, "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
         "here": n, "request": request,
     }
+
+
+@register.filter
+def get_item(d, key):
+    """{{ mydict|get_item:key }} for dicts keyed by ids."""
+    try:
+        return d.get(key) if d else None
+    except AttributeError:
+        return None

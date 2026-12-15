@@ -1,0 +1,13 @@
+{% extends "portal/base.html" %}
+{% block title %}Chats{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Website chats</h1><p class="sub">People chatting on your website. Answer here; if they've left, send it as a text or email.</p></div>
+<div class="seg"><a href="?" class="{% if not show_all %}on{% endif %}">Open</a><a href="?show=all" class="{% if show_all %}on{% endif %}">All</a></div></div>
+<div class="inbox">
+  <nav class="inbox-list" aria-label="Chats">
+  {% for x in threads %}<a href="?chat={{ x.id }}" class="{% if t and x.id == t.id %}on{% endif %}{% if x.unread %} unread{% endif %}"><b>{% if x.person %}{{ x.person.name|default:x.person.phone|default:x.person.email }}{% else %}Visitor{% endif %}</b><span class="muted small">{{ x.last_at|timesince }} ago</span></a>
+  {% empty %}<p class="muted" style="padding:12px">No chats yet.</p>{% endfor %}
+  </nav>
+  <div>{% if t %}{% url 'portal:chat' t.id as post_url %}{% if t.lead %}{% url 'portal:lead' t.lead.id as lead_url %}{% endif %}{% if acc.can_edit %}{% include "crm/_chat_pane.html" with readonly=False %}{% else %}{% include "crm/_chat_pane.html" with readonly=True %}{% endif %}{% else %}<section class="panel"><p class="muted">Pick a chat.</p></section>{% endif %}</div>
+</div>
+{% endblock %}

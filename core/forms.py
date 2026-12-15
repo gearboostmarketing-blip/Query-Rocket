@@ -173,6 +173,9 @@ class GoogleSettingsForm(_Section):
 
 
 class EmailSettingsForm(_Section):
+    inbound_email_domain = forms.CharField(required=False, max_length=200, label="Replies domain (optional)",
+                                           help_text="A subdomain set up for Amazon SES receiving, e.g. replies.gearboostmarketing.com. "
+                                                     "Customers' email replies then land on the lead, stop follow-ups, and are forwarded to the business")
     report_email_to = forms.CharField(required=False, label="Weekly report goes to",
                                       help_text="Email addresses, separated by commas")
     email_from = forms.CharField(required=False, label="Sent from",
@@ -209,6 +212,9 @@ class MapsSettingsForm(_Section):
     google_maps_key = forms.CharField(required=False, label="Google Maps API key",
                                       widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
                                       help_text="Google Cloud, APIs & Services: enable Places API (New), then create an API key")
+    serp_key = forms.CharField(required=False, label="Serper.dev API key (Google results)",
+                               widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+                               help_text="For Copy Rocket's briefs: the top Google results for a keyword. About $1 per 1,000 searches")
 
 
 class EnginesSettingsForm(_Section):

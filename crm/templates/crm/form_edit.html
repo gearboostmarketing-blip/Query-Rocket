@@ -1,0 +1,81 @@
+{% extends "core/base.html" %}
+{% block title %}{{ form.name }} · Forms · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'crm:forms' site.id %}">Forms</a> / {{ form.name }}</div>
+<form method="post" id="fb">{% csrf_token %}<input type="hidden" name="fields_json" id="fields_json" value="{{ fields_json }}">
+<div class="page-head"><div><h1><input class="title-input" name="name" value="{{ form.name }}" aria-label="Form name" maxlength="120"></h1>
+  <p class="sub"><a href="{% url 'crm:form_entries' form.id %}">See entries</a> · <a href="{{ link }}" target="_blank" rel="noopener">Open the form's own page</a></p></div>
+  <div class="row-actions"><label class="check"><input type="checkbox" name="active" value="1"{% if form.active %} checked{% endif %}> On</label><button class="btn btn-primary" type="submit" name="do" value="save">Save</button></div></div>
+<div class="fb">
+  <div>
+    <section class="panel"><div class="panel-head"><h2>Fields</h2><span class="muted small">Drag to reorder</span></div>
+      <ol class="fb-list" id="fb-list"></ol>
+      <div class="fb-add"><span class="muted small">Add:</span>{% for k, l in types %}<button type="button" class="btn btn-sm btn-quiet" data-add="{{ k }}">{{ l }}</button>{% endfor %}</div>
+    </section>
+    <section class="panel"><div class="panel-head"><h2>After they send it</h2></div><div class="form-grid one">
+      <div class="field"><label>Button text</label><input name="submit_label" value="{{ form.submit_label }}" maxlength="60"></div>
+      <div class="field"><label>Thank-you message</label><textarea name="success_message" rows="2" maxlength="500">{{ form.success_message }}</textarea></div>
+      <div class="field"><label>Or send them to a page (optional)</label><input name="redirect_url" value="{{ form.redirect_url }}" placeholder="https://…/thank-you"></div>
+      <div class="field"><label>Email list checkbox (optional)</label><input name="optin_label" value="{{ form.optin_label }}" placeholder="Send me tips and offers by email"><span class="help">Shown unticked. Ticking it adds them to Mail Rocket's list, with the time they agreed. Leave empty for no checkbox.</span></div>
+      <div class="field"><label>Tag new subscribers (optional)</label><input name="optin_tag" value="{{ form.optin_tag }}" maxlength="60" placeholder="quote-form"></div>
+    </div></section>
+    <section class="panel"><div class="panel-head"><h2>Put it on the website</h2></div>
+      <p class="small">WordPress: <code>{{ shortcode }}</code></p>
+      <p class="small">Any other site: add the site script once (<a href="{% url 'crm:website' site.id %}">On the website</a>), then this where the form goes: <code>{{ embed }}</code></p>
+      <p class="small">Or link straight to it: <a href="{{ link }}" target="_blank" rel="noopener">{{ link }}</a></p>
+    </section>
+    <div class="form-actions"><button class="btn btn-quiet btn-danger" name="do" value="delete" type="submit" onclick="return confirm('Delete this form? If it has entries, it is switched off instead.')">Delete form</button></div>
+  </div>
+  <section class="panel fb-preview"><div class="panel-head"><h2>Preview</h2><span class="muted small" id="fb-saved"></span></div>
+    <iframe id="fb-frame" title="Form preview" src="{{ link }}?vid=&amp;preview=1"></iframe></section>
+</div>
+</form>
+{{ types_map|json_script:"fb-types" }}
+<script>
+(function(){
+var TYPES=JSON.parse(document.getElementById('fb-types').textContent);
+var CHOICE=['select','radio','checkbox'],fields=JSON.parse(document.getElementById('fields_json').value||'[]'),list=document.getElementById('fb-list');
+function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}(kids||[]).forEach(function(c){e.appendChild(c);});return e;}
+function draw(){
+  list.innerHTML='';
+  fields.forEach(function(f,i){
+    var li=el('li',{'class':'fb-item',draggable:'true'});li.dataset.i=i;
+    var head=el('div',{'class':'fb-head'});
+    head.appendChild(el('span',{'class':'mb-drag','aria-hidden':'true',text:'⋮⋮'}));
+    var lab=el('input',{value:f.label||'','aria-label':'Label','class':'fb-label'});lab.oninput=function(){f.label=lab.value;};head.appendChild(lab);
+    head.appendChild(el('span',{'class':'chip',text:TYPES[f.type]||f.type}));
+    var up=el('button',{type:'button','class':'icon-btn','aria-label':'Move up',text:'↑'});up.onclick=function(){if(i>0){fields.splice(i-1,0,fields.splice(i,1)[0]);draw();}};
+    var dn=el('button',{type:'button','class':'icon-btn','aria-label':'Move down',text:'↓'});dn.onclick=function(){if(i<fields.length-1){fields.splice(i+1,0,fields.splice(i,1)[0]);draw();}};
+    var rm=el('button',{type:'button','class':'icon-btn','aria-label':'Remove field',text:'×'});rm.onclick=function(){fields.splice(i,1);draw();};
+    head.appendChild(up);head.appendChild(dn);head.appendChild(rm);li.appendChild(head);
+    var row=el('div',{'class':'fb-opts'});
+    if(f.type!=='heading'){
+      var req=el('label',{'class':'check'});var cb=el('input',{type:'checkbox'});cb.checked=!!f.required;cb.onchange=function(){f.required=cb.checked;};req.appendChild(cb);req.appendChild(document.createTextNode(' Required'));row.appendChild(req);
+      var half=el('label',{'class':'check'});var hb=el('input',{type:'checkbox'});hb.checked=f.width==='half';hb.onchange=function(){f.width=hb.checked?'half':'full';};half.appendChild(hb);half.appendChild(document.createTextNode(' Half width'));row.appendChild(half);
+      if(f.type==='text'||f.type==='textarea'){var role=el('select',{'aria-label':'Use as'});[['','Just an answer'],[f.type==='text'?'name':'message',f.type==='text'?'Their name':'Their message (lead summary)']].forEach(function(o){var op=el('option',{value:o[0],text:o[1]});if((f.role||'')===o[0])op.selected=true;role.appendChild(op);});role.onchange=function(){f.role=role.value;};row.appendChild(role);}
+      if(['text','email','phone','textarea','number','address'].indexOf(f.type)>=0){var ph=el('input',{placeholder:'Placeholder (optional)',value:f.placeholder||'','aria-label':'Placeholder'});ph.oninput=function(){f.placeholder=ph.value;};row.appendChild(ph);}
+    }
+    var help=el('input',{placeholder:f.type==='heading'?'Note under the heading (optional)':'Help text (optional)',value:f.help||'','aria-label':'Help text'});help.oninput=function(){f.help=help.value;};row.appendChild(help);
+    li.appendChild(row);
+    if(CHOICE.indexOf(f.type)>=0){var ta=el('textarea',{rows:'3','aria-label':'Choices, one per line','class':'fb-choices'});ta.value=(f.options||[]).join('\n');ta.oninput=function(){f.options=ta.value.split('\n');};li.appendChild(el('div',{'class':'small muted',text:'Choices, one per line'}));li.appendChild(ta);}
+    li.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',String(i));li.classList.add('dragging');});
+    li.addEventListener('dragend',function(){li.classList.remove('dragging');});
+    li.addEventListener('dragover',function(e){e.preventDefault();});
+    li.addEventListener('drop',function(e){e.preventDefault();var from=+e.dataTransfer.getData('text/plain');if(from!==i){fields.splice(i,0,fields.splice(from,1)[0]);draw();}});
+    list.appendChild(li);
+  });
+}
+document.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){var t=b.dataset.add;var f={type:t,label:TYPES[t],required:false,width:'full'};if(CHOICE.indexOf(t)>=0)f.options=['Option 1','Option 2'];fields.push(f);draw();list.lastChild.querySelector('.fb-label').select();};});
+var form=document.getElementById('fb');
+form.addEventListener('submit',function(e){
+  document.getElementById('fields_json').value=JSON.stringify(fields);
+  var b=e.submitter;if(b&&b.value!=='save')return;
+  e.preventDefault();var fd=new FormData(form);fd.set('do','save');
+  fetch(location.pathname,{method:'POST',body:fd,headers:{'X-Requested-With':'fetch'},credentials:'same-origin'}).then(function(r){return r.json();}).then(function(j){
+    if(j.ok){fields=j.fields;draw();document.getElementById('fb-saved').textContent='Saved';var fr=document.getElementById('fb-frame');fr.src=fr.src;setTimeout(function(){document.getElementById('fb-saved').textContent='';},2000);}});
+});
+window.addEventListener('message',function(e){if(e.data&&e.data.qr==='height')document.getElementById('fb-frame').style.height=Math.min(2000,e.data.h+10)+'px';});
+draw();
+})();
+</script>
+{% endblock %}

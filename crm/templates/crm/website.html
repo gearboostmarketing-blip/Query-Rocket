@@ -1,0 +1,35 @@
+{% extends "core/base.html" %}
+{% block title %}On the website · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>On the website</h1><p class="sub">One script puts {{ client.name }}'s forms, chat bubble and booking calendar on their site. Add it once.</p></div></div>
+<section class="panel"><div class="panel-head"><h2>Add it to the site</h2></div>
+  <p><b>WordPress with the Query Rocket Connector (1.7.0+):</b> press the button; the plugin adds the script for you.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="install"><button class="btn btn-primary" type="submit">Add to {{ site.domain }}</button></form>
+  <p style="margin-top:16px"><b>Any other site:</b> paste this before <code>&lt;/body&gt;</code> (or in the site builder's "custom code" box):</p>
+  <pre class="code-box"><code>{{ snippet }}</code></pre>
+  <p class="small muted">Then put <code>&lt;div data-qr-form="FORM-KEY"&gt;&lt;/div&gt;</code> where a form goes and <code>&lt;div data-qr-booking&gt;&lt;/div&gt;</code> where the booking calendar goes. On WordPress use <code>[query_rocket_form id="…"]</code> and <code>[query_rocket_booking]</code>. Each form's page shows its own code.</p>
+</section>
+<div class="grid-2">
+<section class="panel"><div class="panel-head"><h2>Website chat</h2>{% if w.chat_on %}<span class="badge-soft good">On</span>{% else %}<span class="badge-soft">Off</span>{% endif %}</div>
+<form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="chat">
+  <label class="check"><input type="checkbox" name="chat_on" value="1"{% if w.chat_on %} checked{% endif %}> Show the chat bubble on {{ site.domain }}</label>
+  <div class="field"><label>Heading</label><input name="chat_title" value="{{ w.chat_title }}" maxlength="80"></div>
+  <div class="field"><label>First message (automatic)</label><input name="chat_greeting" value="{{ w.chat_greeting }}" maxlength="300"></div>
+  <div class="field"><label>After-hours reply (automatic)</label><textarea name="chat_away" rows="2" maxlength="300">{{ w.chat_away }}</textarea></div>
+  <div class="field"><label>Ask for their number or email if nobody answers within (minutes)</label><input type="number" name="chat_ask_after" min="1" max="60" value="{{ w.chat_ask_after }}"></div>
+  <div class="field"><label>Colour</label><input type="color" name="color" value="{{ w.color }}" style="width:70px;height:34px;padding:2px"></div>
+  <div class="field"><label>Corner</label><select name="chat_position"><option value="right"{% if w.chat_position == "right" %} selected{% endif %}>Bottom right</option><option value="left"{% if w.chat_position == "left" %} selected{% endif %}>Bottom left</option></select></div>
+  <label class="check"><input type="checkbox" name="chat_hours_on" value="1"{% if chat_hours_on %} checked{% endif %} data-toggle="chat-hours"> Only staffed at certain hours (after-hours reply outside them)</label>
+  <div id="chat-hours"{% if not chat_hours_on %} hidden{% endif %}>{% include "crm/_hours.html" %}</div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save chat</button></div>
+</form>
+<p class="small muted">New chats email the people under Setup → Alerts. Answer from the <a href="{% url 'crm:inbox' site.id %}">Inbox</a>; the business can answer from its own login.</p>
+</section>
+<section class="panel"><div class="panel-head"><h2>What's on the site</h2></div>
+  <div class="call-row"><b>Forms</b><span class="muted small">{{ forms|length }} on</span><span class="mb-gap"></span><a class="btn btn-sm" href="{% url 'crm:forms' site.id %}">Forms</a></div>
+  <div class="call-row"><b>Booking</b><span class="muted small">{% if book.on %}On{% else %}Off{% endif %}</span><span class="mb-gap"></span><a class="btn btn-sm" href="{% url 'crm:bookings' site.id %}">Bookings</a></div>
+  <div class="call-row"><b>Chat</b><span class="muted small">{% if w.chat_on %}On{% else %}Off{% endif %}</span><span class="mb-gap"></span><a class="btn btn-sm" href="{% url 'crm:inbox' site.id %}">Inbox</a></div>
+  <div class="call-row"><b>Automatic follow-ups</b><span class="mb-gap"></span><a class="btn btn-sm" href="{% url 'crm:automations' site.id %}">Automations</a></div>
+</section></div>
+<script>document.querySelectorAll('[data-toggle]').forEach(function(c){c.onchange=function(){document.getElementById(c.dataset.toggle).hidden=!c.checked;};});</script>
+{% endblock %}

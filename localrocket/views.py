@@ -198,3 +198,74 @@ def review_requests(request, site_id):
         "site": site, "client": client, "s": s, "queue": asking.to_ask(client), "history": history, "got": got,
         "link": asking.link_for(client), "sample": asking.text_for(type("L", (), {"client": client, "person": type("P", (), {"name": "Mary Smith"})()})())[1] if asking.link_for(client) else "",
     })
+
+
+# ------------------------------------------------------------------ listings
+
+@login_required
+def listings_page(request, site_id):
+    from crm import hours as hours_
+    from . import listings
+    from .models import Listing
+    site, client = _client(site_id)
+    info = listings.info_for(client)
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do == "info":
+            for f in ("name", "street", "street2", "city", "region", "postal", "phone", "email", "category"):
+                setattr(info, f, request.POST.get(f, "").strip()[:200])
+            info.name = info.name or client.name
+            web = request.POST.get("website", "").strip()
+            info.website = web if web.startswith(("http://", "https://")) or not web else f"https://{web}"
+            info.description = request.POST.get("description", "").strip()[:750]
+            info.service_area = request.POST.get("service_area") == "1"
+            info.hours = hours_.from_post(request.POST)
+            info.updated_by = (request.user.get_full_name() or request.user.username)[:150]
+            info.save()
+            messages.success(request, "Saved. Check the listings again to compare.")
+        elif do == "check":
+            listings.check_all(client)
+            messages.success(request, "Checked every listing.")
+        elif do in ("add", "url"):
+            key = request.POST.get("directory")
+            if key in listings.DIRECTORIES:
+                url = request.POST.get("url", "").strip()[:500]
+                row, _ = Listing.objects.get_or_create(client=client, directory=key)
+                if url and url.startswith(("http://", "https://")):
+                    row.url = url
+                    row.save(update_fields=["url"])
+                    listings.check(row)
+        elif do in ("ok", "fix", "missing"):
+            row = Listing.objects.filter(client=client, id=request.POST.get("id")).first()
+            if row:
+                row.status = {"ok": Listing.MATCH, "fix": Listing.MISMATCH, "missing": Listing.MISSING}[do]
+                row.checked_at, row.checked_by = timezone.now(), (request.user.get_full_name() or request.user.username)[:150]
+                row.note = request.POST.get("note", "")[:300]
+                if do == "ok":
+                    row.issues = []
+                row.save()
+        elif do == "remove":
+            Listing.objects.filter(client=client, id=request.POST.get("id")).exclude(directory__in=listings.CORE).delete()
+        elif do == "google":
+            err = listings.send_to_google(client)
+            (messages.error if err else messages.success)(request, err or "Sent to Google. Changes can take a few minutes to show (Google sometimes reviews them first).")
+            if not err:
+                row = Listing.objects.filter(client=client, directory="google").first()
+                if row:
+                    listings.check(row)
+        elif do == "website":
+            err = listings.send_to_website(client)
+            (messages.error if err else messages.success)(request, err or "The website now tells search engines the business details (schema).")
+        return redirect(reverse("local:listings", args=[site.id]) + request.POST.get("anchor", ""))
+    rows = list(listings.ensure_listings(client))
+    have = {r.directory for r in rows}
+    groups = []
+    for kind, label in listings.KINDS.items():
+        items = [(r, listings.DIRECTORIES[r.directory]) for r in rows if listings.DIRECTORIES.get(r.directory, ("", ""))[1] == kind]
+        if items:
+            groups.append((label, items))
+    return render(request, "localrocket/listings.html", {
+        "site": site, "client": client, "info": info, "groups": groups, "score": listings.score(client),
+        "hours": hours_.rows(info.hours), "hours_text": hours_.summary(info.hours),
+        "addable": [(k, v[0], listings.KINDS[v[1]]) for k, v in listings.DIRECTORIES.items() if k not in have],
+        "counts": {s: sum(1 for r in rows if r.status == s) for s in ("match", "mismatch", "missing", "manual", "error", "unchecked")}})

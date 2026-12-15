@@ -1,0 +1,88 @@
+{% extends "crm/w/_base.html" %}
+{% block title %}{{ s.title }} · {{ client.name }}{% endblock %}
+{% block css %}
+.svc{display:grid;gap:10px}.svc button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.svc button:hover,.svc button:focus-visible{border-color:var(--c);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 20%,transparent)}
+.svc b{display:block}.svc small{color:var(--muted)}.pill{color:var(--muted);font-size:13px;white-space:nowrap}
+.bar{display:flex;align-items:center;justify-content:space-between;margin:4px 0 12px}.bar button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font:inherit}
+.bar button[disabled]{opacity:.35;cursor:default}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.day{text-align:center;font-size:12px;color:var(--muted);padding:4px 0}.day b{display:block;font-size:18px;color:var(--text)}
+.col{display:flex;flex-direction:column;gap:6px}
+.t{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:8px 2px;border:1px solid color-mix(in srgb,var(--c) 45%,#fff);color:var(--c);border-radius:8px;font-weight:600;font-size:13px}
+.t:hover,.t:focus-visible{background:var(--c);color:#fff}.none{color:var(--muted);font-size:12px;text-align:center;padding:8px 0}
+@media(max-width:520px){.days{grid-template-columns:1fr}.col{flex-direction:row;flex-wrap:wrap}.t{padding:8px 12px}.day{text-align:left}.day b{display:inline;margin-left:6px}}
+.chosen{padding:12px 14px;border-radius:10px;background:var(--soft);margin-bottom:14px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.link{background:none;border:0;color:var(--c);cursor:pointer;font:inherit;text-decoration:underline;padding:0}
+.loading{color:var(--muted);padding:20px 0;text-align:center}
+{% endblock %}
+{% block body %}<div class="wrap" id="app">
+<h1>{{ s.title }}</h1><p class="sub">{% if s.intro %}{{ s.intro }}{% else %}{{ client.name }}{% endif %}</p>
+<div id="step-svc"{% if services|length == 1 %} hidden{% endif %}>
+  <div class="svc">{% for v in services %}<button type="button" data-id="{{ v.id }}" data-name="{{ v.name }}" data-min="{{ v.minutes }}"><span><b>{{ v.name }}</b>{% if v.description %}<small>{{ v.description }}</small>{% endif %}</span><span class="pill">{{ v.minutes }} min{% if v.price_note %} · {{ v.price_note }}{% endif %}</span></button>{% empty %}<p class="sub">Online booking isn't set up yet. Please call us.</p>{% endfor %}</div>
+</div>
+<div id="step-time" hidden>
+  <div class="chosen"><span id="svc-name"></span>{% if services|length > 1 %}<button class="link" type="button" id="change-svc">Change</button>{% endif %}</div>
+  <div class="bar"><button type="button" id="prev" aria-label="Earlier">‹</button><span id="range" style="font-weight:600"></span><button type="button" id="next" aria-label="Later">›</button></div>
+  <div id="grid" class="loading">Finding open times…</div>
+  <p class="fine">Times are {{ tzlabel }} time.</p>
+</div>
+<form id="step-details" hidden novalidate>
+  <div class="chosen"><span id="when"></span><button class="link" type="button" id="change-time">Change</button></div>
+  <div class="grid">
+    <div class="full"><label for="b-name">Name<span class="req">*</span></label><input id="b-name" name="name" autocomplete="name" required></div>
+    <div class="half"><label for="b-phone">Phone</label><input id="b-phone" name="phone" type="tel" autocomplete="tel"></div>
+    <div class="half"><label for="b-email">Email</label><input id="b-email" name="email" type="email" autocomplete="email"></div>
+    {% if s.ask_address %}<div class="full"><label for="b-addr">Address</label><input id="b-addr" name="address" autocomplete="street-address"></div>{% endif %}
+    <div class="full"><label for="b-notes">Anything we should know?</label><textarea id="b-notes" name="notes" style="min-height:80px"></textarea></div>
+  </div>
+  <div class="trap" aria-hidden="true"><input name="website_url" tabindex="-1" autocomplete="off"></div>
+  <p class="help">We'll send a confirmation by email or text. Leave at least one.</p>
+  <div style="margin-top:12px;display:flex;gap:12px;align-items:center"><button class="btn" type="submit">Book it</button><span class="err" id="b-err" role="alert"></span></div>
+</form>
+<div class="ok" id="done" hidden role="status"></div>
+</div>{% endblock %}
+{% block js %}<script>
+(function(){
+var KEYPATH='{{ request.path|escapejs }}',svc=null,from=null,start=null,label='';
+var $=function(id){return document.getElementById(id);};
+function show(id){['step-svc','step-time','step-details','done'].forEach(function(x){$(x).hidden=x!==id;});}
+function pick(b){svc={id:b.getAttribute('data-id'),name:b.getAttribute('data-name'),min:b.getAttribute('data-min')};$('svc-name').textContent=svc.name+' · '+svc.min+' min';from=null;load();show('step-time');}
+document.querySelectorAll('.svc button').forEach(function(b){b.onclick=function(){pick(b);};});
+if($('change-svc'))$('change-svc').onclick=function(){show('step-svc');};
+$('change-time').onclick=function(){show('step-time');};
+function load(d){
+  $('grid').className='loading';$('grid').textContent='Finding open times…';
+  qrJSON(KEYPATH+'slots/?service='+svc.id+(d?'&from='+d:'')).then(function(j){
+    if(!j.ok){$('grid').textContent='Booking is unavailable right now.';return;}
+    if(j.jump&&!d){return load(j.jump);}
+    from=j.days[0].date;$('prev').disabled=!j.prev;$('next').disabled=!j.next;
+    $('prev').onclick=function(){load(j.prev);};$('next').onclick=function(){load(j.next);};
+    $('range').textContent=j.days[0].month+' '+j.days[0].day+' – '+j.days[6].month+' '+j.days[6].day;
+    var g=document.createElement('div');g.className='days';var any=false;
+    j.days.forEach(function(day){var c=document.createElement('div');c.className='col';
+      var h=document.createElement('div');h.className='day';h.innerHTML=day.label+'<b>'+day.day+'</b>';c.appendChild(h);
+      if(!day.times.length){var n=document.createElement('div');n.className='none';n.textContent='—';c.appendChild(n);}
+      day.times.forEach(function(t){any=true;var b=document.createElement('button');b.type='button';b.className='t';b.textContent=t.label;
+        b.onclick=function(){start=t.iso;label=day.label+', '+day.month+' '+day.day+' at '+t.label;$('when').textContent=svc.name+' · '+label;show('step-details');$('b-name').focus();};c.appendChild(b);});
+      g.appendChild(c);});
+    $('grid').className='';$('grid').innerHTML='';
+    if(!any){$('grid').innerHTML='<p class="sub">No open times this week.'+(j.next?' Try the next week.':'')+'</p>';}else $('grid').appendChild(g);
+  });
+}
+$('step-details').addEventListener('submit',function(e){
+  e.preventDefault();var f=this,b=f.querySelector('button[type=submit]');$('b-err').textContent='';
+  if(!f.name.value.trim()){$('b-err').textContent='Add your name.';return;}
+  if(!f.phone.value.trim()&&!f.email.value.trim()){$('b-err').textContent='Leave a phone number or email.';return;}
+  b.disabled=true;
+  qrJSON(KEYPATH,{service:svc.id,start:start,name:f.name.value,phone:f.phone.value,email:f.email.value,notes:f.notes.value,address:f.address?f.address.value:'',website_url:f.website_url.value,vid:'{{ vid|escapejs }}'}).then(function(j){
+    b.disabled=false;
+    if(j.ok){$('done').innerHTML='';var p=document.createElement('p');p.style.margin='0';p.innerHTML='<b>You’re booked.</b> ';p.appendChild(document.createTextNode((j.when||label)+'. A confirmation is on its way.'));$('done').appendChild(p);show('done');
+      try{parent.postMessage({qr:'event',kind:'form',props:{form:'Booking'}},'*');}catch(_){}return;}
+    $('b-err').textContent=j.error||'Something went wrong.';if(j._status===409){load(from);setTimeout(function(){show('step-time');},1500);}
+  }).catch(function(){b.disabled=false;$('b-err').textContent='No connection. Please try again.';});
+});
+var only=document.querySelectorAll('.svc button'),want='{{ pick|escapejs }}';
+if(only.length===1)pick(only[0]);else if(want){only.forEach(function(b){if(b.getAttribute('data-id')===want||b.getAttribute('data-name').toLowerCase()===want.toLowerCase())pick(b);});}
+})();
+</script>{% endblock %}

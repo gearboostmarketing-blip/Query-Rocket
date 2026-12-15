@@ -9,4 +9,7 @@ urlpatterns = [
     path("leads/<int:lead_id>/", portal.lead, name="lead"),
     path("calls/", portal.calls, name="calls"),
     path("calls/<int:call_id>/recording/", portal.recording, name="recording"),
+    path("inbox/", portal.inbox, name="inbox"),
+    path("inbox/<int:thread_id>/", portal.chat_thread, name="chat"),
+    path("bookings/", portal.bookings, name="bookings"),
 ]
