@@ -19,6 +19,8 @@ def sitebar(context, site):
     request = context["request"]
     match = getattr(request, "resolver_match", None)
     n = getattr(match, "url_name", "") or ""
+    if getattr(match, "namespace", ""):
+        n = f"{match.namespace}:{n}"
     user = request.user
     client = site.client if site.client_id else None
     mine = context.get("user_areas") or areas.user_keys(user)
@@ -32,8 +34,8 @@ def sitebar(context, site):
     for key in shown:
         a = areas.BY_KEY[key]
         home = areas.AREA_HOME.get(key)
-        # Local lives on the client's main site.
-        target = main.id if key == "local" else site.id
+        # Every area but SEO is about the business, so it lives on the client's main site.
+        target = site.id if key == "seo" else main.id
         href = _url(home, target) if home else ""
         if href:
             area_tabs.append({"key": key, "label": a.label, "href": href, "on": key == current})
@@ -42,7 +44,7 @@ def sitebar(context, site):
     for name, label, staff_only, also in areas.SUBTABS.get(current, []):
         if staff_only and not user.is_staff:
             continue
-        href = _url(name, site.id)
+        href = _url(name, site.id if current == "seo" else main.id)
         if name == areas.CHECKLIST_PAGE:
             href = _url(name, main.id) + (f"?area={current}" if current != "seo" else "")
         if href:

@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing          # should end with "OK"
+docker compose exec web python manage.py test core billing data     # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
@@ -48,6 +48,13 @@ should see it (**Settings → Team → Edit**).
 3. **Billing → Prices & setup**: paste Stripe **test** keys first, set your clients' prices and the agencies' billing emails.
 4. At the end of a month, close out each client's checklist, then create drafts on **Billing**, check them in Stripe,
    and send. Switch to live Stripe keys once a test month looks right.
+
+## Stage 2 specifically (Data)
+
+1. Upload the new plugin (`wordpress-plugin/query-rocket-connector.zip`, version 1.4.0) on each client site: **Plugins → Add New → Upload Plugin → Replace current**. Settings and the connection key are kept.
+2. Open the site's **WordPress** tab in Query Rocket and press **Test connection**, so Query Rocket sees the new version.
+3. Switch **Data** on under **Clients → Areas on this server**, tick it on the client's **Plan**, then **Data → Setup → Turn on collection**.
+4. Visit the client's site on your phone (not logged in), tap the phone number, then check **Data → Overview** a minute later.
 
 ## If a stage misbehaves
 
