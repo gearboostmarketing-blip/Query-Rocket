@@ -4,6 +4,10 @@
 <div class="crumbs"><a href="{% url 'portal:leads' %}">Leads</a> / {{ p.name|default:"Lead" }}</div>
 <div class="page-head"><div><h1>{{ p.name|default:"No name given" }}</h1>
   <p class="sub">{% if p.phone %}<a href="tel:{{ p.phone }}">{{ p.phone }}</a>{% endif %}{% if p.phone and p.email %} · {% endif %}{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %} · {{ lead.get_stage_display }} · came in {{ lead.created_at|timesince }} ago{% if lead.source %} from {{ lead.source }}{% endif %}</p></div></div>
+{% if show_ask %}<form method="post" class="status-line ask-review">{% csrf_token %}<input type="hidden" name="do" value="ask_review">
+  <span>{% if asked %}Asked for a Google review {{ asked.sent_at|timesince }} ago.{% else %}Job done and they're happy? Ask for a Google review.{% endif %}</span>
+  {% if not asked and acc.can_edit and can_ask %}<span>{% if p.email %}<button class="btn btn-sm" name="channel" value="email" type="submit">By email</button>{% endif %}{% if p.phone %} <button class="btn btn-sm" name="channel" value="text" type="submit">By text</button>{% endif %}</span>{% endif %}
+</form>{% endif %}
 {% if next %}<div class="status-line warn"><span class="dot warning"></span>{{ next }}</div>{% endif %}
 {% if lead.summary %}<section class="panel"><div class="panel-head"><h2>What they asked for</h2></div><p>{{ lead.summary|linebreaksbr }}</p></section>{% endif %}
 <div class="grid-2">

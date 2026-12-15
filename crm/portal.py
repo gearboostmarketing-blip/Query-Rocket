@@ -89,6 +89,15 @@ def lead(request, lead_id):
                 ld.value_cents = value
                 ld.save(update_fields=["value_cents"])
                 messages.success(request, "Job value saved.")
+        elif do == "ask_review":
+            from localrocket import asking
+            try:
+                asking.ask(ld, "text" if request.POST.get("channel") == "text" else "email", request.user)
+                messages.success(request, f"Asked {p} for a Google review.")
+            except asking.CantAsk as exc:
+                messages.error(request, str(exc))
+            except Exception:
+                messages.error(request, "It didn't send. Try again in a minute.")
         elif do in ("text", "email"):
             from . import messaging
             try:
@@ -120,7 +129,14 @@ def lead(request, lead_id):
     timeline = [{"at": a.at, "kind": a.get_kind_display(), "body": a.body, "by": a.by} for a in p.crm_activity.filter(client=client).select_related("by")[:200]]
     return _render(request, "portal/lead.html", {
         "lead": ld, "p": p, "timeline": timeline, "tasks": ld.tasks.all(), "calls": ld.calls.filter(client=client)[:20],
-        "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS, "next": leads.next_action(ld), **_compose(ld)})
+        "stages": Lead.STAGES, "lost_reasons": Lead.LOST_REASONS, "next": leads.next_action(ld), **_compose(ld), **_review(ld)})
+
+
+def _review(ld):
+    if ld.stage != Lead.WON or "local" not in (ld.client.areas or []):
+        return {}
+    from localrocket import asking
+    return {"show_ask": True, "can_ask": bool(asking.link_for(ld.client)), "asked": asking.asked(ld)}
 
 
 def _compose(ld):

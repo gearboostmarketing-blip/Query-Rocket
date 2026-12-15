@@ -698,6 +698,7 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/media', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_list'));
     register_rest_route(QR_NS, '/media-upload', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_upload'));
     register_rest_route(QR_NS, '/media-alt', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_alt'));
+    register_rest_route(QR_NS, '/reviews', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_reviews'));
     // Public: the visitor's browser sends events here, on this site's own domain (first-party).
     register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
@@ -792,6 +793,64 @@ function qr_rest_draft(WP_REST_Request $request) {
     return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'),
                  'preview_url' => get_preview_post_link($id), 'seo_plugin' => qr_seo_plugin());
 }
+
+/* ------------------------------------------------------------------ reviews widget: [query_rocket_reviews] */
+
+function qr_rest_reviews(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $clean = array(
+        'on' => !empty($p['on']),
+        'business' => sanitize_text_field(isset($p['business']) ? $p['business'] : ''),
+        'rating' => isset($p['rating']) ? floatval($p['rating']) : 0,
+        'total' => isset($p['total']) ? intval($p['total']) : 0,
+        'write_url' => esc_url_raw(isset($p['write_url']) ? $p['write_url'] : ''),
+        'reviews' => array(),
+    );
+    foreach (array_slice((array) (isset($p['reviews']) ? $p['reviews'] : array()), 0, 20) as $r) {
+        $clean['reviews'][] = array(
+            'author' => sanitize_text_field(isset($r['author']) ? $r['author'] : ''),
+            'rating' => max(1, min(5, intval(isset($r['rating']) ? $r['rating'] : 5))),
+            'text' => sanitize_textarea_field(isset($r['text']) ? $r['text'] : ''),
+            'date' => sanitize_text_field(isset($r['date']) ? $r['date'] : ''),
+            'reply' => sanitize_textarea_field(isset($r['reply']) ? $r['reply'] : ''),
+        );
+    }
+    update_option('qr_reviews', $clean, false);
+    return array('ok' => true, 'count' => count($clean['reviews']));
+}
+
+function qr_reviews_shortcode($atts) {
+    $d = get_option('qr_reviews');
+    if (!$d || empty($d['on']) || empty($d['reviews'])) {
+        return '';
+    }
+    $atts = shortcode_atts(array('count' => 6), $atts);
+    $stars = function ($n) { return str_repeat('★', $n) . str_repeat('☆', 5 - $n); };
+    $out = '<div class="qr-reviews">';
+    if (!empty($d['rating'])) {
+        $out .= '<div class="qr-reviews__summary"><span class="qr-reviews__stars" aria-label="' . esc_attr(number_format($d['rating'], 1)) . ' out of 5">' . esc_html($stars((int) round($d['rating']))) . '</span> <b>' . esc_html(number_format($d['rating'], 1)) . '</b> · ' . intval($d['total']) . ' Google reviews</div>';
+    }
+    $out .= '<div class="qr-reviews__list">';
+    foreach (array_slice($d['reviews'], 0, max(1, intval($atts['count']))) as $r) {
+        $out .= '<figure class="qr-reviews__item"><div class="qr-reviews__stars" aria-label="' . intval($r['rating']) . ' out of 5">' . esc_html($stars($r['rating'])) . '</div>'
+            . '<blockquote class="qr-reviews__text">' . esc_html($r['text']) . '</blockquote>'
+            . '<figcaption class="qr-reviews__who">' . esc_html($r['author']) . ' · ' . esc_html($r['date']) . '</figcaption>'
+            . ($r['reply'] ? '<div class="qr-reviews__reply"><b>' . esc_html($d['business']) . ':</b> ' . esc_html($r['reply']) . '</div>' : '')
+            . '</figure>';
+    }
+    $out .= '</div>';
+    if (!empty($d['write_url'])) {
+        $out .= '<a class="qr-reviews__write" href="' . esc_url($d['write_url']) . '" target="_blank" rel="noopener">Leave us a Google review</a>';
+    }
+    $out .= '</div>';
+    static $styled = false;
+    if (!$styled) {
+        $styled = true;
+        $out = '<style>.qr-reviews{display:grid;gap:16px}.qr-reviews__list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}.qr-reviews__item{margin:0;padding:18px;border:1px solid rgba(0,0,0,.1);border-radius:10px;background:#fff}.qr-reviews__stars{color:#f5a623;letter-spacing:2px}.qr-reviews__text{margin:8px 0;font-size:15px;line-height:1.55}.qr-reviews__who{font-size:13px;opacity:.7}.qr-reviews__reply{margin-top:10px;font-size:13px;padding:8px 10px;background:rgba(0,0,0,.04);border-radius:6px}.qr-reviews__write{justify-self:start;font-weight:600}</style>' . $out;
+    }
+    return $out;
+}
+add_shortcode('query_rocket_reviews', 'qr_reviews_shortcode');
 
 /* ------------------------------------------------------------------ media library (Query Rocket's image picker) */
 
