@@ -15,7 +15,8 @@ from .netguard import SafeTransport
 
 log = logging.getLogger(__name__)
 
-MIN_PLUGIN_VERSION = "1.2.0"
+MIN_PLUGIN_VERSION = "1.2.0"     # crawling needs this
+LATEST_PLUGIN_VERSION = "1.7.0"  # the zip in wordpress-plugin/; the health page suggests updating to it
 
 
 class PluginTransport(httpx.BaseTransport):

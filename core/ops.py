@@ -243,7 +243,7 @@ def outages(days=30, limit=10):
 def report():
     """Everything the health page shows, plus a list of checks sorted worst first."""
     from .models import CrawlRun, Fix, HealthSample, Site, SiteConnector
-    from .plugin_fetch import MIN_PLUGIN_VERSION
+    from .plugin_fetch import LATEST_PLUGIN_VERSION, MIN_PLUGIN_VERSION
     now = timezone.now()
     last = HealthSample.objects.first()
     mem, dsk, ld, db, rd = memory(), disk(), load(), database(), redis_info()
@@ -325,11 +325,14 @@ def report():
         elif conn.last_ok_at and conn.last_ok_at < now - timedelta(days=3):
             checks.append(_check(WARN, f"No word from {conn.site.name}'s plugin", f"Last answered {timezone.localtime(conn.last_ok_at):%b %-d}.", "plugin"))
         try:
-            old = conn.plugin_version and Version(conn.plugin_version) < Version(MIN_PLUGIN_VERSION)
+            have = Version(conn.plugin_version) if conn.plugin_version else None
         except Exception:
-            old = False
-        if old:
+            have = None
+        if have and have < Version(MIN_PLUGIN_VERSION):
             checks.append(_check(WARN, f"Old plugin on {conn.site.name}", f"Version {conn.plugin_version}; update to {MIN_PLUGIN_VERSION} or newer.", "plugin"))
+        elif have and have < Version(LATEST_PLUGIN_VERSION):
+            checks.append(_check(INFO, f"Plugin update for {conn.site.name}", f"Version {conn.plugin_version}; {LATEST_PLUGIN_VERSION} adds forms, chat, booking, "
+                                 "the reviews widget and business details. Upload the new zip, then press Test connection.", "plugin"))
     for s in Site.objects.exclude(ai_error="")[:5]:
         checks.append(_check(WARN, f"AI error on {s.name}", s.ai_error[:200], "ai"))
 
