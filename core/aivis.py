@@ -227,6 +227,12 @@ def run_scan(scan):
     scan.finished_at = timezone.now()
     scan.progress = ""
     scan.save()
+    if scan.status == AIScan.DONE:
+        try:  # AIEO: turn what the scan found into actions to decide on
+            from aieo import actions
+            actions.from_scan(scan.site, scan)
+        except Exception:
+            log.exception("AIEO actions after scan %s failed", scan.id)
     return scan
 
 

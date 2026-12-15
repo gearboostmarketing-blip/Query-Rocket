@@ -81,6 +81,7 @@ SUBTABS = {
         ("site_report", "Report", False, ("site_rankings",)),
         ("site_issues", "Issues & pages", False, ("page_detail",)),
         ("site_ai", "AI visibility", False, ()),
+        ("aieo:page", "AIEO", False, ()),
         ("site_google", "Google", True, ()),
         ("site_autopilot", "Autopilot", True, ()),
         ("site_connect", "WordPress", True, ()),

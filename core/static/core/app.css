@@ -916,3 +916,16 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .call-row audio { height: 30px; }
 .journey li.team b { color: var(--accent); }
 .small-v { font-size: 16px !important; }
+
+/* ---------- AIEO */
+.aieo-action, .agent-task { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--border); }
+.aieo-action:first-of-type, .agent-task:first-of-type { border-top: 0; }
+.aieo-action p { margin: 4px 0 0; }
+.aieo-action .tag { margin-left: 8px; }
+.aieo-action.done { padding: 8px 0; }
+.checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.checks-list li { padding-left: 22px; position: relative; }
+.checks-list li::before { position: absolute; left: 0; font-weight: 700; }
+.checks-list li.ok::before { content: "✓"; color: var(--good); }
+.checks-list li.bad::before { content: "✕"; color: var(--bad); }
+.inline-suggest { display: inline-block; margin: 8px 6px 0 0; }

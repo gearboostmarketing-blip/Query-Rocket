@@ -13,5 +13,6 @@ urlpatterns = [
     path("billing/", include("billing.urls")),
     path("data/", include("data.urls")),
     path("crm/", include("crm.urls")),
+    path("aieo/", include("aieo.urls")),
     path("", include("core.urls")),
 ]
