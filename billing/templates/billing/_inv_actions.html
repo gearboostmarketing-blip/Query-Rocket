@@ -1,0 +1,16 @@
+{% load billing_tags %}<div class="bill-row-actions">
+  {% if inv.hosted_url %}<a class="btn btn-sm btn-quiet" href="{{ inv.hosted_url }}" target="_blank" rel="noopener">Invoice {{ inv.number }} ↗</a>{% endif %}
+  {% if inv.stripe_invoice_id %}<a class="btn btn-sm btn-quiet" href="https://dashboard.stripe.com/{% if test_mode %}test/{% endif %}invoices/{{ inv.stripe_invoice_id }}" target="_blank" rel="noopener">Open in Stripe ↗</a>{% endif %}
+  <span class="spacer"></span>
+  {% if inv.status == "draft" and inv.error %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="create"><input type="hidden" name="payer" value="{{ inv.payer_key }}"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}"><button class="btn btn-sm" type="submit">Try again</button></form>
+  {% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="invoice" value="{{ inv.id }}"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}">
+    {% if inv.status == "draft" %}
+      <button class="btn btn-sm btn-quiet btn-danger" name="do" value="discard" type="submit" onclick="return confirm('Delete this draft? You can make it again.');">Delete draft</button>
+      {% if not inv.error %}<button class="btn btn-sm btn-primary" name="do" value="send" type="submit" onclick="return confirm('Send {{ inv.total_cents|money }} to {{ inv.payer_name|escapejs }}?');">Send</button>{% endif %}
+    {% elif inv.status == "open" or inv.status == "failed" %}
+      <button class="btn btn-sm btn-quiet btn-danger" name="do" value="void" type="submit" onclick="return confirm('Void this invoice? The payer can no longer pay it.');">Void</button>
+    {% endif %}
+  </form>
+</div>

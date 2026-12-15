@@ -3,6 +3,8 @@ from urllib.parse import urlparse
 from django.db import models
 from django.utils import timezone
 
+from .areas import default_client_areas, default_live
+
 
 class Agency(models.Model):
     """Who the work is for: GearBoost's own clients, or a partner agency's (white label). Clients sit under one."""
@@ -25,6 +27,8 @@ class Client(models.Model):
     agency = models.ForeignKey(Agency, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
     # Holds the client's checklist, report, report emails, map pack and AI visibility. Defaults to the first site added.
     main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # Which areas of the platform the client's plan includes (see areas.py). SEO is always on.
+    areas = models.JSONField(default=default_client_areas, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -531,6 +535,11 @@ class AppSettings(models.Model):
     perplexity_model = models.CharField(max_length=80, blank=True)
     ai_visibility_runs = models.PositiveSmallIntegerField(null=True, blank=True)
     lessons_check_summary = models.CharField(max_length=300, blank=True)
+    # Areas switched on for this server, once deployed (see areas.py).
+    areas_live = models.JSONField(default=default_live, blank=True)
+    # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
+    stripe_key_enc = models.TextField(blank=True)
+    stripe_webhook_secret_enc = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 
@@ -838,12 +847,24 @@ class MonthlyReport(models.Model):
 
 # ---------------------------------------------------------------- team invites
 
+class TeamAccess(models.Model):
+    """Which areas of the platform a team member can open (see areas.py). Owners always see everything.
+    No row means the defaults (SEO and Local)."""
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="team_access")
+    areas = models.JSONField(default=default_client_areas, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user} → {', '.join(self.areas or [])}"
+
+
 class Invite(models.Model):
     """An emailed link that lets a new person pick their own username and password. Only a hash of the link is kept."""
     DAYS = 7
     email = models.EmailField()
     name = models.CharField(max_length=150, blank=True)
     is_staff = models.BooleanField(default=False)
+    areas = models.JSONField(default=default_client_areas, blank=True)  # copied to TeamAccess when accepted
     token_hash = models.CharField(max_length=64, unique=True)
     invited_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

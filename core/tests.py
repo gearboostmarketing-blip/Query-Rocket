@@ -2437,3 +2437,105 @@ class AgencyClientTests(Base):
         lone.refresh_from_db()
         self.assertEqual((lone.client.name, lone.client.main), ("Lone Site", lone))
         self.assertTrue(Client.objects.filter(name="Lone Site").count() == 1)
+
+
+class AreaAccessTests(Base):
+    """Areas (SEO, Local, CRM...): per client by plan, per server by go-live switch, per person by team access."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Agency, Client
+        self.cc = Agency.objects.get_or_create(name="Cache Copy & SEO")[0]
+        self.gcm = Client.objects.create(name="God's Country Maples", agency=self.cc)
+        self.main = Site.objects.create(name="GCM", url="https://godscountrymaples.test/", client=self.gcm)
+        self.shop = Site.objects.create(name="GCM Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.gcm.main_site = self.main
+        self.gcm.save()
+        self.owner = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.tristan = User.objects.create_user("tristan", "t@test.com", "pw-12345-long", is_staff=True)
+
+    def test_seo_only_person_stays_in_seo(self):
+        from core import areas
+        areas.set_user_areas(self.tristan, ["seo"])
+        self.client.force_login(self.tristan)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/fixes/").status_code, 200)
+        r = self.client.get(f"/sites/{self.main.id}/map/")
+        self.assertEqual(r.status_code, 403)
+        self.assertContains(r, "Local isn't one of your areas", status_code=403)
+        page = self.client.get(f"/sites/{self.main.id}/").content.decode()
+        self.assertNotIn(f"/sites/{self.main.id}/map/", page)
+        self.assertNotIn('class="areas"', page)  # one area: no area tabs at all
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/account/").status_code, 200)
+
+    def test_owner_sees_area_tabs_and_local_goes_to_main_site(self):
+        self.client.force_login(self.owner)
+        page = self.client.get(f"/sites/{self.shop.id}/").content.decode()
+        bar = page[page.index('class="areas"'):]
+        bar = bar[:bar.index("</nav>")]
+        self.assertIn(">SEO<", bar)
+        self.assertIn(f'href="/sites/{self.main.id}/map/"', bar, "Local lives on the main site")
+        self.assertIn("shop.godscountrymaples.test", page)  # site picker
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/map/").status_code, 200)
+
+    def test_client_plan_and_server_switch_decide_tabs(self):
+        from core import areas
+        self.gcm.areas = ["seo"]
+        self.gcm.save()
+        self.assertEqual(areas.client_keys(self.gcm), ["seo"])
+        self.client.force_login(self.owner)
+        self.assertNotIn('class="areas"', self.client.get(f"/sites/{self.main.id}/").content.decode())
+        self.client.post("/clients/", {"do": "client", "client": self.gcm.id, "name": self.gcm.name, "agency": self.cc.id,
+                                       "areas_form": "1", "areas": ["local", "crm", "bogus"]})
+        self.gcm.refresh_from_db()
+        self.assertEqual(self.gcm.areas, ["seo", "local", "crm"])
+        self.assertEqual(areas.client_keys(self.gcm), ["seo", "local"], "CRM isn't built yet, so it never shows")
+        self.client.post("/clients/", {"do": "areas_live", "live": []})
+        self.assertEqual(areas.client_keys(self.gcm), ["seo"], "Local switched off for the server")
+        self.client.force_login(self.tristan)
+        self.client.post("/clients/", {"do": "areas_live", "live": ["local"]})
+        self.assertEqual(areas.live_keys(), {"seo"}, "only owners switch areas on")
+
+    def test_only_owners_change_areas_and_invites_carry_them(self):
+        from core import areas, invites
+        from core.models import Invite
+        self.client.force_login(self.owner)
+        self.client.post(f"/settings/users/{self.tristan.id}/edit/", {"first_name": "Tristan", "email": "t@test.com",
+                                                                      "is_staff": "on", "areas": ["seo"]})
+        self.assertEqual(areas.user_keys(self.tristan), {"seo"})
+        other = User.objects.create_user("moe", "m@test.com", "pw-12345-long", is_staff=True)
+        self.client.force_login(other)
+        self.client.post(f"/settings/users/{self.tristan.id}/edit/", {"first_name": "Tristan", "email": "t@test.com",
+                                                                      "is_staff": "on", "areas": ["seo", "local"]})
+        self.assertEqual(areas.user_keys(self.tristan), {"seo"}, "a non-owner can't widen access")
+        with mock.patch.object(invites, "send", return_value=False):
+            self.client.post("/settings/invites/", {"email": "new@test.com", "areas": ["seo", "local"]})
+        self.assertEqual(Invite.objects.get(email="new@test.com").areas, ["seo", "local"])
+        self.client.force_login(self.owner)
+        with mock.patch.object(invites, "send", return_value=False):
+            self.client.post("/settings/invites/", {"email": "aymen@test.com", "areas": ["seo"]})
+        inv = Invite.objects.get(email="aymen@test.com")
+        self.assertEqual(inv.areas, ["seo"])
+        self.client.logout()
+        token = invites.new_token(inv)
+        inv.save()
+        self.client.post(f"/invite/{token}/", {"username": "aymen", "first_name": "Aymen", "last_name": "",
+                                               "password": "a-long-password-1", "password2": "a-long-password-1"})
+        self.assertEqual(areas.user_keys(User.objects.get(username="aymen")), {"seo"})
+
+    def test_rail_lists_each_client_once(self):
+        self.client.force_login(self.owner)
+        page = self.client.get("/").content.decode()
+        rail = page[page.index('<div class="nav-label">Clients</div>'):page.index("</nav>", page.index('<div class="nav-label">Clients</div>'))]
+        self.assertEqual(rail.count('data-jump="God&#x27;s Country Maples"'), 1)
+        self.assertIn("shop.godscountrymaples.test", rail)  # in the jump search terms
+
+    def test_new_area_apps_are_guarded_by_namespace(self):
+        from types import SimpleNamespace
+
+        from core import areas
+        self.assertEqual(areas.page_area(SimpleNamespace(namespace="crm", url_name="contacts")), "crm")
+        self.assertIsNone(areas.page_area(SimpleNamespace(namespace="billing", url_name="home")))
+        self.assertIsNone(areas.page_area(SimpleNamespace(namespace="", url_name="settings")))
+        self.assertEqual(areas.page_area(SimpleNamespace(namespace="", url_name="site_fixes")), "seo")

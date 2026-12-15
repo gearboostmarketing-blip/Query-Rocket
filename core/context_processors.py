@@ -23,6 +23,45 @@ def nav(request):
     from .checklists import month_start
     from .models import ChecklistEntry
     my_items = ChecklistEntry.objects.filter(checklist__month=month_start(), assignee=request.user, done_at=None).count()
-    return {"nav_sites": sites, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
+    from . import areas
+    user_areas = areas.user_keys(request.user)
+    waiting_by_site = {s.id: s.nav_waiting for s in sites}
+    # The rail lists clients (one row each, opening the main site); a site with no client gets its own row.
+    from .models import Client
+    nav_clients = []
+    for c in Client.objects.prefetch_related("sites").order_by("name"):
+        cs = list(c.sites.all())
+        if not cs:
+            continue
+        main = c.main
+        nav_clients.append({"id": c.id, "name": c.name, "site_id": main.id, "site_ids": [x.id for x in cs],
+                            "domains": " ".join(x.domain for x in cs), "waiting": sum(waiting_by_site.get(x.id, 0) for x in cs)})
+    claimed = {i for c in nav_clients for i in c["site_ids"]}
+    for x in sites:
+        if x.id not in claimed:
+            nav_clients.append({"id": None, "name": x.name, "site_id": x.id, "site_ids": [x.id], "domains": x.domain,
+                                "waiting": x.nav_waiting})
+    nav_clients.sort(key=lambda c: c["name"].lower())
+    return {"nav_billing": _billing_badge() if request.user.is_superuser else 0,
+            "nav_sites": sites, "nav_clients": nav_clients, "user_areas": user_areas,
+            "nav_waiting_by_site": waiting_by_site, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
             "nav_setup": setup_progress() if request.user.is_superuser else None,
             "nav_lessons": Lesson.objects.filter(status=Lesson.SUGGESTED).count() if request.user.is_superuser else 0}
+
+
+def _billing_badge():
+    """Owners: invoices to make or review this month. Cached briefly; never breaks a page."""
+    from django.core.cache import cache
+    n = cache.get("qr-billing-badge")
+    if n is None:
+        try:
+            from billing import compute, service
+            from billing.models import Invoice, month_start
+            month = month_start()
+            have = service.existing(month)
+            to_make = sum(1 for p in compute.payers(month) if p.billable and p.key not in have)
+            n = to_make + sum(1 for i in have.values() if i.status == Invoice.DRAFT)
+        except Exception:
+            n = 0
+        cache.set("qr-billing-badge", n, 120)
+    return n

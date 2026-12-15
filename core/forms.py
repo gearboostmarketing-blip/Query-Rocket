@@ -225,12 +225,21 @@ class CrawlSettingsForm(_Section):
                                          help_text="Caps AI spend per site per run")
 
 
+def area_field():
+    from .areas import AREAS, DEFAULT_CLIENT_AREAS
+    return forms.MultipleChoiceField(
+        choices=[(a.key, a.label) for a in AREAS if a.built], required=False, initial=list(DEFAULT_CLIENT_AREAS),
+        widget=forms.CheckboxSelectMultiple, label="Areas they can open",
+        help_text="Owners always see everything. Only owners can change this.")
+
+
 class AddUserForm(forms.Form):
     username = forms.CharField(max_length=150)
     email = forms.EmailField(required=False)
     password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), min_length=10,
                                help_text="At least 10 characters. They can change it on their Account page.")
     is_staff = forms.BooleanField(required=False, label="Can change settings and add people")
+    areas = area_field()
 
     def clean_username(self):
         from django.contrib.auth.models import User
@@ -244,6 +253,7 @@ class InviteForm(forms.Form):
     email = forms.EmailField()
     name = forms.CharField(required=False, max_length=150, label="Name (optional)")
     is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+    areas = area_field()
 
     def clean_email(self):
         from django.contrib.auth.models import User
@@ -258,6 +268,7 @@ class TeamEditForm(forms.Form):
     last_name = forms.CharField(required=False, max_length=150, label="Last name")
     email = forms.EmailField(required=False)
     is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+    areas = area_field()
 
     def __init__(self, *args, user=None, **kwargs):
         self.user = user

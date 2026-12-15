@@ -26,9 +26,11 @@ def new_token(invite):
     return token
 
 
-def create(email, name="", is_staff=False, invited_by=None):
+def create(email, name="", is_staff=False, invited_by=None, areas=None):
+    from .areas import DEFAULT_CLIENT_AREAS
     Invite.objects.filter(email__iexact=email, accepted_at__isnull=True).delete()  # one open invite per address
-    inv = Invite(email=email.strip(), name=name.strip(), is_staff=is_staff, invited_by=invited_by)
+    inv = Invite(email=email.strip(), name=name.strip(), is_staff=is_staff, invited_by=invited_by,
+                 areas=list(DEFAULT_CLIENT_AREAS if areas is None else areas))
     token = new_token(inv)
     inv.save()
     return inv, token

@@ -1,0 +1,55 @@
+"""The bar at the top of every client page: client name, site picker, area tabs and the area's own tabs."""
+from django import template
+from django.urls import NoReverseMatch, reverse
+
+from .. import areas
+
+register = template.Library()
+
+
+def _url(name, site_id):
+    try:
+        return reverse(name, args=[site_id])
+    except NoReverseMatch:
+        return ""
+
+
+@register.inclusion_tag("core/_sitebar.html", takes_context=True)
+def sitebar(context, site):
+    request = context["request"]
+    match = getattr(request, "resolver_match", None)
+    n = getattr(match, "url_name", "") or ""
+    user = request.user
+    client = site.client if site.client_id else None
+    mine = context.get("user_areas") or areas.user_keys(user)
+    shown = [k for k in areas.client_keys(client) if k in mine]
+    current = areas.page_area(match) or "seo"
+    main = site.client_main
+
+    area_tabs = []
+    for key in shown:
+        a = areas.BY_KEY[key]
+        home = areas.AREA_HOME.get(key)
+        # Local lives on the client's main site.
+        target = main.id if key == "local" else site.id
+        href = _url(home, target) if home else ""
+        if href:
+            area_tabs.append({"key": key, "label": a.label, "href": href, "on": key == current})
+
+    subtabs = []
+    for name, label, staff_only, also in areas.SUBTABS.get(current, []):
+        if staff_only and not user.is_staff:
+            continue
+        href = _url(name, site.id)
+        if href:
+            subtabs.append({"label": label, "href": href, "on": n == name or n in also, "name": name})
+    if current == "seo" and "seo" in shown:
+        subtabs.insert(5, {"label": "Results", "href": reverse("results") + f"?site={site.id}", "on": False, "name": "results"})
+
+    sites = site.client_sites if client else [site]
+    return {
+        "site": site, "client": client, "sites": sites if len(sites) > 1 else [],
+        "area_tabs": area_tabs if len(area_tabs) > 1 else [],
+        "subtabs": subtabs, "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
+        "here": n,
+    }

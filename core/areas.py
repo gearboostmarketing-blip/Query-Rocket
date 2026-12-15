@@ -1,0 +1,139 @@
+"""The areas of the platform (SEO, Local, CRM, Email...) and who sees which.
+
+An area shows for a client when three things are true:
+  1. it's built (the code is deployed),
+  2. it's live on this server (an owner turned it on under Clients → Areas, after deploying it), and
+  3. the client's plan includes it (ticked on the Clients page).
+
+SEO is always on. Areas that aren't built yet are listed here so the Clients page can show what's coming,
+but they never appear in a client's tabs until all three are true.
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Area:
+    key: str
+    label: str        # what the tab says: plain words
+    product: str      # the Rocket name used in pricing and marketing
+    built: bool
+    blurb: str
+
+
+AREAS = [
+    Area("seo", "SEO", "Query Rocket", True, "Crawls, fixes, rankings, Google data, AI visibility"),
+    Area("local", "Local", "Local Rocket", True, "Map pack, Google Business Profile, reviews"),
+    Area("data", "Data", "Data Rocket", False, "First-party visitor data, attribution, reports"),
+    Area("crm", "CRM", "Lead Rocket", False, "Leads, calls, contacts, pipeline"),
+    Area("content", "Content", "Copy Rocket", False, "Content plans, templates, drafts, lead magnets"),
+    Area("email", "Email", "Mail Rocket", False, "Email builder, campaigns, automations"),
+    Area("social", "Social", "Post Rocket", False, "GBP, Facebook, Instagram and LinkedIn posts"),
+]
+BY_KEY = {a.key: a for a in AREAS}
+ALWAYS_ON = {"seo"}
+DEFAULT_CLIENT_AREAS = ["seo", "local"]
+DEFAULT_LIVE = ["seo", "local"]
+
+
+def default_client_areas():
+    return list(DEFAULT_CLIENT_AREAS)
+
+
+def default_live():
+    return list(DEFAULT_LIVE)
+
+
+def live_keys():
+    """Areas switched on for this server. Built areas only; SEO always."""
+    from .models import AppSettings
+    try:
+        live = set(AppSettings.load().areas_live or [])
+    except Exception:  # before migrate
+        live = set(DEFAULT_LIVE)
+    return {a.key for a in AREAS if a.built and (a.key in live or a.key in ALWAYS_ON)}
+
+
+def client_keys(client, live=None):
+    """Areas this client sees, in display order."""
+    live = live_keys() if live is None else live
+    chosen = set(getattr(client, "areas", None) or DEFAULT_CLIENT_AREAS) | ALWAYS_ON if client else set(ALWAYS_ON) | {"local"}
+    return [a.key for a in AREAS if a.key in live and a.key in chosen]
+
+
+def clean_selection(keys):
+    """Validate a list of area keys from a form: known keys only, SEO always included, in display order."""
+    wanted = set(keys or []) | ALWAYS_ON
+    return [a.key for a in AREAS if a.key in wanted]
+
+
+# Which area each page belongs to (by URL name). Pages not listed belong to SEO.
+PAGE_AREA = {
+    "site_local": "local",
+}
+
+# Sub-tabs of each area on a site page: (url name, label, staff only, extra url names that light it up)
+SUBTABS = {
+    "seo": [
+        ("site_detail", "Overview", False, ("profile_edit",)),
+        ("site_fixes", "Fixes", False, ()),
+        ("site_checklist", "Checklist", False, ()),
+        ("site_report", "Report", False, ("site_rankings",)),
+        ("site_issues", "Issues & pages", False, ("page_detail",)),
+        ("site_ai", "AI visibility", False, ()),
+        ("site_google", "Google", True, ()),
+        ("site_autopilot", "Autopilot", True, ()),
+        ("site_connect", "WordPress", True, ()),
+    ],
+    "local": [
+        ("site_local", "Map pack", False, ()),
+    ],
+}
+# Where an area's tab goes on a site.
+AREA_HOME = {"seo": "site_detail", "local": "site_local"}
+
+
+def area_of(url_name):
+    return PAGE_AREA.get(url_name, "seo")
+
+
+# ------------------------------------------------------------------ people
+
+# Pages anyone signed in can open, whatever areas they have: home, account, team, settings and owner tools.
+NEUTRAL_PAGES = {
+    "dashboard", "clients", "healthz", "manifest", "service_worker", "setup", "master_setup", "settings",
+    "settings_test", "user_add", "user_remove", "user_edit", "user_restore", "user_delete", "invite_send",
+    "invite_action", "invite_accept", "account", "learning", "lessons_find", "lesson_action", "login", "logout",
+    "ops_health", "ops_health_check", "ops_security", "ops_security_action",
+}
+NEUTRAL_NAMESPACES = {"admin", "billing"}
+
+
+def user_keys(user):
+    """Areas this person can open. Owners: every built area. Others: what they were given (default SEO + Local)."""
+    if not getattr(user, "is_authenticated", False):
+        return set()
+    if user.is_superuser:
+        return {a.key for a in AREAS if a.built}
+    from .models import TeamAccess
+    row = TeamAccess.objects.filter(user=user).only("areas").first()
+    chosen = row.areas if row else DEFAULT_CLIENT_AREAS
+    return {a.key for a in AREAS if a.key in set(chosen or [])}
+
+
+def page_area(match):
+    """The area a resolved URL belongs to, or None for pages everyone can open.
+    New area apps use their area key as the URL namespace (app_name = "crm"), so they're covered automatically."""
+    if match is None:
+        return None
+    if match.namespace in BY_KEY:
+        return match.namespace
+    if match.namespace in NEUTRAL_NAMESPACES or match.url_name in NEUTRAL_PAGES or not match.url_name:
+        return None
+    return area_of(match.url_name)
+
+
+def set_user_areas(user, keys):
+    from .models import TeamAccess
+    clean = [a.key for a in AREAS if a.key in set(keys or [])]
+    TeamAccess.objects.update_or_create(user=user, defaults={"areas": clean})
+    return clean
