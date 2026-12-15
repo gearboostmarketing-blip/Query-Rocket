@@ -1,0 +1,75 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}{{ p }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'crm:pipeline' site.id %}">Pipeline</a> / {{ p }}</div>
+<div class="page-head">
+  <div>
+    <h1>{{ p.name|default:"No name given" }}</h1>
+    <p class="sub">{% if p.phone %}<a href="tel:{{ p.phone }}">{{ p.phone }}</a>{% endif %}{% if p.phone and p.email %} · {% endif %}{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %} · {{ lead.get_stage_display }}{% if lead.value_cents %} · {{ lead.value_cents|money }}{% endif %} · came in {{ lead.created_at|timesince }} ago{% if lead.response_minutes is not None %}, answered in {{ lead.response_minutes }} min{% endif %}</p>
+  </div>
+  <a class="btn btn-quiet" href="{% url 'data:person' p.id %}">Full journey</a>
+</div>
+
+{% if next %}<div class="status-line warn"><span class="dot warning"></span>{{ next }}</div>{% endif %}
+
+<div class="grid-2">
+  <section class="panel briefing">
+    <div class="panel-head"><h2>Briefing</h2></div>
+    {% for line in brief %}<p>{{ line }}</p>{% endfor %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Stage</h2></div>
+    <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="stage">
+      <div class="field"><label>Stage</label><select name="stage">{% for k, l in stages %}<option value="{{ k }}"{% if lead.stage == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Value</label><div class="money-in"><span>$</span><input type="text" inputmode="decimal" name="value" value="{% if lead.value_cents %}{{ lead.value_cents|dollars }}{% endif %}"></div></div>
+      <div class="field"><label>If lost, why</label><select name="lost_reason"><option value="">–</option>{% for k, l in lost_reasons %}<option value="{{ k }}"{% if lead.lost_reason == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+    </form>
+  </section>
+</div>
+
+<section class="panel">
+  <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="log">
+    <select name="kind" aria-label="What you did"><option value="call_out">Called them</option><option value="text">Texted</option><option value="email">Emailed</option><option value="note">Note</option></select>
+    <input type="text" name="body" placeholder="What happened? (optional)" aria-label="Details">
+    <button class="btn btn-primary" type="submit">Log it</button>
+  </form>
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head"><h2>Next step</h2></div>
+    <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="next">
+      <div class="field" style="grid-column:1/-1"><label>What</label><input type="text" name="next_step" value="{{ lead.next_step }}" placeholder="e.g. Send the quote"></div>
+      <div class="field"><label>When</label><input type="datetime-local" name="next_step_at" value="{{ lead.next_step_at|date:'Y-m-d\TH:i' }}"></div>
+      <div class="field"><label>Whose</label><select name="owner"><option value="">Anyone</option>{% for u in people %}<option value="{{ u.id }}"{% if lead.owner_id == u.id %} selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}</select></div>
+      <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Tasks</h2></div>
+    {% for t in tasks %}
+    <form method="post" class="task-row">{% csrf_token %}<input type="hidden" name="do" value="task_done"><input type="hidden" name="task" value="{{ t.id }}">
+      <button class="tick" type="submit" aria-pressed="{% if t.done_at %}true{% else %}false{% endif %}"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg><span class="sr-only">Done</span></button>
+      <span class="{% if t.done_at %}muted{% endif %}">{{ t.title }} <span class="muted small">· {{ t.due_at|date:"M j" }}</span></span>
+    </form>
+    {% endfor %}
+    <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="task">
+      <input type="text" name="title" placeholder="New task" aria-label="Task"><input type="datetime-local" name="due" aria-label="Due"><button class="btn" type="submit">Add</button>
+    </form>
+  </section>
+</div>
+
+{% if calls %}
+<section class="panel">
+  <div class="panel-head"><h2>Calls</h2></div>
+  {% for c in calls %}<div class="call-row"><span>{{ c.started_at|date:"M j, g:i a" }}</span><span class="{% if c.missed %}warn-text{% endif %}">{{ c.status|title }}{% if c.seconds %} · {{ c.seconds }}s{% endif %}</span><span class="muted small">{{ c.tracking.get_source_display }}</span>{% if c.recording_sid %}<audio controls preload="none" src="{% url 'crm:recording' c.id %}"></audio>{% endif %}</div>{% endfor %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><h2>Timeline</h2></div>
+  <ul class="journey">{% for t in timeline %}<li class="{% if t.team %}team{% endif %}"><span class="muted small">{{ t.at|date:"M j, g:i a" }}</span> <b>{{ t.kind }}</b>{% if t.body %} · {{ t.body }}{% endif %}{% if t.by %} <span class="muted small">({{ t.by.first_name|default:t.by.username }})</span>{% endif %}</li>{% empty %}<li class="muted">Nothing yet.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

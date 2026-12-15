@@ -42,7 +42,16 @@ def nav(request):
             nav_clients.append({"id": None, "name": x.name, "site_id": x.id, "site_ids": [x.id], "domains": x.domain,
                                 "waiting": x.nav_waiting})
     nav_clients.sort(key=lambda c: c["name"].lower())
-    return {"nav_billing": _billing_badge() if request.user.is_superuser else 0,
+    live = areas.live_keys()
+    waiting = 0
+    if "crm" in live and "crm" in user_areas:
+        try:
+            from crm.models import Lead
+            waiting = Lead.objects.filter(stage=Lead.NEW, first_response_at=None).count()
+        except Exception:
+            waiting = 0
+    return {"live_areas": live, "nav_leads_waiting": waiting,
+            "nav_billing": _billing_badge() if request.user.is_superuser else 0,
             "nav_sites": sites, "nav_clients": nav_clients, "user_areas": user_areas,
             "nav_waiting_by_site": waiting_by_site, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
             "nav_setup": setup_progress() if request.user.is_superuser else None,

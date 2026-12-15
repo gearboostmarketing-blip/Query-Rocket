@@ -197,11 +197,14 @@ def ingest(site, payload):
                 value = max(0, min(10_000_000, round(float(raw.get("val") or 0) * 100)))
             except (TypeError, ValueError):
                 value = 0
-        Event.objects.create(client=client, site=site, visitor=visitor, person=person, ts=ts, kind=kind,
-                             session=_s(raw.get("s"), 24), path=_path(url) if url else _s(raw.get("path"), 500),
-                             title=_s(raw.get("ti"), 300), source=src, medium=med, campaign=camp, term=term,
-                             value_cents=value, props=props)
+        event = Event.objects.create(client=client, site=site, visitor=visitor, person=person, ts=ts, kind=kind,
+                                     session=_s(raw.get("s"), 24), path=_path(url) if url else _s(raw.get("path"), 500),
+                                     title=_s(raw.get("ti"), 300), source=src, medium=med, campaign=camp, term=term,
+                                     value_cents=value, props=props)
         kept += 1
+        if person and kind in (Event.FORM, Event.ORDER):
+            from .signals import person_activity
+            person_activity.send(sender=Event, person=person, event=event, message=_s(who.get("message"), 1000).strip())
     for v in visitors.values():
         v.save(update_fields=["last_seen", "gpc", "first_source", "first_medium", "first_campaign"])
     return kept

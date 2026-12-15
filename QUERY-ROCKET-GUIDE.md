@@ -709,6 +709,23 @@ Logged-in editors are never counted. Browsers that send Global Privacy Control a
 
 Add a line to the client's privacy policy: the site measures visits and form submissions to improve its marketing, and people can ask to have their data erased.
 
+### 13d. CRM and calls (Lead Rocket)
+
+The CRM fills itself. Forms and orders (from Data) and calls and texts (from tracking numbers) become **leads** without anyone typing. Each person has one open lead at a time.
+
+- **Today** (left menu, and each client's CRM tab) lists what needs someone now. New leads waiting for a reply come first, with a timer that turns yellow at 5 minutes and red at 15. Then follow-ups that are due, quotes that have gone quiet for 3+ days, and tasks due today. **Mine** filters to yours.
+- **A lead** opens with a **Briefing**: what they asked, where they found the business, which pages they read, and their calls. Underneath are **Log it** (called, texted, emailed, note), **Stage** (New → Contacted → Quoted → Won/Lost, with value and lost reason), **Next step** with a date and owner, **Tasks**, call recordings, and one timeline of everything. Logging a call, text or email on a new lead marks it answered and moves it to Contacted.
+- **Pipeline** shows leads by stage, leads and wins this month, won value, typical reply time, and **won value by where the customer first came from**. That last number belongs in every report.
+- **Add a lead** (Pipeline) for walk-ins and referrals.
+
+**Call tracking** (CRM → Setup; owners buy numbers):
+1. Connect Twilio once: Account SID and Auth Token from the Twilio Console (stored encrypted).
+2. Set the phone calls ring, and the number printed on the website.
+3. **Find numbers** by area code and **Buy** one per source you want to track: Search, AI answers, Paid search, Social, Email, Other sites, Direct, plus Google Business Profile and Print for listings and signs. Twilio bills about $1.15 a month per number plus minutes.
+4. Website visitors automatically see the number for where they came from (the plugin swaps the printed number). Put the GBP number on the Google Business Profile, and the Print number on signs and trucks.
+
+Calls play the recording notice, ring the business, and record. Pennsylvania and several other states require everyone on the call to know, so keep the message. Missed callers can leave a voicemail. **Text missed callers** only sends once the client is registered for business texting (A2P 10DLC) in Twilio. Tick **Texting is registered** after Twilio approves it, or texts get blocked.
+
 ### 14. Monthly client reports
 
 On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
@@ -903,7 +920,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing data
+docker compose exec web python manage.py test core billing data crm
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).

@@ -24,7 +24,7 @@ AREAS = [
     Area("seo", "SEO", "Query Rocket", True, "Crawls, fixes, rankings, Google data, AI visibility"),
     Area("local", "Local", "Local Rocket", True, "Map pack, Google Business Profile, reviews"),
     Area("data", "Data", "Data Rocket", True, "First-party visitor data, attribution, reports"),
-    Area("crm", "CRM", "Lead Rocket", False, "Leads, calls, contacts, pipeline"),
+    Area("crm", "CRM", "Lead Rocket", True, "Leads, calls, contacts, pipeline"),
     Area("content", "Content", "Copy Rocket", False, "Content plans, templates, drafts, lead magnets"),
     Area("email", "Email", "Mail Rocket", False, "Email builder, campaigns, automations"),
     Area("social", "Social", "Post Rocket", False, "GBP, Facebook, Instagram and LinkedIn posts"),
@@ -95,12 +95,19 @@ SUBTABS = {
         ("data:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
+    "crm": [
+        ("crm:today", "Today", False, ()),
+        ("crm:pipeline", "Pipeline", False, ("crm:lead",)),
+        ("crm:calls", "Calls", False, ()),
+        ("crm:setup", "Setup", True, ()),
+        ("site_checklist", "Checklist", False, ()),
+    ],
 }
 # Every area that's built gets its own monthly checklist tab too (site_checklist?area=<key>).
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:overview"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:overview", "crm": "crm:today"}
 
 
 def area_of(url_name):

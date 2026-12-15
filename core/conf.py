@@ -44,6 +44,8 @@ FIELDS = {
     "AI_VISIBILITY_RUNS": ("ai_visibility_runs", False),
     "STRIPE_SECRET_KEY": ("stripe_key_enc", True),
     "STRIPE_WEBHOOK_SECRET": ("stripe_webhook_secret_enc", True),
+    "TWILIO_ACCOUNT_SID": ("twilio_sid", False),
+    "TWILIO_AUTH_TOKEN": ("twilio_token_enc", True),
 }
 
 

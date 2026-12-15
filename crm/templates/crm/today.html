@@ -1,0 +1,31 @@
+{% extends "core/base.html" %}
+{% block title %}Today{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Today</h1>
+    <p class="sub">{% if all %}Every client's leads and follow-ups that need someone now. Newest leads waiting for a reply come first: the first business to answer usually gets the job.{% else %}{{ client.name }}: leads and follow-ups that need someone now.{% endif %}</p>
+  </div>
+  <div class="month-nav"><a class="btn btn-quiet{% if request.GET.mine != '1' %} on{% endif %}" href="?">Everyone's</a><a class="btn btn-quiet{% if request.GET.mine == '1' %} on{% endif %}" href="?mine=1">Mine</a></div>
+</div>
+{% if waiting %}<div class="status-line warn"><span class="dot warning"></span>{{ waiting }} new lead{{ waiting|pluralize }} waiting for a reply.</div>{% endif %}
+<section class="panel">
+{% for i in items %}
+  {% if i.kind == "lead" %}
+  <a class="today-row" href="{% url 'crm:lead' i.lead.id %}">
+    <span class="timer{% if i.waiting and i.minutes >= 15 %} late{% elif i.waiting and i.minutes >= 5 %} soon{% endif %}">{% if i.waiting %}{% if i.minutes < 60 %}{{ i.minutes }}m{% elif i.minutes < 1440 %}{% widthratio i.minutes 60 1 %}h{% else %}{% widthratio i.minutes 1440 1 %}d{% endif %}{% else %}•{% endif %}</span>
+    <span class="today-main"><b>{{ i.what }}</b><span class="muted small">{{ i.lead.person }}{% if all %} · {{ i.lead.client.name }}{% endif %}{% if i.lead.summary %} · “{{ i.lead.summary|truncatechars:70 }}”{% endif %}</span></span>
+    <span class="muted small">{{ i.lead.get_stage_display }}{% if i.lead.owner %} · {{ i.lead.owner.first_name|default:i.lead.owner.username }}{% endif %}</span>
+  </a>
+  {% else %}
+  <a class="today-row" href="{% if i.task.lead %}{% url 'crm:lead' i.task.lead.id %}{% else %}#{% endif %}">
+    <span class="timer{% if i.overdue %} late{% endif %}">✓</span>
+    <span class="today-main"><b>{{ i.what }}</b><span class="muted small">{% if i.task.person %}{{ i.task.person }} · {% endif %}{% if all %}{{ i.task.client.name }} · {% endif %}due {{ i.task.due_at|date:"M j, g:i a" }}</span></span>
+    <span class="muted small">{% if i.task.assignee %}{{ i.task.assignee.first_name|default:i.task.assignee.username }}{% endif %}</span>
+  </a>
+  {% endif %}
+{% empty %}
+  <p class="muted">Nothing waiting. New leads from forms, calls and orders land here on their own.</p>
+{% endfor %}
+</section>
+{% endblock %}

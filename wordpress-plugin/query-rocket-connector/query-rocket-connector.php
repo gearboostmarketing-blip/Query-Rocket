@@ -1065,7 +1065,14 @@ function qr_collect_settings() {
         'consent' => isset($c['consent']) && in_array($c['consent'], array('notice', 'optin', 'off'), true) ? $c['consent'] : 'notice',
         'hub' => isset($c['hub']) ? esc_url_raw($c['hub']) : '',
         'site_id' => isset($c['site_id']) ? intval($c['site_id']) : 0,
+        'numbers' => isset($c['numbers']) && is_array($c['numbers']) ? $c['numbers'] : array(),
+        'business' => isset($c['business']) ? (string) $c['business'] : '',
     );
+}
+
+function qr_clean_number($n) {
+    $n = preg_replace('/[^0-9+]/', '', (string) $n);
+    return preg_match('/^\+[0-9]{8,15}$/', $n) ? $n : '';
 }
 
 function qr_rest_collect_config(WP_REST_Request $request) {
@@ -1079,6 +1086,8 @@ function qr_rest_collect_config(WP_REST_Request $request) {
         'consent' => isset($p['consent']) ? sanitize_key($p['consent']) : 'notice',
         'hub' => $hub,
         'site_id' => isset($p['site_id']) ? intval($p['site_id']) : 0,
+        'numbers' => isset($p['numbers']) && is_array($p['numbers']) ? array_filter(array_map('qr_clean_number', array_intersect_key($p['numbers'], array_flip(array('organic', 'ai', 'cpc', 'social', 'email', 'referral', 'direct'))))) : array(),
+        'business' => isset($p['business']) ? qr_clean_number($p['business']) : '',
     ), false);
     return array('ok' => true, 'collect' => qr_collect_settings());
 }
@@ -1178,7 +1187,7 @@ add_action('wp_footer', function () {
     if (!$c['enabled'] || is_admin() || current_user_can('edit_posts') || is_feed() || is_preview()) {
         return; // staff browsing their own site aren't counted
     }
-    $cfg = array('url' => rest_url(QR_NS . '/t'), 'consent' => $c['consent'],
+    $cfg = array('url' => rest_url(QR_NS . '/t'), 'consent' => $c['consent'], 'numbers' => (object) $c['numbers'], 'business' => $c['business'],
                  'text' => apply_filters('qr_consent_text', __('This site measures visits to improve what it offers.', 'query-rocket')),
                  'ask' => apply_filters('qr_consent_ask', __('May this site remember your visits?', 'query-rocket')));
     ?>
@@ -1205,6 +1214,30 @@ add_action('wp_footer', function () {
     try{fetch(C.url,{method:'POST',body:body,keepalive:true,credentials:'same-origin',headers:{'Content-Type':'text/plain'}});}catch(e){}
   }
   w.qrTrack=function(kind,props){send({k:kind,u:location.href,p:props||{}});};
+  function medium(){
+    var m=ls(S,'qr_med');if(m)return m;
+    var q=location.search,h='',mm;try{h=d.referrer?new URL(d.referrer).hostname:'';}catch(e){}
+    if((mm=q.match(/[?&]utm_medium=([^&]+)/i))){mm=decodeURIComponent(mm[1]).toLowerCase();m=/cpc|ppc|paid/.test(mm)?'cpc':/mail/.test(mm)?'email':/social/.test(mm)?'social':'referral';}
+    else if(/[?&]utm_source=(chatgpt|perplexity|gemini|copilot|claude)/i.test(q))m='ai';
+    else if(/[?&](gclid|gbraid|wbraid|msclkid)=/i.test(q))m='cpc';
+    else if(!h||h===location.hostname)m='direct';
+    else if(/chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google|copilot\.microsoft|claude\.ai/.test(h))m='ai';
+    else if(/(^|\.)google\.|bing\.com|duckduckgo|yahoo\.|ecosia|brave\.com/.test(h))m='organic';
+    else if(/facebook|instagram|linkedin|(^|\.)t\.co$|(^|\.)x\.com$|pinterest|youtube|reddit|nextdoor|tiktok/.test(h))m='social';
+    else m='referral';
+    ls(S,'qr_med',m);if(allowed()&&!ls(L,'qr_med1'))ls(L,'qr_med1',m);return m;
+  }
+  function swapNumbers(){
+    var N=C.numbers||{},B=(C.business||'').replace(/\D/g,'').slice(-10);if(!B||B.length<10)return;
+    var med=medium(),first=allowed()?(ls(L,'qr_med1')||med):med,T=N[first]||N.direct;if(!T)return;
+    var td=T.replace(/\D/g,'').slice(-10),pretty='('+td.slice(0,3)+') '+td.slice(3,6)+'-'+td.slice(6);
+    var as=d.querySelectorAll('a[href^="tel:"]');
+    for(var i=0;i<as.length;i++){if(as[i].getAttribute('href').replace(/\D/g,'').slice(-10)===B)as[i].setAttribute('href','tel:'+T);}
+    var re=new RegExp('(\\+?1[\\s.-]?)?\\(?'+B.slice(0,3)+'\\)?[\\s.-]?'+B.slice(3,6)+'[\\s.-]?'+B.slice(6),'g');
+    var walk=d.createTreeWalker(d.body,4,null),n,list=[];while((n=walk.nextNode()))if(re.test(n.nodeValue)){list.push(n);}re.lastIndex=0;
+    for(var j=0;j<list.length;j++){var p=list[j].parentNode;if(p&&/SCRIPT|STYLE|TEXTAREA/.test(p.nodeName))continue;list[j].nodeValue=list[j].nodeValue.replace(re,pretty);}
+  }
+  try{swapNumbers();}catch(e){}
   send({k:'pageview',u:location.href,r:d.referrer,ti:d.title});
   d.addEventListener('click',function(e){
     var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;
@@ -1224,7 +1257,8 @@ add_action('wp_footer', function () {
         if(!v||t==='hidden'||t==='password')continue;
         if(!id.email&&(t==='email'||/e-?mail/.test(n))&&v.indexOf('@')>0)id.email=v.slice(0,254);
         else if(!id.phone&&(t==='tel'||/phone|tel\b|mobile/.test(n)))id.phone=v.slice(0,40);
-        else if(!id.name&&/(^|[\s_-])(your-)?(first-?)?name|given-name|full-?name/.test(n)&&!/company|business|user/.test(n))id.name=v.slice(0,120);}
+        else if(!id.name&&/(^|[\s_-])(your-)?(first-?)?name|given-name|full-?name/.test(n)&&!/company|business|user/.test(n))id.name=v.slice(0,120);
+        else if(!id.message&&el.tagName==='TEXTAREA')id.message=v.slice(0,1000);}
       if(id.email||id.phone)ev.id=id;
     }
     send(ev);

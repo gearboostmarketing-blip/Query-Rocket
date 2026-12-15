@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}Pipeline · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Pipeline</h1><p class="sub">{{ client.name }}'s leads by stage. Won and lost show the last 30 days.</p></div>
+  <details class="add-lead"><summary class="btn">Add a lead</summary>
+    <form method="post" class="form-grid">{% csrf_token %}
+      <div class="field"><label>Name</label><input type="text" name="name" maxlength="200"></div>
+      <div class="field"><label>Phone</label><input type="tel" name="phone"></div>
+      <div class="field"><label>Email</label><input type="email" name="email"></div>
+      <div class="field"><label>Where they found you</label><input type="text" name="source" placeholder="e.g. Referral from a customer"></div>
+      <div class="field" style="grid-column:1/-1"><label>What they want</label><input type="text" name="summary" maxlength="500"></div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Add</button></div>
+    </form>
+  </details>
+</div>
+<div class="stats">
+  <div class="stat"><span class="k">Leads this month</span><span class="v">{{ m_leads }}</span></div>
+  <div class="stat"><span class="k">Won this month</span><span class="v">{{ won_n }}</span></div>
+  <div class="stat"><span class="k">Won value</span><span class="v">{{ won_v|money }}</span></div>
+  <div class="stat"><span class="k">Typical reply time</span><span class="v">{% if median_response is None %}–{% elif median_response < 60 %}{{ median_response }}m{% else %}{% widthratio median_response 60 1 %}h{% endif %}</span></div>
+</div>
+{% if by_source %}<p class="small muted">Won this month by where they first came from: {% for r in by_source %}{{ r.label }} {{ r.n }} ({{ r.v|money }}){% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<div class="board">
+  {% for c in cols %}
+  <section class="board-col">
+    <div class="board-head"><b>{{ c.label }}</b><span class="muted small">{{ c.leads|length }}{% if c.total %} · {{ c.total|money }}{% endif %}</span></div>
+    {% for l in c.leads %}
+    <a class="board-card" href="{% url 'crm:lead' l.id %}">
+      <b>{{ l.person }}</b>
+      {% if l.summary %}<span class="small">{{ l.summary|truncatechars:80 }}</span>{% endif %}
+      <span class="muted small">{{ l.created_at|timesince }} ago{% if l.value_cents %} · {{ l.value_cents|money }}{% endif %}{% if l.stage == "new" and not l.first_response_at %} · <span class="warn-text">waiting</span>{% endif %}</span>
+    </a>
+    {% empty %}<p class="muted small">None</p>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
