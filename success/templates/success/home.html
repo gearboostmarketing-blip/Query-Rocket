@@ -1,0 +1,45 @@
+{% extends "core/base.html" %}
+{% block title %}Client success{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Client success</h1><p class="sub">Every client at a glance, the ones needing attention first. Open one to see why, log a check-in, or share where things stand.</p></div>
+  <div class="month-nav">
+    <a class="btn btn-quiet{% if not show %} on{% endif %}" href="?">All</a>
+    <a class="btn btn-quiet{% if show == 'mine' %} on{% endif %}" href="?show=mine">Mine</a>
+    <a class="btn btn-quiet{% if show == 'risk' %} on{% endif %}" href="?show=risk">Needs attention</a>
+    <a class="btn btn-quiet{% if show == 'checkin' %} on{% endif %}" href="?show=checkin">Check-ins due</a>
+  </div>
+</div>
+<div class="status-line"><span class="dot good"></span>{{ counts.healthy }} healthy <span class="dot warning" style="margin-left:12px"></span>{{ counts.watch }} to watch <span class="dot critical" style="margin-left:12px"></span>{{ counts.risk }} at risk</div>
+{% if today %}
+<section class="panel">
+  <div class="panel-head"><h2>Needs you today</h2></div>
+  {% for h in today %}
+  <a class="today-row" href="{% url 'success:talk' h.client.main_site_id %}">
+    <span class="timer{% if h.band == 'risk' %} late{% elif h.band == 'watch' %} soon{% endif %}">{{ h.score }}</span>
+    <span class="today-main"><b>{{ h.client.name }}</b><span class="muted small">{% if h.checkin_due %}Check-in due{% if h.days_since is not None %}, last contact {{ h.days_since }} day{{ h.days_since|pluralize }} ago{% endif %}. {% endif %}{% if h.overdue_requests %}{{ h.overdue_requests }} overdue request{{ h.overdue_requests|pluralize }}. {% endif %}{% if h.mood == 'worried' %}Worried last time.{% endif %}</span></span>
+    <span class="muted small">{% if h.manager %}{{ h.manager.first_name|default:h.manager.username }}{% endif %}</span>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="panel">
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Client</th><th>Health</th><th>This month</th><th>Planned pieces</th><th>Last contact</th><th>Requests</th><th>Last month</th><th>Looks after</th></tr></thead>
+    <tbody>
+    {% for h in rows %}
+    <tr>
+      <td><a href="{% url 'success:client' h.client.main_site_id %}"><b>{{ h.client.name }}</b></a>{% if h.reasons %}<div class="muted small">{{ h.reasons.0.1 }}</div>{% endif %}</td>
+      <td>{% include "success/_band.html" %}</td>
+      <td style="min-width:120px">{% if h.progress.total %}<div class="meter" style="margin:0">{{ h.progress.pct }}% <span class="muted">(about {{ h.expected_pct }}% by now)</span><div class="bar"><span class="{% if h.progress.pct|add:20 < h.expected_pct %}over{% endif %}" style="width:{{ h.progress.pct }}%"></span></div></div>{% else %}<span class="muted small">No checklist yet</span>{% endif %}</td>
+      <td>{% if h.promised %}{{ h.delivered }} of {{ h.promised }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if h.days_since is not None %}{{ h.days_since }} day{{ h.days_since|pluralize }} ago{% else %}<span class="muted">Never</span>{% endif %}{% if h.checkin_due %} <span class="badge-soft warn">Due</span>{% endif %}</td>
+      <td>{% if h.open_requests %}{{ h.open_requests }} open{% if h.overdue_requests %} <span class="badge-soft bad">{{ h.overdue_requests }} late</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="small">{% if h.invoice %}{{ h.invoice.get_status_display }}{% elif h.last_month.closed %}Closed out{% elif h.last_month.progress.total %}<span class="muted">Open, {{ h.last_month.pct }}%</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="small">{% if h.manager %}{{ h.manager.first_name|default:h.manager.username }}{% else %}<span class="muted">No one</span>{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="8" class="muted">No clients here.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

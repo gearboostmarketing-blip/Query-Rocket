@@ -44,7 +44,7 @@
       </div>
       <div class="client-actions"><a class="btn btn-quiet" href="{% url 'client_plan' c.id %}">Plan</a><button class="btn" type="submit">Save</button></div>
       <fieldset class="checks client-areas"><legend>Plan includes</legend><input type="hidden" name="areas_form" value="1">
-        {% for a in areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in c.areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endfor %}
+        {% for a in areas %}{% if a.key != "success" %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in c.areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endif %}{% endfor %}
       </fieldset>
       {% if c.sites.all|length > 1 %}
       <p class="muted small client-note">{{ c.sites.all|length }} sites: {% for s in c.sites.all %}<a href="{% url 'site_detail' s.id %}">{{ s.domain }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. The checklist, report, map pack and AI visibility live on the main site.</p>

@@ -1,0 +1,56 @@
+{% extends "core/base.html" %}
+{% block title %}Conversations · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Conversations</h1><p class="sub">Every check-in with {{ client.name }} and everything they've asked for.</p></div></div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Log a check-in</h2></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="touch">
+    <div class="field"><label>How</label><select name="kind">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>When</label><input type="date" name="on" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"></div>
+    <div class="field"><label>How did they seem?</label><select name="mood">{% for k, l in moods %}<option value="{{ k }}"{% if k == 'okay' %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field" style="grid-column:1/-1"><label>What was said</label><textarea name="summary" rows="3" required></textarea></div>
+    <div class="field"><label>Next step (optional)</label><input name="next_step" maxlength="200"></div>
+    <div class="field"><label>Next check-in (optional)</label><input type="date" name="next_at"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Log it</button></div>
+  </form>
+  <p class="muted small">A note is for the record only; it doesn't count as talking to them.</p>
+</section>
+
+<section class="panel" id="requests">
+  <div class="panel-head"><h2>Requests</h2></div>
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="request">
+    <div class="field" style="grid-column:1/-1"><label>They asked for</label><input name="title" maxlength="200" placeholder="New photos on the brakes page" required></div>
+    <div class="field"><label>Which area</label><select name="area">{% for a in req_areas %}<option value="{{ a.key }}">{{ a.label }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Who does it</label><select name="assignee"><option value="">Anyone</option>{% for u in team %}<option value="{{ u.id }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
+    <div class="field"><label>By (optional)</label><input type="date" name="due"></div>
+    <div class="field" style="grid-column:1/-1"><label>Details (optional)</label><textarea name="detail" rows="2"></textarea></div>
+    <label class="check"><input type="checkbox" name="to_checklist" value="1" checked> Put it on this month's checklist</label>
+    <div class="form-actions"><button class="btn" type="submit">Add request</button></div>
+  </form>
+  {% for r in requests %}
+  <div class="call-row">
+    <b>{{ r.title }}</b>
+    <span class="badge-soft{% if r.status == 'done' %} good{% elif r.overdue %} bad{% elif r.status == 'doing' %} accent{% endif %}">{% if r.overdue %}Late · {% endif %}{{ r.get_status_display }}</span>
+    <span class="muted small">{{ r.created_at|date:"M j" }}{% if r.due %} · by {{ r.due|date:"M j" }}{% endif %}{% if r.assignee %} · {{ r.assignee.first_name|default:r.assignee.username }}{% endif %}{% if r.entry %} · on the checklist{% endif %}{% if r.note %} · {{ r.note }}{% endif %}</span>
+    {% if r.is_open %}
+    <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="status"><input type="hidden" name="id" value="{{ r.id }}">
+      {% if r.status == 'new' %}<button class="btn btn-sm btn-quiet" name="status" value="doing">Started</button>{% endif %}
+      <button class="btn btn-sm" name="status" value="done">Done</button>
+      <input name="note" placeholder="Why not (to tell them)" maxlength="300" class="input-sm"><button class="btn btn-sm btn-quiet" name="status" value="declined">Not doing</button>
+    </form>
+    {% if not r.entry %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="route"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn btn-sm btn-quiet" type="submit">Add to checklist</button></form>{% endif %}
+    {% endif %}
+  </div>
+  {% empty %}<p class="muted">No requests yet.</p>{% endfor %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>History</h2></div>
+  {% for t in touchpoints %}
+  <div class="call-row"><span class="muted small">{{ t.happened_at|date:"M j, Y" }}</span><b>{{ t.get_kind_display }}</b><span class="badge-soft{% if t.mood == 'good' %} good{% elif t.mood == 'worried' %} bad{% endif %}">{{ t.get_mood_display }}</span>
+    <span>{{ t.summary|linebreaksbr }}{% if t.next_step %}<br><span class="muted small">Next: {{ t.next_step }}{% if t.next_at %} by {{ t.next_at|date:"M j" }}{% endif %}</span>{% endif %}</span>
+    <span class="muted small">{% if t.by %}{{ t.by.first_name|default:t.by.username }}{% endif %}</span></div>
+  {% empty %}<p class="muted">Nothing logged yet.</p>{% endfor %}
+</section>
+{% endblock %}

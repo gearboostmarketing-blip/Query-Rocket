@@ -1,0 +1,39 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>{{ d.client }} · {{ month|date:"F Y" }} update</title>
+<style>
+:root{--text:#37352f;--muted:#787774;--border:#e9e9e7;--bg:#fff;--soft:#f7f7f5;--accent:#2f6feb;--good:#2e7d4f;--bad:#c4554d}
+@media (prefers-color-scheme:dark){:root{--text:#e6e6e4;--muted:#9b9a97;--border:#2f2f2f;--bg:#191919;--soft:#222;--accent:#6ea0ff;--good:#5fbf86;--bad:#e8837b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 22px 64px}h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}h2{font-size:15px;margin:34px 0 10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+.sub{color:var(--muted);margin:0}.note{background:var(--soft);border-radius:8px;padding:14px 16px;margin:24px 0 0;white-space:pre-line}
+.bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:8px 0 4px}.bar span{display:block;height:100%;background:var(--accent)}
+.row{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--border)}.row:first-of-type{border-top:0}
+ul{margin:6px 0 0;padding-left:20px}li{margin:3px 0}.muted{color:var(--muted)}.up{color:var(--good)}.down{color:var(--bad)}h3{font-size:15px;margin:16px 0 0}
+footer{margin-top:48px;color:var(--muted);font-size:13px}@media print{main{padding:0}}
+</style></head><body><main>
+<p class="muted">{{ d.agency|default:"Your marketing team" }}</p>
+<h1>{{ d.client }}: {{ month|date:"F Y" }}</h1>
+<p class="sub">Where things stand as of {{ snap.created_at|date:"F j" }}.</p>
+{% if snap.note %}<div class="note">{{ snap.note }}</div>{% endif %}
+
+{% if d.progress.total %}<h2>This month's work</h2>
+<div class="bar" role="img" aria-label="{{ d.progress.pct }}% done"><span style="width:{{ d.progress.pct }}%"></span></div>
+<p class="muted">{{ d.progress.done }} of {{ d.progress.total }} tasks done ({{ d.progress.pct }}%).</p>{% endif %}
+
+{% if d.done %}<h2>Done so far</h2>
+{% for g in d.done %}<h3>{{ g.area }}</h3><ul>{% for t in g.items %}<li>{{ t }}</li>{% endfor %}{% if g.more %}<li class="muted">and {{ g.more }} more</li>{% endif %}</ul>{% endfor %}{% endif %}
+
+{% if d.plan %}<h2>Your plan this month</h2>
+{% for p in d.plan %}<div class="row"><span>{{ p.what }}</span><span>{{ p.done }} of {{ p.total }}</span></div>{% endfor %}{% endif %}
+
+{% if d.results %}<h2>Results</h2><p class="muted" style="margin-top:-4px">Last 30 days, compared with the 30 days before.</p>
+{% for r in d.results %}<div class="row"><span>{{ r.label }}</span><span><b>{{ r.now|floatformat:0 }}</b>{% if r.change is not None %} <span class="{% if r.change >= 0 %}up{% else %}down{% endif %}">{% if r.change > 0 %}+{% endif %}{{ r.change }}%</span>{% endif %}</span></div>{% endfor %}{% endif %}
+
+{% if d.upcoming %}<h2>Coming up</h2>
+{% for u in d.upcoming %}<div class="row"><span>{{ u.title }}</span><span class="muted">{{ u.kind }}</span></div>{% endfor %}{% endif %}
+
+{% if d.requests %}<h2>What you've asked for</h2>
+{% for r in d.requests %}<div class="row"><span>{{ r.title }}{% if r.note %}<br><span class="muted">{{ r.note }}</span>{% endif %}</span><span class="muted">{{ r.status }}</span></div>{% endfor %}{% endif %}
+<footer>Questions? Just reply to the person who sent you this link.</footer>
+</main></body></html>

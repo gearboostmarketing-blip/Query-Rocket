@@ -979,3 +979,5 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .domain-box:first-of-type { border-top: 0; }
 table.dns code { font-size: 12px; word-break: break-all; }
 @media (max-width: 900px) { .mail-editor { grid-template-columns: 1fr; } .mail-preview { position: static; } }
+.call-row.highlight { background: var(--accent-soft); border-radius: 6px; padding-left: 8px; padding-right: 8px; }
+.input-sm { height: 28px; padding: 0 8px; font-size: 13px; }

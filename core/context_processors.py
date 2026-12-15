@@ -50,12 +50,33 @@ def nav(request):
             waiting = Lead.objects.filter(stage=Lead.NEW, first_response_at=None).count()
         except Exception:
             waiting = 0
-    return {"live_areas": live, "nav_leads_waiting": waiting,
+    late = 0
+    if "success" in live and "success" in user_areas:
+        late = _success_badge()
+    return {"live_areas": live, "nav_leads_waiting": waiting, "nav_success": late,
             "nav_billing": _billing_badge() if request.user.is_superuser else 0,
             "nav_sites": sites, "nav_clients": nav_clients, "user_areas": user_areas,
             "nav_waiting_by_site": waiting_by_site, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
             "nav_setup": setup_progress() if request.user.is_superuser else None,
             "nav_lessons": Lesson.objects.filter(status=Lesson.SUGGESTED).count() if request.user.is_superuser else 0}
+
+
+def _success_badge():
+    """Late client requests (past their date, or open two weeks with no date). Cached briefly; never breaks a page."""
+    from django.core.cache import cache
+    n = cache.get("qr-success-badge")
+    if n is None:
+        try:
+            from datetime import timedelta
+            from django.db.models import Q
+            from django.utils import timezone
+            from success.models import Request
+            n = Request.objects.filter(status__in=Request.OPEN).filter(
+                Q(due__lt=timezone.localdate()) | Q(due=None, created_at__lt=timezone.now() - timedelta(days=14))).count()
+        except Exception:
+            n = 0
+        cache.set("qr-success-badge", n, 120)
+    return n
 
 
 def _billing_badge():

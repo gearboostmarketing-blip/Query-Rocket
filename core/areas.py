@@ -28,12 +28,15 @@ AREAS = [
     Area("content", "Content", "Copy Rocket", True, "Content plans, templates, drafts, lead magnets"),
     Area("email", "Email", "Mail Rocket", True, "Email builder, campaigns, automations"),
     Area("social", "Social", "Post Rocket", True, "GBP, Facebook, Instagram and LinkedIn posts"),
-    Area("success", "Client success", "Success Rocket", False, "Client health, snapshots, touchpoints, requests"),
+    Area("success", "Client success", "Success Rocket", True, "Client health, snapshots, touchpoints, requests"),
 ]
 BY_KEY = {a.key: a for a in AREAS}
 ALWAYS_ON = {"seo"}
 DEFAULT_CLIENT_AREAS = ["seo", "local"]
 DEFAULT_LIVE = ["seo", "local"]
+# Areas that are about how we look after clients rather than what a client buys: every client has them
+# once they're live, so they aren't ticked on client plans.
+AGENCY_AREAS = {"success"}
 
 
 def default_client_areas():
@@ -57,7 +60,7 @@ def live_keys():
 def client_keys(client, live=None):
     """Areas this client sees, in display order."""
     live = live_keys() if live is None else live
-    chosen = set(getattr(client, "areas", None) or DEFAULT_CLIENT_AREAS) | ALWAYS_ON if client else set(ALWAYS_ON) | {"local"}
+    chosen = (set(getattr(client, "areas", None) or DEFAULT_CLIENT_AREAS) | ALWAYS_ON if client else set(ALWAYS_ON) | {"local"}) | AGENCY_AREAS
     return [a.key for a in AREAS if a.key in live and a.key in chosen]
 
 
@@ -110,6 +113,12 @@ SUBTABS = {
         ("content:calendar", "Calendar", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
+    "success": [
+        ("success:client", "Overview", False, ()),
+        ("success:talk", "Conversations", False, ()),
+        ("success:snapshots", "Share an update", False, ()),
+        ("site_checklist", "Checklist", False, ()),
+    ],
     "email": [
         ("email:home", "Overview", False, ("email:campaign",)),
         ("email:automations", "Automations", False, ("email:automation",)),
@@ -129,7 +138,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:queue"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:queue", "success": "success:client"}
 
 
 def area_of(url_name):
@@ -149,7 +158,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap"}
 
 
 def user_keys(user):

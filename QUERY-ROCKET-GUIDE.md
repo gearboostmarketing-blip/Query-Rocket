@@ -766,6 +766,22 @@ Post Rocket publishes the client's **approved** social and Google profile posts 
 
 **Posts tab:** everything scheduled, published (with a link to the live post) or failed (with the reason). A failed post retries itself up to 3 times; after that press **Try again** once it's fixed. Posts per platform feed the Data dashboard.
 
+### 13b-6. Client success (Success Rocket)
+
+**Client success** in the left menu lists every client, the ones needing attention first, with a health score out of 100 and the reason behind it. Use it to answer "how's my account going?" on the spot.
+
+**Health** starts at 100 and drops for things a person can fix: the month's checklist behind where it should be by today, planned posts or pieces past due, no conversation in longer than the client's check-in rhythm (30 days by default), a worried client at the last check-in, client requests running late, last month not closed out or its payment failing, and a sharp drop in leads, calls or Google clicks. 75 and up is Healthy, 50 to 74 Watch, under 50 At risk. **Needs you today** at the top lists check-ins due, late requests and worried clients.
+
+**A client's page:** what's pulling the score down, this month's progress per area against where it should be, results for the last 30 days against the 30 before, recent conversations and open requests, and (staff) who looks after them, how often to check in and what they want out of it in their words.
+
+**Conversations:** log every call, meeting, email, text or visit with a line on what was said, how they seemed and the next step. A *note* is for the record and doesn't count as talking to them. **Requests** are things the client asked for: pick the area and it goes onto that area's checklist this month, so it's done with the month's work and counts toward close-out. Ticking it on the checklist marks the request done. Saying no needs a reason, so you can tell them.
+
+**Share an update:** makes a read-only link (no login) showing this month's work done, their plan's pieces delivered, results, what's coming up and their requests, with an optional note from you. It never shows the health score, billing or your notes. Links stop working after 90 days or when you turn them off; you can see how often each was opened.
+
+**Morning email:** at 7:40 whoever looks after a client gets one email listing their clients with a check-in due, late requests or an at-risk score. Owners get it for clients nobody is assigned to. No email on days nothing needs anyone.
+
+**A future hire:** give them only the Client success area. They see every client's health, can log conversations, add requests and share updates, but can't open SEO, CRM or the other areas, and only staff can change who looks after a client.
+
 ### 13c. Data (first-party visitor data)
 
 Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.

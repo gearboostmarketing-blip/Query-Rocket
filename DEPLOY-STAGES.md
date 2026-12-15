@@ -101,6 +101,13 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 3. Put `META_APP_ID`, `META_APP_SECRET`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` in `.env` (or in Settings), then rebuild.
 4. Switch **Social** on under **Clients → Areas on this server**, tick it on client plans, and connect each client's accounts under **Social → Accounts**.
 
+## Stage 10 specifically (Client success)
+
+1. Switch **Client success** on under **Clients → Areas on this server**. It's on for every client at once (it's how we look after clients, not something they buy), so there's nothing to tick on client plans.
+2. Under **Settings → Team**, give whoever looks after clients the **Client success** area. Someone with only that area sees Client success and nothing else.
+3. On each client's **Client success** page, set who looks after them and how often to check in. Log the last conversation you had so the clock starts.
+4. The morning email (7:40) needs the mail server set up under Settings → Email.
+
 ## If a stage misbehaves
 
 Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For
