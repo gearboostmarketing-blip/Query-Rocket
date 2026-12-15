@@ -23,7 +23,7 @@
   <div class="kv"><span>B: “{{ c.subject_b }}”</span><span>{{ ab.b.0 }} sent · {{ ab.b.1 }} opened · {{ ab.b.2 }} clicked{% if c.ab_winner == "b" %} <span class="badge-soft good">Winner</span>{% endif %}</span></div>{% endif %}
   {% if links %}<h3 class="small" style="margin-top:14px">Links people clicked</h3>
   {% for l in links %}<div class="kv"><a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.url|truncatechars:80 }}</a><span>{{ l.people }} {{ l.people|pluralize:"person,people" }}</span></div>{% endfor %}{% endif %}
-  {% if c.status == "sent" and request.user.is_staff %}<div class="form-actions"><button class="btn btn-sm" type="submit" formaction="{% url 'email:campaign_resend' c.id %}">Resend to people who didn't open</button></div>{% endif %}
+  <div class="form-actions"><a class="btn btn-sm btn-primary" href="{% url 'email:report' c.id %}">Full report</a>{% if c.status == "sent" and request.user.is_staff %}<button class="btn btn-sm" type="submit" formaction="{% url 'email:campaign_resend' c.id %}">Resend to people who didn't open</button>{% endif %}</div>
 </section>
 {% endif %}
 

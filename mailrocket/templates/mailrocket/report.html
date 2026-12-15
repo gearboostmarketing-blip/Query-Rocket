@@ -1,0 +1,55 @@
+{% extends "core/base.html" %}
+{% block title %}Report · {{ c.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'email:home' site.id %}">Email</a> / <a href="{% url 'email:campaign' c.id %}">{{ c.name }}</a> / Report</div>
+<div class="page-head"><div><h1>{{ c.name }}</h1>
+  <p class="sub">“{{ c.design.subject }}”{% if c.sent_at %} · sent {{ c.sent_at|date:"D M j, g:i a" }}{% endif %} · {{ r.sent }} {{ r.sent|pluralize:"person,people" }}</p></div>
+  <div class="actions"><a class="btn" href="{% url 'email:campaign' c.id %}">The email</a>{% if c.status == "sent" and request.user.is_staff %}<form method="post" action="{% url 'email:campaign_resend' c.id %}">{% csrf_token %}<button class="btn" type="submit">Resend to people who didn't open</button></form>{% endif %}</div></div>
+
+<div class="stats rep-stats">
+  <div class="stat"><span class="k">Delivered</span><span class="v">{{ r.delivered_pct }}%</span><span class="muted small">{{ r.delivered }} of {{ r.sent }}</span></div>
+  <div class="stat"><span class="k">Opened</span><span class="v">{{ r.real_open_pct }}%</span><span class="muted small">{{ r.real }} people{% if r.machine %} · {{ r.open_pct }}% with Apple's automatic opens{% endif %}</span>{% if r.compare %}<span class="delta {% if r.compare.open >= 0 %}up{% else %}down{% endif %}">{% if r.compare.open >= 0 %}+{% endif %}{{ r.compare.open }} pts vs usual</span>{% endif %}</div>
+  <div class="stat"><span class="k">Clicked</span><span class="v">{{ r.click_pct }}%</span><span class="muted small">{{ r.clicked }} people · {{ r.ctor }}% of openers</span>{% if r.compare %}<span class="delta {% if r.compare.click >= 0 %}up{% else %}down{% endif %}">{% if r.compare.click >= 0 %}+{% endif %}{{ r.compare.click }} pts vs usual</span>{% endif %}</div>
+  <div class="stat"><span class="k">Unsubscribed</span><span class="v">{{ r.unsub_pct }}%</span><span class="muted small">{{ r.unsubscribed }} {{ r.unsubscribed|pluralize:"person,people" }}</span></div>
+  <div class="stat"><span class="k">Bounced · Spam</span><span class="v"{% if r.spam_pct > 0.1 or r.bounce_pct > 2 %} style="color:var(--bad)"{% endif %}>{{ r.bounce_pct }}% · {{ r.spam_pct }}%</span><span class="muted small">{{ r.bounced }} · {{ r.spam }}</span></div>
+</div>
+<p class="muted small">Opens leave out Apple Mail's automatic loads (its privacy feature opens every email on Apple's servers), so they reflect people. Clicks are the most reliable number.{% if r.compare %} “Usual” is {{ client.name }}'s last {{ r.compare.n }} campaign{{ r.compare.n|pluralize }}: {{ r.compare.base_open }}% opened, {{ r.compare.base_click }}% clicked.{% endif %}</p>
+
+{% if ab %}<section class="panel"><div class="panel-head"><h2>Subject test</h2></div>
+  <div class="kv"><span>A: “{{ c.design.subject }}”</span><span>{{ ab.a.0 }} sent · {{ ab.a.1 }} opened · {{ ab.a.2 }} clicked{% if c.ab_winner == "a" %} <span class="badge-soft good">Winner</span>{% endif %}</span></div>
+  <div class="kv"><span>B: “{{ c.subject_b }}”</span><span>{{ ab.b.0 }} sent · {{ ab.b.1 }} opened · {{ ab.b.2 }} clicked{% if c.ab_winner == "b" %} <span class="badge-soft good">Winner</span>{% endif %}</span></div></section>{% endif %}
+
+{% if r.hours %}<section class="panel"><div class="panel-head"><h2>The first 48 hours</h2>{% if r.peak %}<span class="muted small">Busiest: {{ r.peak.at|date:"D g a" }}</span>{% endif %}</div>
+  <div class="hours" role="img" aria-label="Opens and clicks by hour after sending">{% for h in r.hours %}<span title="{{ h.at|date:'D g a' }}: {{ h.opens }} opens, {{ h.clicks }} clicks"><i class="o" style="height:{{ h.o_pct }}%"></i><i class="c" style="height:{{ h.c_pct }}%"></i></span>{% endfor %}</div>
+  <div class="hours-key muted small"><span><i class="o"></i> Opens</span><span><i class="c"></i> Clicks</span><span style="margin-left:auto">Hour 0</span><span>24</span><span>48</span></div>
+</section>{% endif %}
+
+<div class="rep-grid">
+  <section class="panel"><div class="panel-head"><h2>What they clicked</h2><span class="muted small">Badges show people who clicked each link</span></div>
+    <iframe class="click-map" title="Click map" sandbox srcdoc="{{ map_html }}"></iframe></section>
+  <div>
+    <section class="panel"><div class="panel-head"><h2>Links</h2></div>
+      {% for l in r.links %}<div class="bar-row wide"><a href="?show=link:{{ l.url|urlencode }}" title="{{ l.url }}">{{ l.url|cut:"https://"|cut:"http://"|truncatechars:42 }}</a><span class="health-bar"><span style="width:{% widthratio l.people r.clicked|default:1 100 %}%;background:var(--accent)"></span></span><span class="num small">{{ l.people }}</span></div>
+      {% empty %}<p class="muted small">No clicks yet.</p>{% endfor %}</section>
+    <section class="panel"><div class="panel-head"><h2>Where they read it</h2></div>
+      {% for app, n in r.apps %}<div class="bar-row wide"><span>{{ app }}</span><span class="health-bar"><span style="width:{% widthratio n apps_total 100 %}%;background:var(--accent)"></span></span><span class="num small">{{ n }}</span></div>{% empty %}<p class="muted small">No opens yet.</p>{% endfor %}
+      {% if r.devices %}<p class="small muted" style="margin-top:8px">{% for d, n in r.devices %}{{ d }} {{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    </section>
+  </div>
+</div>
+
+<section class="panel" id="people">
+  <div class="panel-head"><h2>People</h2><a class="small" href="?show={{ show }}&format=csv">Download CSV</a></div>
+  <nav class="agency-tabs">{% for k, l in shows %}<a href="?show={{ k }}#people" class="{% if show == k %}on{% endif %}">{{ l }}</a>{% endfor %}{% if show|slice:":5" == "link:" %}<a class="on">Clicked {{ show|slice:"5:"|truncatechars:40 }}</a>{% endif %}</nav>
+  {% if request.user.is_staff and rows_n %}<form method="post" class="log-form" style="margin:8px 0 12px">{% csrf_token %}<input type="hidden" name="do" value="tag"><input type="hidden" name="show" value="{{ show }}">
+    <span class="small muted">Tag these {{ rows_n }} {{ rows_n|pluralize:"person,people" }}:</span><input name="tag" class="input-sm" placeholder="clicked-winter-offer" required><button class="btn btn-sm" type="submit">Tag</button></form>{% endif %}
+  <div class="table-wrap"><table class="table"><thead><tr><th>Person</th><th>Opened</th><th>Clicks</th><th>Read in</th><th></th></tr></thead><tbody>
+  {% for s in rows %}<tr><td><b>{{ s.person.name|default:"—" }}</b><div class="muted small">{{ s.person.email }}</div></td>
+    <td class="small">{% if s.opened_at %}{{ s.opened_at|date:"M j, g:i a" }}{% if s.machine_open and not s.clicked_at %} <span class="muted">(Apple, automatic)</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{{ s.click_count|default:"" }}</td><td class="small">{{ s.mail_app }}{% if s.device and s.device != "Unknown" %} · {{ s.device }}{% endif %}</td>
+    <td class="small">{% if s.bounced %}<span class="badge-soft bad">Bounced</span>{% elif s.complained %}<span class="badge-soft bad">Spam</span>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">Nobody here.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if rows_n > 300 %}<p class="muted small">Showing 300 of {{ rows_n }}. Download the CSV for everyone.</p>{% endif %}
+</section>
+{% endblock %}

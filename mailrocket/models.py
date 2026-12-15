@@ -144,6 +144,11 @@ class Send(models.Model):
     error = models.CharField(max_length=300, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     variant = models.CharField(max_length=1, blank=True)   # "a" or "b" in an A/B subject test
+    open_count = models.PositiveIntegerField(default=0)
+    click_count = models.PositiveIntegerField(default=0)
+    mail_app = models.CharField(max_length=30, blank=True)
+    device = models.CharField(max_length=20, blank=True)
+    machine_open = models.BooleanField(default=False)     # opened by Apple's privacy proxy, not a person
 
     class Meta:
         constraints = [

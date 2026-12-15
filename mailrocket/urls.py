@@ -20,4 +20,6 @@ urlpatterns = [
     path("designs/<int:design_id>/templates/save/", views.template_save, name="template_save"),
     path("designs/<int:design_id>/sections/save/", views.section_save, name="section_save"),
     path("campaigns/<int:campaign_id>/resend/", views.campaign_resend, name="campaign_resend"),
+    path("campaigns/<int:campaign_id>/report/", views.campaign_report, name="report"),
+    path("subscribers/<int:sub_id>/", views.subscriber, name="subscriber"),
 ]

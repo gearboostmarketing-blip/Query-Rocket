@@ -13,10 +13,14 @@
   <div class="stat"><span class="k">Bounced</span><span class="v">{{ counts.bounced|default:0 }}</span></div>
   <div class="stat"><span class="k">Marked as spam</span><span class="v">{{ counts.complained|default:0 }}</span></div>
 </div>
+{% if growth %}<section class="panel"><div class="panel-head"><h2>List over the last year</h2><span class="muted small">{% with g=growth|last %}{{ g.total }} subscribed now{% endwith %}</span></div>
+  <div class="hours growth" role="img" aria-label="Subscribers at the end of each month">{% for g in growth %}<span title="{{ g.month|date:'M Y' }}: {{ g.total }} subscribed, {{ g.joined }} joined, {{ g.left }} left"><i class="c" style="height:{{ g.pct }}%;left:10%;width:80%"></i></span>{% endfor %}</div>
+  <div class="hours-key muted small">{% for g in growth %}<span style="flex:1;text-align:center">{{ g.month|date:"M" }}</span>{% endfor %}</div>
+</section>{% endif %}
 <section class="panel">
   <div class="panel-head"><h2>Campaigns</h2></div>
   {% for c in camps %}
-  <a class="plan-card" href="{% url 'email:campaign' c.id %}"><div><b>{{ c.name }}</b> <span class="badge-soft{% if c.status == 'sent' %} good{% elif c.status == 'sending' or c.status == 'scheduled' %} accent{% endif %}">{{ c.get_status_display }}</span>
+  <a class="plan-card" href="{% if c.status == 'sent' %}{% url 'email:report' c.id %}{% else %}{% url 'email:campaign' c.id %}{% endif %}"><div><b>{{ c.name }}</b> <span class="badge-soft{% if c.status == 'sent' %} good{% elif c.status == 'sending' or c.status == 'scheduled' %} accent{% endif %}">{{ c.get_status_display }}</span>
     <div class="muted small">{{ c.design.subject|default:"No subject yet" }}{% if c.n %} · {{ c.n }} sent · {{ c.open_pct }}% opened · {{ c.click_pct }}% clicked{% endif %}</div></div><span class="muted" aria-hidden="true">→</span></a>
   {% empty %}<p class="muted">No campaigns yet.</p>{% endfor %}
 </section>

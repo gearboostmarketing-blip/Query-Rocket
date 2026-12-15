@@ -68,11 +68,18 @@ def home(request, site_id):
     subs = Subscription.objects.filter(client=client)
     counts = {r["status"]: r["n"] for r in subs.values("status").annotate(n=Count("id"))}
     camps = list(Campaign.objects.filter(client=client).select_related("design")[:20])
+    from .reporting import summary
     for c in camps:
-        agg = c.sends.aggregate(n=Count("id", filter=~Q(sent_at=None)), o=Count("id", filter=~Q(opened_at=None)), k=Count("id", filter=~Q(clicked_at=None)))
-        c.n, c.open_pct, c.click_pct = agg["n"], round(100 * agg["o"] / agg["n"]) if agg["n"] else None, round(100 * agg["k"] / agg["n"]) if agg["n"] else None
+        agg = summary(c.sends.all())
+        c.n = agg["sent"]
+        c.open_pct, c.click_pct = (round(agg["real_open_pct"]), round(agg["click_pct"])) if agg["sent"] else (None, None)
     ok, why = sending.health(client)
-    return render(request, "mailrocket/home.html", {
+    from . import reporting
+    growth = reporting.list_growth(client, 12)
+    top = max([g["total"] for g in growth] or [0]) or 1
+    for g in growth:
+        g["pct"] = round(100 * g["total"] / top)
+    return render(request, "mailrocket/home.html", {"growth": growth,
         "site": site, "client": client, "st": st, "counts": counts, "camps": camps, "ok": ok, "why": why,
         "autos": Automation.objects.filter(client=client).annotate(n=Count("enrollments")),
         "domains": SendingDomain.objects.filter(client=client), "configured": ses.configured(),
@@ -602,3 +609,80 @@ def builder_context(design, client, site):
                      "saveSection": reverse("email:section_save", args=[design.id])},
         },
     }
+
+
+# ------------------------------------------------------------------ reports
+
+SHOWS = [("all", "Everyone"), ("opened", "Opened"), ("clicked", "Clicked"), ("not_opened", "Didn't open"), ("bounced", "Bounced"), ("spam", "Marked as spam")]
+
+
+@login_required
+def campaign_report(request, campaign_id):
+    from types import SimpleNamespace
+    from . import reporting
+    c = get_object_or_404(Campaign.objects.select_related("client", "design"), id=campaign_id)
+    client, site = c.client, c.client.main
+    show = request.GET.get("show", "all")
+    if request.method == "POST" and request.POST.get("do") == "tag":
+        tag = " ".join(request.POST.get("tag", "").split())[:60]
+        if tag:
+            people = list(reporting.recipients(c, request.POST.get("show", "all")).values_list("person_id", flat=True))
+            n = 0
+            for sub in Subscription.objects.filter(client=client, person_id__in=people):
+                if tag.lower() not in [t.lower() for t in sub.tags or []]:
+                    sub.tags = (sub.tags or []) + [tag]
+                    sub.save(update_fields=["tags"])
+                    n += 1
+            messages.success(request, f"Tagged {n} subscriber{'s' if n != 1 else ''} “{tag}”. Send them a follow-up with a campaign to that tag.")
+        return redirect(reverse("email:report", args=[c.id]) + f"?show={request.POST.get('show', 'all')}")
+    rows = reporting.recipients(c, show)
+    if request.GET.get("format") == "csv":
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="{c.name[:40]} - {show}.csv"'
+        w = csv.writer(resp)
+        w.writerow(["Name", "Email", "Sent", "Opened", "Clicked", "Clicks", "Mail app", "Device", "Bounced", "Spam"])
+        for s in rows[:50000]:
+            w.writerow([s.person.name, s.person.email, s.sent_at and timezone.localtime(s.sent_at).strftime("%Y-%m-%d %H:%M"),
+                        s.opened_at and timezone.localtime(s.opened_at).strftime("%Y-%m-%d %H:%M"),
+                        s.clicked_at and timezone.localtime(s.clicked_at).strftime("%Y-%m-%d %H:%M"), s.click_count, s.mail_app, s.device,
+                        "yes" if s.bounced else "", "yes" if s.complained else ""])
+        return resp
+    r = reporting.campaign(c)
+    peak = max([h["opens"] + h["clicks"] for h in r["hours"]] or [0]) or 1
+    for h in r["hours"]:
+        h["o_pct"], h["c_pct"] = round(100 * h["opens"] / peak), round(100 * h["clicks"] / peak)
+    st, _ = Settings.objects.get_or_create(client=client)
+    compiled = rnd.compile_design(c.design, client.name, st.postal_address or "")
+    _, html, _ = rnd.personalize(compiled, {"first_name": "Mary", "name": "Mary Smith", "business": client.name, "website": site.url if site else ""}, "#")
+    apps_total = sum(n for _, n in r["apps"]) or 1
+    return render(request, "mailrocket/report.html", {
+        "site": site, "client": client, "c": c, "r": r, "show": show, "shows": SHOWS, "rows": rows[:300], "rows_n": rows.count(),
+        "map_html": reporting.click_map(html, r["links"], r["sent"]), "apps_total": apps_total,
+        "ab": sending.ab_result(c) if c.subject_b and c.ab_test_sent_at else None,
+    })
+
+
+@login_required
+def subscriber(request, sub_id):
+    s = get_object_or_404(Subscription.objects.select_related("person", "client"), id=sub_id)
+    client, site = s.client, s.client.main
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do == "tags":
+            tags = []
+            for t in request.POST.get("tags", "").split(","):
+                t = " ".join(t.split())[:60]
+                if t and t.lower() not in [x.lower() for x in tags]:
+                    tags.append(t)
+            s.tags = tags[:30]
+            s.save(update_fields=["tags"])
+            messages.success(request, "Tags saved.")
+        elif do == "unsubscribe" and s.status == Subscription.SUBSCRIBED:
+            s.status = Subscription.UNSUBSCRIBED
+            s.save(update_fields=["status", "changed_at"])
+            messages.success(request, "Unsubscribed. They won't get marketing email from this business again.")
+        return redirect("email:subscriber", sub_id=s.id)
+    sends = Send.objects.filter(client=client, person=s.person).select_related("campaign", "step__automation").order_by("-sent_at")[:100]
+    return render(request, "mailrocket/subscriber.html", {"site": site, "client": client, "s": s, "p": s.person, "sends": sends,
+                                                          "opens": sum(1 for x in sends if x.opened_at and not x.machine_open),
+                                                          "clicks": sum(1 for x in sends if x.clicked_at)})

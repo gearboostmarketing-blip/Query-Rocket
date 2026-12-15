@@ -1281,3 +1281,18 @@ body.portal { background: var(--bg); }
 .portal-nav a.on { background: var(--bg-active); color: var(--text-strong); font-weight: 500; }
 .portal-me { display: flex; gap: 10px; align-items: center; }
 .portal-main { max-width: 1000px; margin: 0 auto; padding: 24px 24px 60px; }
+
+/* ---------- email reports ---------- */
+.rep-stats .stat { position: relative; }
+.delta { font-size: 12px; font-weight: 600; } .delta.up { color: var(--good); } .delta.down { color: var(--bad); }
+.hours { display: flex; align-items: flex-end; gap: 2px; height: 120px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.hours span { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; }
+.hours i { display: block; width: 100%; border-radius: 2px 2px 0 0; }
+.hours i.o { background: var(--accent-soft); position: absolute; bottom: 0; left: 0; }
+.hours i.c { background: var(--accent); position: absolute; bottom: 0; left: 25%; width: 50%; }
+.hours-key { display: flex; gap: 14px; margin-top: 6px; } .hours-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.hours-key i.o { background: var(--accent-soft); border: 1px solid var(--accent-line); } .hours-key i.c { background: var(--accent); }
+.rep-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .rep-grid { grid-template-columns: 1fr; } }
+.click-map { width: 100%; height: 680px; border: 1px solid var(--border); border-radius: 8px; background: #f4f4f2; }
+.stats.rep-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } @media (max-width: 1000px) { .stats.rep-stats { grid-template-columns: repeat(2, 1fr); } }

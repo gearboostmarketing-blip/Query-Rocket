@@ -4,7 +4,7 @@
 <div class="page-head"><div><h1>Subscribers</h1><p class="sub">People who said yes to {{ client.name }}'s emails: from signup forms (with an opt-in box or a newsletter/lead magnet form), checkout opt-ins, or added by hand with their permission.</p></div>
   <div class="month-nav">{% for k, l in statuses %}<a class="btn btn-quiet{% if status == k %} on{% endif %}" href="?status={{ k }}">{{ l }}</a>{% endfor %}</div></div>
 <section class="panel">
-  {% for s in subs %}<div class="call-row"><b>{{ s.person.name|default:s.person.email }}</b><span class="muted small">{{ s.person.email }} · since {{ s.consented_at|date:"M j, Y" }} · {{ s.source }}{% if s.tags %} · {{ s.tags|join:", " }}{% endif %}</span>
+  {% for s in subs %}<div class="call-row"><b><a href="{% url 'email:subscriber' s.id %}">{{ s.person.name|default:s.person.email }}</a></b><span class="muted small">{{ s.person.email }} · since {{ s.consented_at|date:"M j, Y" }} · {{ s.source }}{% if s.tags %} · {{ s.tags|join:", " }}{% endif %}</span>
     {% if s.status == "subscribed" %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="unsubscribe"><input type="hidden" name="id" value="{{ s.id }}"><button class="btn btn-sm btn-quiet" type="submit">Unsubscribe</button></form>{% endif %}</div>
   {% empty %}<p class="muted">No one here.</p>{% endfor %}
 </section>

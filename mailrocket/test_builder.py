@@ -269,3 +269,49 @@ class BuilderTests(TestCase):
         page = self.client.get(f"/email/campaigns/{c.id}/")
         self.assertContains(page, "mb-config")
         self.assertContains(page, "Hours")
+
+
+@override_settings(STORAGES=STATIC, AWS_ACCESS_KEY_ID="AKIA", AWS_SECRET_ACCESS_KEY="s", DOMAIN="hub.test", SES_RATE=0)
+class ReportTests(BuilderTests):
+    def test_report_counts_people_not_apples_robot(self):
+        from . import reporting
+        people = [self.person(f"p{i}@example.com", name=f"P{i}") for i in range(4)]
+        c = self.campaign(doc({"type": "button", "label": "Shop", "url": "https://shop.test/syrup"}))
+        sending.send_campaign(c, "https://hub.test")
+        mids = {s.person_id: s.message_id for s in Send.objects.filter(campaign=c)}
+        apple = "Mozilla/5.0"
+        iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+        events.apply({"eventType": "Open", "mail": {"messageId": mids[people[0].id]}, "open": {"userAgent": apple}})
+        events.apply({"eventType": "Open", "mail": {"messageId": mids[people[1].id]}, "open": {"userAgent": "Mozilla/5.0 via ggpht.com GoogleImageProxy"}})
+        events.apply({"eventType": "Open", "mail": {"messageId": mids[people[2].id]}, "open": {"userAgent": apple}})
+        events.apply({"eventType": "Click", "mail": {"messageId": mids[people[2].id]}, "click": {"userAgent": iphone, "link": "https://shop.test/syrup"}})
+        r = reporting.campaign(c)
+        self.assertEqual((r["sent"], r["opened"], r["real"], r["clicked"]), (4, 3, 2, 1))
+        self.assertEqual(r["real_open_pct"], 50.0)
+        self.assertEqual(dict(r["apps"]), {"Apple Mail": 2, "Gmail": 1})
+        self.assertEqual(r["links"][0]["people"], 1)
+        page = self.client.get(f"/email/campaigns/{c.id}/report/")
+        self.assertContains(page, "50.0%")
+        self.assertContains(page, "qr-cm")
+        csv_ = self.client.get(f"/email/campaigns/{c.id}/report/?show=clicked&format=csv").content.decode()
+        self.assertIn("p2@example.com", csv_)
+        self.assertNotIn("p0@example.com", csv_)
+        self.client.post(f"/email/campaigns/{c.id}/report/", {"do": "tag", "show": "clicked", "tag": "syrup-clickers"})
+        self.assertEqual(list(Subscription.objects.filter(tags__icontains="syrup-clickers").values_list("person_id", flat=True)), [people[2].id])
+
+    def test_mail_app_detection(self):
+        from .reporting import mail_app
+        self.assertEqual(mail_app("Mozilla/5.0"), ("Apple Mail", "Unknown", True))
+        self.assertEqual(mail_app("Microsoft Outlook 16.0")[:2], ("Outlook", "Computer"))
+        self.assertEqual(mail_app("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile")[1], "Phone")
+
+    def test_subscriber_profile_and_list_growth(self):
+        p = self.person("a@example.com", name="Ann")
+        sub = Subscription.objects.get(person=p)
+        r = self.client.post(f"/email/subscribers/{sub.id}/", {"do": "tags", "tags": "customer, Customer, winter"})
+        sub.refresh_from_db()
+        self.assertEqual(sub.tags, ["customer", "winter"])
+        self.assertContains(self.client.get(f"/email/subscribers/{sub.id}/"), "Ann")
+        from . import reporting
+        self.assertEqual(reporting.list_growth(self.gcm, 3)[-1]["total"], 1)
+        self.assertContains(self.client.get(f"/email/sites/{self.site.id}/"), "List over the last year")
