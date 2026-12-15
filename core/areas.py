@@ -100,6 +100,7 @@ SUBTABS = {
         ("data:dashboard", "Dashboard", False, ()),
         ("data:overview", "Website", False, ()),
         ("data:people", "People", False, ("data:person",)),
+        ("data:reports", "Client reports", False, ("data:report",)),
         ("data:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -160,7 +161,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images", "report"}
 
 
 def user_keys(user):

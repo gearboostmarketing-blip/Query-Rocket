@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block title %}Client reports · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Client reports</h1><p class="sub">One monthly report with every channel in it. Drafts are made for you; a person always reviews and sends.</p></div>
+<form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="do" value="make"><select name="month" aria-label="Month">{% for m in months %}<option value="{{ m|date:'Y-m' }}">{{ m|date:"F Y" }}</option>{% endfor %}</select><button class="btn" type="submit">Make report</button></form></div>
+<section class="panel"><div class="panel-head"><h2>Reports</h2></div>
+{% for x in rows %}<a class="call-row" href="{% url 'data:report' site.id x.id %}"><b style="width:140px">{{ x.month|date:"F Y" }}</b>{% if x.status == "sent" %}<span class="badge-soft good">Sent {{ x.sent_at|date:"M j" }}</span>{% if x.views %}<span class="muted small">opened {{ x.views }}×</span>{% endif %}{% else %}<span class="badge-soft warn">Draft, needs review</span>{% endif %}</a>
+{% empty %}<p class="muted">No reports yet. {% if s.draft_day %}The {{ last|date:"F" }} draft is made on the {{ s.draft_day }}{% if s.draft_day == 1 %}st{% elif s.draft_day == 2 %}nd{% elif s.draft_day == 3 %}rd{% else %}th{% endif %}, or make one now.{% endif %}</p>{% endfor %}
+</section>
+<section class="panel" id="settings"><div class="panel-head"><h2>What goes in {{ client.name }}'s report</h2></div>
+<form method="post" class="form-grid one">{% csrf_token %}<input type="hidden" name="do" value="settings">
+  <fieldset class="field"><legend>Sections, in this order</legend><div class="check-grid">{% for k, label, on in sections %}<label class="check"><input type="checkbox" name="sections" value="{{ k }}"{% if on %} checked{% endif %}> {{ label }}</label>{% endfor %}</div></fieldset>
+  <fieldset class="field"><legend>Headline numbers (up to 12)</legend><div class="check-grid">{% for k, label, on in numbers %}<label class="check"><input type="checkbox" name="numbers" value="{{ k }}"{% if on %} checked{% endif %}> {{ label }}</label>{% empty %}<span class="muted small">Numbers show up here once Data Rocket has collected some.</span>{% endfor %}</div></fieldset>
+  <div class="field"><label>Who gets it</label><input name="recipients" value="{{ s.recipients }}" placeholder="owner@business.com, manager@business.com"></div>
+  <div class="field"><label>Make the draft on day</label><input type="number" name="draft_day" min="0" max="28" value="{{ s.draft_day }}"><span class="help">Of each month, for the month before. 0 means only when you press Make report. You'll still review and send it.</span></div>
+  <div class="form-actions"><button class="btn" type="submit">Save</button></div></form>
+</section>
+{% endblock %}

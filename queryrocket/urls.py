@@ -24,5 +24,6 @@ urlpatterns = [
     path("images/", include("core.urls_images")),
     path("s/", include("success.public_urls")),
     path("e/", include("mailrocket.public_urls")),
+    path("r/", include("data.public_urls")),
     path("", include("core.urls")),
 ]

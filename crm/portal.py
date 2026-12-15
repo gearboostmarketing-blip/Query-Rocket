@@ -41,7 +41,10 @@ def home(request):
         "won": Lead.objects.filter(client=client, stage=Lead.WON, closed_at__gte=week).count(),
     }
     recent = Lead.objects.filter(client=client).select_related("person").order_by("-created_at")[:12]
-    return _render(request, "portal/home.html", {"waiting": waiting, "tasks": tasks, "stats": stats, "recent": recent, "now": now})
+    from data.models import Report
+    reports = Report.objects.filter(client=client, status=Report.SENT)[:6]
+    return _render(request, "portal/home.html", {"waiting": waiting, "tasks": tasks, "stats": stats, "recent": recent, "now": now,
+                                                 "reports": reports})
 
 
 @login_required

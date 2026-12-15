@@ -1,0 +1,30 @@
+{% load qr_report %}
+<div class="rp">
+<p class="rp-agency">{{ d.agency|default:"Your marketing team" }}</p>
+<h1 class="rp-title">{{ d.client }}: {{ r.month|date:"F Y" }}</h1>
+<p class="rp-sub">Your marketing results for {{ r.month|date:"F" }}, each compared with the month before.</p>
+{% if r.note %}<div class="rp-note">{{ r.note }}</div>{% endif %}
+{% for key in d.sections %}
+{% if key == "numbers" and d.numbers %}<h2 class="rp-h">The headline numbers</h2>
+<div class="rp-tiles">{% for n in d.numbers %}<div class="rp-tile"><span class="rp-k">{{ n.label }}</span><span class="rp-v">{{ n|fmt }}</span>
+  <span class="rp-c">{% if n.change is not None %}<span class="{% if n.change >= 0 %}rp-up{% else %}rp-down{% endif %}">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span> vs {{ n|fmt:"before" }}{% elif n.now %}<span class="rp-muted">new this month</span>{% else %}<span class="rp-muted">none this month</span>{% endif %}</span></div>{% endfor %}</div>
+{% elif key == "channels" and d.channels %}<h2 class="rp-h">Where results came from</h2>
+<table class="rp-table"><thead><tr><th>Source</th><th>Visits</th><th>Leads</th><th>Calls</th><th>Won</th></tr></thead><tbody>
+{% for c in d.channels %}<tr><td>{{ c.label }}</td><td>{{ c.visits }}</td><td>{{ c.leads }}</td><td>{{ c.calls }}</td><td>{{ c.won|dollars }}</td></tr>{% endfor %}</tbody></table>
+{% elif key == "search" and d.search %}<h2 class="rp-h">Google search</h2>
+{% for n in d.search %}<div class="rp-row"><span>{{ n.label }}</span><span><b>{{ n|fmt }}</b>{% if n.change is not None %} <span class="{% if n.change >= 0 %}rp-up{% else %}rp-down{% endif %}">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span>{% endif %}</span></div>{% endfor %}
+{% elif key == "profile" and d.profile or key == "profile" and d.rating %}<h2 class="rp-h">Google Business Profile and reviews</h2>
+{% if d.rating %}<p class="rp-big"><span class="rp-stars">★</span> {{ d.rating.rating|floatformat:1 }} from {{ d.rating.total }} Google reviews</p>{% endif %}
+{% for n in d.profile %}<div class="rp-row"><span>{{ n.label }}</span><span><b>{{ n|fmt }}</b>{% if n.change is not None %} <span class="{% if n.change >= 0 %}rp-up{% else %}rp-down{% endif %}">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span>{% endif %}</span></div>{% endfor %}
+{% elif key == "leads" and d.leads %}<h2 class="rp-h">Leads and calls</h2>
+{% for n in d.leads %}<div class="rp-row"><span>{{ n.label }}</span><span><b>{{ n|fmt }}</b>{% if n.change is not None %} <span class="{% if n.change >= 0 %}rp-up{% else %}rp-down{% endif %}">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span>{% endif %}</span></div>{% endfor %}
+{% elif key == "email" and d.email %}<h2 class="rp-h">Email</h2>
+{% for n in d.email %}<div class="rp-row"><span>{{ n.label }}</span><span><b>{{ n|fmt }}</b>{% if n.change is not None %} <span class="{% if n.change >= 0 %}rp-up{% else %}rp-down{% endif %}">{% if n.change > 0 %}+{% endif %}{{ n.change }}%</span>{% endif %}</span></div>{% endfor %}
+{% elif key == "social" and d.social %}<h2 class="rp-h">Social posts</h2>
+{% for n in d.social %}<div class="rp-row"><span>{{ n.label }}</span><span><b>{{ n|fmt }}</b></span></div>{% endfor %}
+{% elif key == "work" and d.work %}<h2 class="rp-h">Work done this month</h2>
+{% for g in d.work %}<h3 class="rp-h3">{{ g.area }}</h3><ul class="rp-list">{% for t in g.items %}<li>{{ t }}</li>{% endfor %}{% if g.more %}<li class="rp-muted">and {{ g.more }} more</li>{% endif %}</ul>{% endfor %}
+{% elif key == "next" and d.next %}<h2 class="rp-h">Coming up next month</h2>
+{% for u in d.next %}<div class="rp-row"><span>{{ u.title }}</span><span class="rp-muted">{{ u.kind }}</span></div>{% endfor %}
+{% endif %}{% endfor %}
+</div>

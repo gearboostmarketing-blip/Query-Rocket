@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}{{ r.month|date:"F Y" }} report · {{ client.name }}{% endblock %}
+{% block content %}
+{% include "data/_report_css.html" %}
+<div class="page-head no-print"><div><h1>{{ r.month|date:"F Y" }} report</h1>
+<p class="sub">{% if r.status == "sent" %}Sent {{ r.sent_at|date:"M j, Y" }} by {{ r.sent_by }} to {{ r.sent_to }}{% if r.views %} · opened {{ r.views }} time{{ r.views|pluralize }}{% endif %}.{% else %}Draft. Check the numbers, add a note in your own words, then send. Nothing goes to {{ client.name }} until you press Send.{% endif %}</p></div>
+<div class="row-actions"><a class="btn btn-ghost" href="{% url 'data:reports' site.id %}">All reports</a><button class="btn btn-ghost" type="button" onclick="window.print()">Save as PDF</button>{% if r.status == "sent" %}<a class="btn btn-ghost" href="{{ link }}" target="_blank" rel="noopener">Client's link</a>{% endif %}</div></div>
+{% if r.status != "sent" %}
+<section class="panel no-print"><form method="post" class="form-grid one">{% csrf_token %}
+  <div class="field"><label for="rp-note">A note from you (shows at the top)</label><textarea id="rp-note" name="note" rows="4" maxlength="4000" placeholder="Two or three lines on what mattered this month and what's next.">{{ r.note }}</textarea></div>
+  <div class="form-actions"><button class="btn btn-ghost" name="do" value="note" type="submit">Save note</button><button class="btn btn-ghost" name="do" value="refresh" type="submit">Refresh numbers</button>
+  <span class="mb-gap"></span>{% if recipients %}<span class="muted small">To {{ recipients|join:", " }}</span> <button class="btn" name="do" value="send" type="submit" onclick="return confirm('Send this report to {{ recipients|join:", "|escapejs }}?')">Send to client</button>{% else %}<a class="btn" href="{% url 'data:reports' site.id %}#settings">Add who gets it</a>{% endif %}</div>
+</form></section>{% endif %}
+<section class="panel">{% include "data/_report_body.html" %}</section>
+{% endblock %}
