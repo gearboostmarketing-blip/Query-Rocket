@@ -15,5 +15,7 @@ urlpatterns = [
     path("crm/", include("crm.urls")),
     path("aieo/", include("aieo.urls")),
     path("local/", include("localrocket.urls")),
+    path("content/", include("content.urls")),
+    path("p/", include("content.public_urls")),
     path("", include("core.urls")),
 ]

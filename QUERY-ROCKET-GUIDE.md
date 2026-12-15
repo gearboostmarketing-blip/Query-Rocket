@@ -726,6 +726,19 @@ Each client's **Local** area has **Map pack**, **Reviews**, **Google profile** a
   Each miss says how to fix it.
 - **Agent test runs:** add jobs a customer's AI agent might try ("Request a quote for a 12×16 deck", "Add a half gallon of syrup to the cart"), then **Run them**. An AI agent tries each on the live site in a hidden browser and reports done, or exactly where it got stuck, with every step. It never sends anything: when it presses send, Query Rocket stops it and counts that as success. It never leaves the client's own sites. Uses the Anthropic key; roughly a few cents per job.
 
+### 13b-3. Content calendar (Copy Rocket)
+
+**Calendar** (left menu for everyone with Content, and each client's Content tab) shows every piece of content and every client meeting for the month.
+
+- **Commitments fill themselves in.** A client's plan saying "Facebook posts, 3 a week" puts three Facebook slots in each week (Mon/Wed/Fri), assigned to whoever usually does them. "Blog posts, 2 a month" spaces two through the month. "Google Business Profile posts" become profile posts; emails become emails. Meetings and checklist work (like review replies) stay off the calendar. Slots are made for this month and next. If a commitment shrinks, unstarted slots go; anything already written stays.
+- **This month's plan** at the top shows each commitment delivered vs promised. When every slot of a commitment is Approved or Published, its task on the monthly checklist ticks itself.
+- **Drag** an item to another day to move it. **Mine** filters to yours. Late items have a red outline.
+- **Writing:** open an item, pick a **framework** (comparison, cost guide, best-of, how-to, signs you need, local guide, FAQ page, service page, case study, seasonal, Google profile update or offer, social tip, customer win, LinkedIn insight, newsletter, promo email, checklist or guide lead magnet) and press **Draft with AI**. It writes in the client's voice from their profile and the plan's notes, and marks anything it can't know as [ADD: …] for you to fill. Then set the status: To write → Drafting → Ready for review → Approved → Published.
+- **Blog posts and pages:** **Send to WordPress as a draft** creates (or updates) a draft post on the client's site. Review and publish it in WordPress. Needs plugin 1.5.0.
+- **Lead magnets:** write it (use `- [ ]` for checklist boxes), then **Make the PDF link**. The link serves a clean, branded PDF of the approved text. Put it in the signup form's thank-you message or the welcome email.
+- **Meetings:** each client's **Meetings** tab sets recurring meetings (weekly, every 2 weeks, monthly on the same weekday like "first Tuesday", quarterly) and who attends.
+- **Monday email:** everyone gets their week: late items, what's due, and their meetings.
+
 ### 13c. Data (first-party visitor data)
 
 Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.
@@ -963,7 +976,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing data crm aieo localrocket
+docker compose exec web python manage.py test core billing data crm aieo localrocket content
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).

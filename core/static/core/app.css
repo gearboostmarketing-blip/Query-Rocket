@@ -943,3 +943,24 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .review-reply { padding-left: 12px; border-left: 2px solid var(--border); }
 .review-form textarea { width: 100%; margin-top: 8px; }
 .ask-review { justify-content: space-between; background: var(--accent-soft); }
+
+/* ---------- Content calendar */
+.cal { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.cal-head, .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-head span { padding: 6px 8px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.cal-day { min-height: 104px; padding: 4px 5px 6px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cal-week .cal-day:last-child { border-right: 0; }
+.cal-day.out { background: var(--bg-hover); }
+.cal-day.today .cal-n { background: var(--accent); color: var(--accent-text); border-radius: 999px; padding: 0 6px; }
+.cal-n { font-size: 12px; color: var(--muted); align-self: flex-start; }
+.cal-item, .cal-meet { display: block; font-size: 12px; line-height: 1.3; padding: 3px 6px; border-radius: 5px; text-decoration: none; color: var(--text); background: var(--bg-active); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 3px solid var(--muted); cursor: grab; }
+.cal-meet { border-left-color: var(--text-strong); cursor: default; }
+.cal-item.done { opacity: .55; text-decoration: line-through; }
+.cal-item.late { box-shadow: inset 0 0 0 1px var(--bad); }
+.k-blog { border-left-color: #B4471F; } .k-page { border-left-color: #8a5a2b; } .k-gbp { border-left-color: #2f7d4f; }
+.k-social { border-left-color: #3d6fb6; } .k-email { border-left-color: #7a4fb3; } .k-magnet { border-left-color: #c28a12; }
+.k-video { border-left-color: #b33d6b; } .k-other { border-left-color: var(--muted); }
+.cal-key { display: flex; flex-wrap: wrap; gap: 6px; } .cal-key .cal-item { display: inline-block; cursor: default; }
+.bar-row.wide { grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr) 70px; }
+.draft-box { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.55; }
+@media (max-width: 760px) { .cal-day { min-height: 70px; } .cal-item b { display: none; } }

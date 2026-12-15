@@ -1,0 +1,34 @@
+{% extends "core/base.html" %}
+{% block title %}{{ it }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'content:calendar' site.id %}?m={{ it.due|date:'Y-n' }}">Calendar</a> / {{ it.get_kind_display }}</div>
+<form method="post">{% csrf_token %}
+<div class="page-head">
+  <div><h1>{{ it.title|default:it.get_kind_display }}</h1>
+    <p class="sub">{{ client.name }} · due {{ it.due|date:"D M j" }} · {{ it.get_status_display }}{% if it.commitment %} · from the plan{% endif %}{% if it.updated_by %} · last saved by {{ it.updated_by }}{% endif %}</p></div>
+</div>
+<section class="panel">
+  <div class="form-grid">
+    <div class="field"><label>What</label><select name="kind">{% for k, l in kinds %}<option value="{{ k }}"{% if it.kind == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    {% if it.kind == "social" %}<div class="field"><label>Where</label><select name="platform"><option value="">Any</option><option value="facebook"{% if it.platform == "facebook" %} selected{% endif %}>Facebook</option><option value="instagram"{% if it.platform == "instagram" %} selected{% endif %}>Instagram</option><option value="linkedin"{% if it.platform == "linkedin" %} selected{% endif %}>LinkedIn</option><option value="tiktok"{% if it.platform == "tiktok" %} selected{% endif %}>TikTok</option></select></div>{% endif %}
+    <div class="field"><label>Due</label><input type="date" name="due" value="{{ it.due|date:'Y-m-d' }}"></div>
+    <div class="field"><label>Whose</label><select name="assignee"><option value="">Anyone</option>{% for u in people %}<option value="{{ u.id }}"{% if it.assignee_id == u.id %} selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Status</label><select name="status">{% for k, l in statuses %}<option value="{{ k }}"{% if it.status == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field" style="grid-column:1/-1"><label>Title</label><input type="text" name="title" value="{{ it.title }}" maxlength="300"></div>
+    <div class="field" style="grid-column:1/-1"><label>Brief</label><input type="text" name="brief" value="{{ it.brief }}" placeholder="Who it's for, the angle, anything it must mention"></div>
+    <div class="field"><label>Framework</label><select name="template"><option value="">None</option>{% for k, l in templates %}<option value="{{ k }}"{% if it.template == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  </div>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>Draft</h2><button class="btn btn-sm" name="do" value="draft" type="submit"{% if it.body %} onclick="return confirm('Replace the current text with a new AI draft?');"{% endif %}>{% if it.body %}Draft again with AI{% else %}Draft with AI{% endif %}</button></div>
+  <textarea name="body" rows="22" class="draft-box" placeholder="Write here, or choose a framework and press Draft with AI. Markdown works: ## for headings, - for bullets, - [ ] for checklist boxes.">{{ it.body }}</textarea>
+</section>
+<div class="form-actions sticky-actions">
+  <button class="btn btn-primary" type="submit" name="do" value="save">Save</button>
+  {% if can_wp %}<button class="btn" type="submit" name="do" value="wordpress">{% if it.wp_post_id %}Update the WordPress draft{% else %}Send to WordPress as a draft{% endif %}</button>{% endif %}
+  {% if it.kind == "magnet" %}<button class="btn" type="submit" name="do" value="pdf">Make the PDF link</button>{% endif %}
+  {% if it.published_url %}<a class="btn btn-quiet" href="{{ it.published_url }}" target="_blank" rel="noopener">Open in WordPress ↗</a>{% endif %}
+</div>
+{% if pdf_url %}<p class="small">PDF link for the signup form or welcome email: <a href="{{ pdf_url }}" target="_blank" rel="noopener">{{ pdf_url }}</a>{% if not it.is_done %} <span class="warn-text">(works once the status is Approved)</span>{% endif %}</p>{% endif %}
+</form>
+{% endblock %}
