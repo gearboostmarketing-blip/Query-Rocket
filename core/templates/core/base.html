@@ -40,6 +40,8 @@
   </header>
   <div class="scrim" data-menu-close hidden></div>
 
+  {% if portal_user %}<header class="portal-top"><div class="portal-brand">{% include "core/_mark.html" %}<span><b>{{ portal_user.client.name }}</b><span class="muted small">Lead Rocket</span></span></div><nav class="portal-nav"><a href="{% url 'portal:home' %}">← Back to your leads</a></nav></header>
+  {% else %}
   <aside class="rail" id="rail">
     <div class="rail-top">
       <button class="app-switch" type="button" data-app-switch aria-haspopup="true" aria-expanded="false" title="Switch app">
@@ -115,6 +117,7 @@
       </form>
     </div>
   </aside>
+  {% endif %}
 
   <main class="main"><div class="wrap{% if site and site.id %} has-sitebar{% endif %}">
     {% if site and site.id %}{% sitebar site %}
@@ -123,12 +126,12 @@
     {% block content %}{% endblock %}
   </div></main>
 
-  <nav class="tabbar" aria-label="Main">
+  {% if not portal_user %}<nav class="tabbar" aria-label="Main">
     <a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Sites</a>
     {% if 'seo' in user_areas %}<a href="{% url 'all_fixes' %}" class="{% if n == 'all_fixes' or n == 'site_fixes' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Fixes{% if nav_waiting %}<span class="badge">{{ nav_waiting }}</span>{% endif %}</a>
     <a href="{% url 'results' %}" class="{% if n == 'results' %}on{% endif %}"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 13.5h12"/><path d="M4 11V8M8 11V4M12 11V6.5"/></svg>Results</a>{% endif %}
     <button type="button" aria-controls="rail" aria-expanded="false" data-menu-open><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>Menu</button>
-  </nav>
+  </nav>{% endif %}
 </div>
 
 <div class="cmdk-scrim" data-jump-close hidden></div>

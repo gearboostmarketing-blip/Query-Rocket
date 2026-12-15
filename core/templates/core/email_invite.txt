@@ -1,6 +1,6 @@
 {% autoescape off %}{% if invite.name %}Hi {{ invite.name }},{% else %}Hi,{% endif %}
 
-{{ who }} invited you to Query Rocket, GearBoost's SEO hub. Open this link to pick your username and password:
+{% if invite.client %}{{ who }} set you up to see {{ invite.client.name }}'s leads, follow-ups and calls in Lead Rocket. Open this link to pick your username and password:{% else %}{{ who }} invited you to Rocket HQ, GearBoost's marketing hub. Open this link to pick your username and password:{% endif %}
 
 {{ url }}
 

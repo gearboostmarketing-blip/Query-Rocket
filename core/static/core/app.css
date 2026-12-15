@@ -1271,3 +1271,13 @@ body[data-app] { --accent: var(--app); --accent-hover: color-mix(in srgb, var(--
 .pv.ig .pv-actions { border-top: 0; font-size: 18px; color: #262626; } .pv.ig .pv-text { padding-top: 0; }
 .pv-noimg { aspect-ratio: 1; background: #fafafa; display: grid; place-items: center; color: #c13584; font-size: 13px; }
 .pv.gbp .pv-btn { margin: 0 12px 12px; border: 1px solid #dadce0; border-radius: 18px; padding: 7px 14px; display: inline-block; color: #1a73e8; font-weight: 500; font-size: 13px; }
+
+/* ---------- client portal (Lead Rocket for the business) ---------- */
+body.portal { background: var(--bg); }
+.portal-top { display: flex; align-items: center; gap: 24px; padding: 12px 28px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: 10; flex-wrap: wrap; }
+.portal-brand { display: flex; align-items: center; gap: 10px; } .portal-brand > span { display: grid; line-height: 1.2; }
+.portal-nav { display: flex; gap: 4px; flex: 1; }
+.portal-nav a { padding: 7px 12px; border-radius: 7px; color: var(--muted); font-size: 14px; text-decoration: none; }
+.portal-nav a.on { background: var(--bg-active); color: var(--text-strong); font-weight: 500; }
+.portal-me { display: flex; gap: 10px; align-items: center; }
+.portal-main { max-width: 1000px; margin: 0 auto; padding: 24px 24px 60px; }

@@ -50,7 +50,8 @@ def send(invite, url):
     """Email the link. Returns (sent, note); sent is False when no mail server is set up."""
     who = invite.invited_by.get_full_name() or invite.invited_by.get_username() if invite.invited_by else "GearBoost"
     ctx = {"invite": invite, "url": url, "who": who, "days": Invite.DAYS}
-    msg = EmailMultiAlternatives(f"{who} invited you to Query Rocket",
+    subject = (f"See your leads and calls for {invite.client.name}" if invite.client_id else f"{who} invited you to Query Rocket")
+    msg = EmailMultiAlternatives(subject,
                                  render_to_string("core/email_invite.txt", ctx),
                                  conf.get("DEFAULT_FROM_EMAIL"), [invite.email], connection=conf.mail_connection())
     msg.attach_alternative(render_to_string("core/email_invite.html", ctx), "text/html")

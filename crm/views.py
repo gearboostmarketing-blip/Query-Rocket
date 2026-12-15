@@ -312,9 +312,52 @@ def setup(request, site_id):
                 messages.success(request, f"Released {twilio.pretty(tn.number)}. Twilio stops billing for it.")
             except twilio.TwilioError as exc:
                 messages.error(request, str(exc))
+        elif do == "portal_invite":
+            from django.core.validators import validate_email
+            from core import invites
+            from core.models import ClientAccess
+            email = request.POST.get("email", "").strip()
+            try:
+                validate_email(email)
+            except Exception:
+                messages.error(request, "Enter their email address.")
+                return redirect("crm:setup", site_id=site.id)
+            if User.objects.filter(email__iexact=email, is_staff=True).exists():
+                messages.error(request, "That address belongs to someone on your team.")
+                return redirect("crm:setup", site_id=site.id)
+            inv, token = invites.create(email, request.POST.get("name", ""), is_staff=False, invited_by=request.user, areas=[])
+            inv.client, inv.client_can_edit = client, request.POST.get("can_edit") == "1"
+            inv.save(update_fields=["client", "client_can_edit"])
+            url = invites.link(request, token)
+            try:
+                sent = invites.send(inv, url)
+            except Exception:
+                sent = False
+            security.action(request, f"Lead Rocket: invited {email} to see {client.name}'s leads")
+            if sent:
+                messages.success(request, f"Invite sent to {email}. The link works once and expires in 7 days.")
+            else:
+                messages.info(request, f"Email isn't set up, so send this link to {email} yourself (works once, 7 days): {url}")
+        elif do == "portal_edit":
+            from core.models import ClientAccess
+            acc = get_object_or_404(ClientAccess, id=request.POST.get("id"), client=client)
+            acc.can_edit = request.POST.get("can_edit") == "1"
+            acc.save(update_fields=["can_edit"])
+        elif do == "portal_remove":
+            from core.models import ClientAccess
+            acc = get_object_or_404(ClientAccess.objects.select_related("user"), id=request.POST.get("id"), client=client)
+            u = acc.user
+            acc.delete()
+            u.is_active = False
+            u.save(update_fields=["is_active"])
+            security.action(request, f"Lead Rocket: removed {u.username}'s access to {client.name}")
+            messages.success(request, f"{u.get_full_name() or u.username} can no longer sign in.")
         if do != "search":
             return redirect("crm:setup", site_id=site.id)
+    from core.models import ClientAccess, Invite
     return render(request, "crm/setup.html", {
+        "portal_users": ClientAccess.objects.filter(client=client).select_related("user"),
+        "portal_invites": Invite.objects.filter(client=client, accepted_at__isnull=True),
         "site": site, "client": client, "ps": ps, "numbers": client.tracking_numbers.filter(active=True),
         "sources": TrackingNumber.SOURCES, "configured": twilio.configured(), "found": found, "pretty": twilio.pretty,
         "sid": (conf.get("TWILIO_ACCOUNT_SID") or "")[:6],

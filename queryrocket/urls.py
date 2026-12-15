@@ -13,6 +13,7 @@ urlpatterns = [
     path("billing/", include("billing.urls")),
     path("data/", include("data.urls")),
     path("crm/", include("crm.urls")),
+    path("my/", include("crm.portal_urls")),
     path("aieo/", include("aieo.urls")),
     path("local/", include("localrocket.urls")),
     path("content/", include("content.urls")),

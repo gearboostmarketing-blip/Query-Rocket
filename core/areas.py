@@ -168,10 +168,31 @@ def user_keys(user):
         return set()
     if user.is_superuser:
         return {a.key for a in AREAS if a.built}
+    if is_client_user(user):
+        return set()
     from .models import TeamAccess
     row = TeamAccess.objects.filter(user=user).only("areas").first()
     chosen = row.areas if row else DEFAULT_CLIENT_AREAS
     return {a.key for a in AREAS if a.key in set(chosen or [])}
+
+
+def is_client_user(user):
+    """People from a client's business: they only ever use the client portal."""
+    if not getattr(user, "is_authenticated", False) or user.is_staff or user.is_superuser:
+        return False
+    cached = getattr(user, "_qr_client_access", None)
+    if cached is None:
+        from .models import ClientAccess
+        cached = ClientAccess.objects.filter(user=user).select_related("client").first() or False
+        user._qr_client_access = cached
+    return bool(cached)
+
+
+def client_access(user):
+    return getattr(user, "_qr_client_access", None) if is_client_user(user) else None
+
+
+PORTAL_OPEN = {"login", "logout", "account", "invite_accept", "manifest", "service_worker", "healthz", "password_reset"}
 
 
 def page_area(match):

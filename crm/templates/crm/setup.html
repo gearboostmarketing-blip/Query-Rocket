@@ -58,4 +58,19 @@
     {% endif %}
   {% endif %}
 </section>
+<section class="panel" id="portal">
+  <div class="panel-head"><h2>Access for {{ client.name }}</h2><span class="muted small">They sign in to see their own leads, follow-ups and calls. Nothing else.</span></div>
+  {% for a in portal_users %}<form method="post" class="call-row">{% csrf_token %}<input type="hidden" name="id" value="{{ a.id }}">
+    <b>{{ a.user.get_full_name|default:a.user.username }}</b><span class="muted small">{{ a.user.email }} · since {{ a.created_at|date:"M j, Y" }}{% if a.user.last_login %} · last in {{ a.user.last_login|timesince }} ago{% endif %}</span>
+    <label class="check small"><input type="checkbox" name="can_edit" value="1"{% if a.can_edit %} checked{% endif %} onchange="this.form.querySelector('[name=do]').value='portal_edit';this.form.submit()"> Can update leads</label>
+    <input type="hidden" name="do" value="portal_remove"><button class="btn btn-sm btn-quiet btn-danger" type="submit" onclick="this.form.querySelector('[name=do]').value='portal_remove';return confirm('Remove their access?')">Remove</button></form>
+  {% empty %}<p class="muted small">Nobody from {{ client.name }} has access yet.</p>{% endfor %}
+  {% for i in portal_invites %}<div class="call-row"><span>{{ i.email }}</span><span class="badge-soft">Invited {{ i.created_at|timesince }} ago</span></div>{% endfor %}
+  <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="do" value="portal_invite">
+    <div class="field"><label>Their email</label><input type="email" name="email" required></div>
+    <div class="field"><label>Their name</label><input type="text" name="name"></div>
+    <label class="check"><input type="checkbox" name="can_edit" value="1" checked> Can update leads (stages, notes, follow-ups)</label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Send an invite</button></div>
+  </form>
+</section>
 {% endblock %}

@@ -1,0 +1,11 @@
+{% extends "portal/base.html" %}
+{% block title %}Leads{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Leads</h1><p class="sub">Everyone who reached out through your website, calls and texts.</p></div>
+  <form class="log-form" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Search names" aria-label="Search"><input type="hidden" name="stage" value="{{ stage }}"></form></div>
+<nav class="agency-tabs"><a href="?stage=open" class="{% if stage == 'open' %}on{% endif %}">Open</a>{% for k, l in stages %}<a href="?stage={{ k }}" class="{% if stage == k %}on{% endif %}">{{ l }}</a>{% endfor %}<a href="?stage=all" class="{% if stage == 'all' %}on{% endif %}">All</a></nav>
+<section class="panel">
+  {% for l in leads %}<a class="today-row" href="{% url 'portal:lead' l.id %}"><span class="badge-soft{% if l.stage == 'won' %} good{% elif l.stage == 'new' %} accent{% elif l.stage == 'lost' %} bad{% endif %}">{{ l.get_stage_display }}</span><span class="today-main"><b>{{ l.person.name|default:l.title }}</b><span class="muted small">{{ l.created_at|date:"M j, g:i a" }}{% if l.source %} · from {{ l.source }}{% endif %}{% if l.summary %} · “{{ l.summary|truncatechars:70 }}”{% endif %}</span></span><span class="muted small">{% if l.value_cents %}${% widthratio l.value_cents 100 1 %}{% endif %}</span></a>
+  {% empty %}<p class="muted">No leads here.</p>{% endfor %}
+</section>
+{% endblock %}

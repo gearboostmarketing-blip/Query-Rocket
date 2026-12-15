@@ -70,6 +70,8 @@ def nav(request):
                 pass
         jump.append({"name": c["name"], "domains": c["domains"], "links": links})
     current_app = ws.app(here)
+    if areas.is_client_user(request.user):
+        return {"portal_user": areas.client_access(request.user), "app": ws.app("crm"), "user_areas": set(), "live_areas": live}
     return {"live_areas": live, "nav_leads_waiting": waiting, "nav_success": late, "workspaces": spaces, "workspace": here, "jump_clients": jump,
             "app": current_app, "apps": ws.apps_for(request.user, live, spaces),
             "app_clients": ws.clients_in(here, request.user, live, nav_clients),
