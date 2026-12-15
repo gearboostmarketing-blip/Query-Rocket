@@ -202,8 +202,25 @@ def item(request, item_id):
         "site": site, "client": client, "it": it, "templates": for_kind(it.kind), "kinds": Item.KINDS, "statuses": Item.STATUSES,
         "people": User.objects.filter(is_active=True).order_by("first_name", "username"),
         "pdf_url": request.build_absolute_uri(reverse("pub:magnet", args=[it.pdf_token])) if it.pdf_token else "",
-        "can_wp": it.kind in (Item.BLOG, Item.PAGE),
+        "can_wp": it.kind in (Item.BLOG, Item.PAGE), **_publishing(it),
     })
+
+
+def _publishing(it):
+    """The accounts a social or Google profile post can go to, and where it's already scheduled."""
+    if it.kind not in (Item.SOCIAL, Item.GBP) or "social" not in (it.client.areas or []):
+        return {}
+    try:
+        from social import publish
+        from social.models import Account
+    except ImportError:
+        return {}
+    publish.gbp_account(it.client)
+    wanted = ["gbp"] if it.kind == Item.GBP else ["facebook", "instagram", "linkedin"]
+    accts = list(Account.objects.filter(client=it.client, platform__in=wanted))
+    if it.platform:
+        accts = [a for a in accts if a.platform == it.platform] or accts
+    return {"pub_accounts": accts, "pubs": list(it.publications.select_related("account"))}
 
 
 @login_required

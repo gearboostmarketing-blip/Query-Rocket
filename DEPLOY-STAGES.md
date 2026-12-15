@@ -94,6 +94,13 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 4. Upload plugin 1.5.0 if you haven't, so website forms with an opt-in checkbox add subscribers.
 5. Switch **Email** on under **Clients → Areas on this server**, tick it on client plans, and give the right people Email access.
 
+## Stage 9 specifically (Social)
+
+1. **Meta:** at developers.facebook.com create a Business app, add **Facebook Login for Business** and **Instagram Graph API**, and set the redirect URI `https://<your hub>/social/callback/meta/`. Posting to clients' pages needs App Review for `pages_manage_posts`, `pages_read_engagement`, `instagram_basic` and `instagram_content_publish` (plus Business Verification). Until approved it works for people with a role on the app, which is fine for testing with your own page.
+2. **LinkedIn:** at linkedin.com/developers create an app tied to the GearBoost company page, add **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn** (personal posts work right away), and request **Community Management API** for company pages. Redirect URI `https://<your hub>/social/callback/linkedin/`.
+3. Put `META_APP_ID`, `META_APP_SECRET`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` in `.env` (or in Settings), then rebuild.
+4. Switch **Social** on under **Clients → Areas on this server**, tick it on client plans, and connect each client's accounts under **Social → Accounts**.
+
 ## If a stage misbehaves
 
 Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For

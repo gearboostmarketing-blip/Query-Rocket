@@ -213,7 +213,7 @@ CHANNELS = [("organic", "Search"), ("ai", "AI answers"), ("cpc", "Paid search"),
             ("referral", "Other sites"), ("direct", "Direct"), ("gbp", "Google Business Profile"), ("print", "Print and signs")]
 TILES = [("seo", "clicks"), ("local", "views"), ("web", "visitors"), ("web", "actions"), ("calls", "calls"),
          ("local", "calls"), ("crm", "leads"), ("crm", "won_value_cents"), ("web", "sales_cents"), ("aieo", "score"),
-         ("local", "reviews"), ("email", "sent"), ("email", "clicked"), ("email", "subscribers_new")]
+         ("local", "reviews"), ("email", "sent"), ("email", "clicked"), ("email", "subscribers_new"), ("social", "posts")]
 
 
 def _spark(values, w=120, h=28):

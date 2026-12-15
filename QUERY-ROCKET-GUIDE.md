@@ -756,6 +756,16 @@ Each client's **Email** area sends from the client's own domain through Amazon S
 
 **Safety:** if more than 5% of the last 1,000 emails bounce, or more than 0.1% are marked as spam, the client's sending pauses itself with the reason. Clean the list, then **Unpause** on Setup. Email numbers (sent, opened, clicked, unsubscribes, new subscribers) feed the Data dashboard.
 
+### 13b-5. Social (Post Rocket)
+
+Post Rocket publishes the client's **approved** social and Google profile posts from the content calendar. Nothing is ever posted that a person didn't approve.
+
+**Connect (Social → Accounts, staff):** **Facebook and Instagram** signs in with Meta as someone who manages the client's page, then you tick which pages (and the linked Instagram professional accounts) belong to this client. **LinkedIn** works the same for a personal profile and any company pages you admin. The client's **Google Business Profile** shows up here by itself once it's linked under Local. Sign-ins are stored encrypted. LinkedIn sign-ins last about 60 days; the page shows when to reconnect.
+
+**Posting:** write the post on the calendar as usual and approve it. On the approved post a **Publish** panel appears: tick the accounts, pick the time, add an image link (Instagram needs one) and an optional link, then **Schedule**. Every 5 minutes due posts go out; formatting is turned into plain text. A post is marked Done (and ticks its checklist line) once every account has it.
+
+**Posts tab:** everything scheduled, published (with a link to the live post) or failed (with the reason). A failed post retries itself up to 3 times; after that press **Try again** once it's fixed. Posts per platform feed the Data dashboard.
+
 ### 13c. Data (first-party visitor data)
 
 Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.

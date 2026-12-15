@@ -29,6 +29,21 @@
   {% if it.kind == "magnet" %}<button class="btn" type="submit" name="do" value="pdf">Make the PDF link</button>{% endif %}
   {% if it.published_url %}<a class="btn btn-quiet" href="{{ it.published_url }}" target="_blank" rel="noopener">Open in WordPress ↗</a>{% endif %}
 </div>
+{% if pub_accounts is not None and pub_accounts|length or pubs %}
+<section class="panel">
+  <div class="panel-head"><h2>Publish</h2>{% if not it.is_done %}<span class="muted small">Approve it first</span>{% endif %}</div>
+  {% for p in pubs %}<div class="call-row"><b>{{ p.account }}</b><span class="badge-soft{% if p.status == 'published' %} good{% elif p.status == 'failed' %} bad{% endif %}">{{ p.status|title }}</span><span class="muted small">{{ p.scheduled_at|date:"M j, g:i a" }}{% if p.error %} · {{ p.error|truncatechars:120 }}{% endif %}</span>{% if p.url %}<a class="small" href="{{ p.url }}" target="_blank" rel="noopener">View ↗</a>{% endif %}</div>{% endfor %}
+  {% if it.is_done and pub_accounts %}
+  <form method="post" action="{% url 'social:queue_item' it.id %}" class="form-grid">{% csrf_token %}
+    <fieldset class="field checks" style="grid-column:1/-1"><legend>Post to</legend>{% for a in pub_accounts %}<label class="check"><input type="checkbox" name="accounts" value="{{ a.id }}" checked> {{ a }}</label>{% endfor %}</fieldset>
+    <div class="field"><label>When</label><input type="datetime-local" name="when" value="{{ it.due|date:'Y-m-d' }}T10:00"></div>
+    <div class="field"><label>Image link (needed for Instagram)</label><input type="url" name="image" placeholder="https://…"></div>
+    <div class="field"><label>Link (optional)</label><input type="url" name="link" placeholder="https://…"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Schedule</button></div>
+  </form>
+  {% elif not pub_accounts %}<p class="muted small">Connect the client's accounts under Social → Accounts.</p>{% endif %}
+</section>
+{% endif %}
 {% if pdf_url %}<p class="small">PDF link for the signup form or welcome email: <a href="{{ pdf_url }}" target="_blank" rel="noopener">{{ pdf_url }}</a>{% if not it.is_done %} <span class="warn-text">(works once the status is Approved)</span>{% endif %}</p>{% endif %}
 </form>
 {% endblock %}
