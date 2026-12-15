@@ -27,7 +27,7 @@
 
 <section class="panel" id="team">
   <div class="panel-head"><h2>Team</h2></div>
-  <p class="muted small">Everyone can see every site, run crawls, and approve fixes; fixes record who approved them. Only people who can change settings can also connect WordPress or Google, turn autopilot on or off, remove sites, and invite people.</p>
+  <p class="muted small">Each person opens only the areas they're given (owners see everything). Within their areas, everyone can see every client, run crawls, and approve fixes; fixes record who approved them. Only people who can change settings can also connect WordPress or Google, turn autopilot on or off, remove sites, and invite people.</p>
 
   {% if fresh_link %}
   <div class="invite-link">
@@ -38,23 +38,29 @@
 
   <div class="table-wrap" style="margin-bottom:16px">
     <table>
-      <thead><tr><th>Person</th><th>Email</th><th>Can change settings</th><th>Last login</th><th></th></tr></thead>
+      <thead><tr><th>Person</th><th>Email</th><th>Areas</th><th>Can change settings</th><th>Last login</th><th></th></tr></thead>
       <tbody>{% for u in users %}
         <tr>
           <td>{{ u.get_full_name|default:u.username }}{% if u.get_full_name %} <span class="muted small">{{ u.username }}</span>{% endif %}{% if u == request.user %} <span class="tag">You</span>{% endif %}</td>
           <td>{{ u.email|default:"–" }}</td>
+          <td>{% if u.is_superuser %}<span class="muted">All</span>{% else %}{{ u.area_labels|default:"None" }}{% endif %}</td>
           <td>{% if u.is_superuser %}Owner{% elif u.is_staff %}Yes{% else %}No{% endif %}</td>
           <td>{% if u.last_login %}{{ u.last_login|timesince }} ago{% else %}Never{% endif %}</td>
           <td class="right nowrap">{% if u == request.user %}<a class="small" href="{% url 'account' %}">Your account</a>{% elif not u.is_superuser or request.user.is_superuser %}<button class="linkish" type="button" data-edit-row="edit-{{ u.id }}">Edit</button>{% endif %}</td>
         </tr>
         {% if u != request.user %}{% if not u.is_superuser or request.user.is_superuser %}
-        <tr class="edit-row" id="edit-{{ u.id }}" hidden><td colspan="5">
+        <tr class="edit-row" id="edit-{{ u.id }}" hidden><td colspan="6">
           <form method="post" action="{% url 'user_edit' u.id %}">{% csrf_token %}
             <div class="form-grid">
               <div class="field"><label>First name</label><input type="text" name="first_name" value="{{ u.first_name }}" maxlength="150"></div>
               <div class="field"><label>Last name</label><input type="text" name="last_name" value="{{ u.last_name }}" maxlength="150"></div>
               <div class="field"><label>Email</label><input type="email" name="email" value="{{ u.email }}"></div>
               <div class="field">{% if u.is_superuser %}<span class="help">Owners can always change settings.</span><input type="hidden" name="is_staff" value="on">{% else %}<label class="check"><input type="checkbox" name="is_staff"{% if u.is_staff %} checked{% endif %}> Can change settings and invite people</label>{% endif %}</div>
+              {% if request.user.is_superuser and not u.is_superuser %}
+              <fieldset class="field checks"><legend>Areas they can open</legend>
+                {% for a in built_areas %}<label class="check"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in u.area_keys %} checked{% endif %}> {{ a.label }}</label>{% endfor %}
+              </fieldset>
+              {% elif not u.is_superuser %}{% for k in u.area_keys %}<input type="hidden" name="areas" value="{{ k }}">{% endfor %}{% endif %}
             </div>
             <div class="edit-row-actions">
               <button class="btn btn-primary" type="submit">Save</button>
@@ -69,6 +75,7 @@
         <tr class="muted">
           <td>{{ i.name|default:"Invited" }} <span class="tag">{% if i.expired %}Invite expired{% else %}Invited{% endif %}</span></td>
           <td>{{ i.email }}</td>
+          <td>{% for k in i.areas %}{% for a in built_areas %}{% if a.key == k %}{{ a.label }}{% endif %}{% endfor %}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
           <td>{% if i.is_staff %}Yes{% else %}No{% endif %}</td>
           <td>{% if i.expired %}Link expired{% else %}Sent {{ i.created_at|timesince }} ago{% endif %}</td>
           <td class="right nowrap">
@@ -83,14 +90,14 @@
   <details>
     <summary class="btn btn-primary">Invite a person</summary>
     <form method="post" action="{% url 'invite_send' %}" style="margin-top:14px">{% csrf_token %}
-      <div class="form-grid">{% for f in invite_form %}{% include "core/_field.html" %}{% endfor %}</div>
+      <div class="form-grid">{% for f in invite_form %}{% if f.name != "areas" or request.user.is_superuser %}{% include "core/_field.html" %}{% endif %}{% endfor %}</div>
       <p class="muted small">They get an email with a link to pick their own username and password. The link works once, for 7 days.</p>
       <button class="btn btn-primary" type="submit">Send the invite</button>
     </form>
     <details class="quiet" style="margin-top:14px">
       <summary class="small muted">Or add someone without email</summary>
       <form method="post" action="{% url 'user_add' %}" style="margin-top:12px">{% csrf_token %}
-        <div class="form-grid">{% for f in add_user %}{% include "core/_field.html" %}{% endfor %}</div>
+        <div class="form-grid">{% for f in add_user %}{% if f.name != "areas" or request.user.is_superuser %}{% include "core/_field.html" %}{% endif %}{% endfor %}</div>
         <button class="btn" type="submit">Add</button>
       </form>
     </details>

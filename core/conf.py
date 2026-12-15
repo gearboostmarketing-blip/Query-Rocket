@@ -42,6 +42,8 @@ FIELDS = {
     "GEMINI_MODEL": ("gemini_model", False),
     "PERPLEXITY_MODEL": ("perplexity_model", False),
     "AI_VISIBILITY_RUNS": ("ai_visibility_runs", False),
+    "STRIPE_SECRET_KEY": ("stripe_key_enc", True),
+    "STRIPE_WEBHOOK_SECRET": ("stripe_webhook_secret_enc", True),
 }
 
 

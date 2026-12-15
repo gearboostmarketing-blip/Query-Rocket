@@ -5,8 +5,8 @@ from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404, redirect, render
 
-from . import checklists
-from .models import TIERS, Agency, Client, Site
+from . import areas, checklists
+from .models import TIERS, AppSettings, Agency, Client, Site
 from .views_settings import staff_required
 
 
@@ -68,10 +68,25 @@ def clients(request):
             if main_changed:  # business-wide tasks move to the new main site
                 for site in client.sites.all():
                     checklists.sync_tier(site)
+            if request.POST.get("areas_form"):
+                chosen = areas.clean_selection(request.POST.getlist("areas"))
+                if chosen != client.areas:
+                    client.areas = chosen
+                    client.save(update_fields=["areas"])
             tier = request.POST.get("tier")
             if tier in dict(TIERS):
                 set_client_tier(client, tier)
             messages.success(request, f"Saved {client.name}.")
+        elif do == "areas_live":
+            if not request.user.is_superuser:
+                messages.error(request, "Only an owner can switch areas on or off.")
+                return redirect("clients")
+            app = AppSettings.load()
+            wanted = set(request.POST.getlist("live")) | areas.ALWAYS_ON
+            app.areas_live = [a.key for a in areas.AREAS if a.built and a.key in wanted]
+            app.save(update_fields=["areas_live"])
+            on = ", ".join(areas.BY_KEY[k].label for k in app.areas_live)
+            messages.success(request, f"Areas on for everyone: {on}.")
         return redirect("clients")
 
     groups = []
@@ -82,5 +97,5 @@ def clients(request):
             groups.append({"agency": agency, "clients": rows})
     return render(request, "core/clients.html", {
         "groups": groups, "agencies": Agency.objects.all(), "tiers": TIERS,
-        "site_count": Site.objects.count(),
+        "site_count": Site.objects.count(), "areas": areas.AREAS, "live": areas.live_keys(),
     })

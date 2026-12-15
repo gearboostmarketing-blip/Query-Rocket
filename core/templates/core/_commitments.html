@@ -1,0 +1,23 @@
+{# The commitments editor: what gets delivered, how often, by whom. Used by plan templates and client plans. #}
+<div class="commit-list" data-commits>
+  <div class="commit-head" aria-hidden="true"><span>Area</span><span>What</span><span>How many</span><span>How often</span><span>Usually done by</span><span></span></div>
+  {% for c in commitments %}{% include "core/_commitment_row.html" %}{% endfor %}
+  <template data-commit-template>{% include "core/_commitment_row.html" with c=None %}</template>
+  <p class="muted small commit-empty"{% if commitments %} hidden{% endif %}>Nothing yet. Add what this plan delivers, like 3 social posts a week or a monthly planning meeting.</p>
+</div>
+<button class="btn btn-quiet" type="button" data-commit-add>+ Add a commitment</button>
+<datalist id="commit-ideas">{% for s in suggestions %}<option value="{{ s }}">{% endfor %}</datalist>
+<script>
+(function () {
+  var box = document.querySelector("[data-commits]"), tpl = box.querySelector("[data-commit-template]"), empty = box.querySelector(".commit-empty");
+  function sync() { empty.hidden = !!box.querySelector(".commit-row"); }
+  document.querySelector("[data-commit-add]").addEventListener("click", function () {
+    var row = tpl.content.firstElementChild.cloneNode(true);
+    box.insertBefore(row, tpl); sync(); row.querySelector("input[name=c_what]").focus();
+  });
+  box.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-commit-remove]"); if (!b) return;
+    b.closest(".commit-row").remove(); sync();
+  });
+})();
+</script>

@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import ai, conf, google
+from . import ai, areas, conf, google
 from .crypto import encrypt
 from . import invites, security
 from .forms import (ModelSelect, AccountForm, AddUserForm, AISettingsForm, CrawlSettingsForm, EmailSettingsForm,
@@ -230,7 +230,8 @@ def settings_page(request):
         _placeholders(f)
     return render(request, "core/settings.html", {
         "forms": forms, "app": app, "add_user": AddUserForm(), "invite_form": InviteForm(),
-        "users": User.objects.filter(is_active=True).order_by("first_name", "username"),
+        "users": [_with_areas(u) for u in User.objects.filter(is_active=True).order_by("first_name", "username")],
+        "built_areas": [a for a in areas.AREAS if a.built],
         "removed": User.objects.filter(is_active=False).order_by("first_name", "username"),
         "invites": Invite.objects.filter(accepted_at__isnull=True).select_related("invited_by"),
         "fresh_link": request.session.pop("invite_link", None),
@@ -322,10 +323,18 @@ def user_add(request):
         u = User.objects.create_user(d["username"], d["email"], d["password"])
         u.is_staff = d["is_staff"]
         u.save(update_fields=["is_staff"])
+        areas.set_user_areas(u, _grantable(request, d["areas"]))
         messages.success(request, f"Added {u.username}. Send them the hub address and their password.")
     else:
         messages.error(request, "Couldn't add: " + "; ".join(e for errs in form.errors.values() for e in errs))
     return redirect(reverse("settings") + "#team")
+
+
+def _grantable(request, chosen):
+    """Areas the signed-in person may hand out: owners anything; others only the defaults they also have."""
+    if request.user.is_superuser:
+        return list(chosen or [])
+    return [k for k in areas.DEFAULT_CLIENT_AREAS if k in areas.user_keys(request.user)]
 
 
 def _manage_error(request, u):
@@ -380,6 +389,12 @@ def user_edit(request, user_id):
     u.save(update_fields=["first_name", "last_name", "email", "is_staff"])
     if u.is_staff != was_staff:
         security.action(request, "Can change settings: " + ("yes" if u.is_staff else "no"), username=u.username)
+    if request.user.is_superuser and not u.is_superuser:
+        before = sorted(areas.user_keys(u))
+        after = sorted(areas.set_user_areas(u, d["areas"]))
+        if before != after:
+            labels = ", ".join(areas.BY_KEY[k].label for k in after) or "none"
+            security.action(request, f"Areas: {labels}", username=u.username)
     messages.success(request, f"Saved {u.get_full_name() or u.username}.")
     return _team()
 
@@ -445,7 +460,7 @@ def invite_send(request):
         messages.error(request, "Couldn't invite: " + "; ".join(e for errs in form.errors.values() for e in errs))
         return _team()
     d = form.cleaned_data
-    inv, token = invites.create(d["email"], d["name"], d["is_staff"], request.user)
+    inv, token = invites.create(d["email"], d["name"], d["is_staff"], request.user, areas=_grantable(request, d["areas"]))
     security.action(request, f"Invited {inv.email}" + (" (can change settings)" if inv.is_staff else ""))
     _deliver(request, inv, token)
     return _team()
@@ -487,12 +502,19 @@ def invite_accept(request, token):
                                      last_name=d["last_name"], is_staff=inv.is_staff)
         inv.accepted_at, inv.user = timezone.now(), u
         inv.save(update_fields=["accepted_at", "user"])
+        areas.set_user_areas(u, inv.areas)
         security.record(SecurityEvent.ACTION, request, username=u.username, actor=u.username,
                         detail=f"Joined from an invite ({inv.email})")
         login(request, u, backend="django.contrib.auth.backends.ModelBackend")
         messages.success(request, f"Welcome, {u.first_name or u.username}.")
         return redirect("dashboard")
     return render(request, "core/invite_accept.html", {"state": "ok", "form": form, "invite": inv})
+
+
+def _with_areas(u):
+    u.area_keys = sorted(areas.user_keys(u), key=lambda k: [a.key for a in areas.AREAS].index(k))
+    u.area_labels = ", ".join(areas.BY_KEY[k].label for k in u.area_keys)
+    return u
 
 
 # ---------------------------------------------------------------- account

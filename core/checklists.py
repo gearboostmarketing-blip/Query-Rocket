@@ -1,4 +1,6 @@
-"""Monthly technical SEO checklists, one per client site.
+"""Monthly checklists, one per client site, with a section for each area (SEO, Local, Content...).
+
+Tasks come from the agency template (Clients → Checklists → Edit) and from the client's marketing plan.
 
 Each month's list is copied from the agency template. Items with an automatic check are judged from Query Rocket's
 own data: on sites with autopilot on they tick themselves, elsewhere they show "Looks done" for a person to confirm.
@@ -19,7 +21,40 @@ def tiers_for(tier):
 
 def _entry(cl, t, assignee_id=None):
     return ChecklistEntry(checklist=cl, template=t, title=t.title, help=t.help, category=t.category, tier=t.tier,
-                          auto_check=t.auto_check, link=t.link, order=t.order, assignee_id=assignee_id or t.default_assignee_id)
+                          area=t.area, auto_check=t.auto_check, link=t.link, order=t.order,
+                          assignee_id=assignee_id or t.default_assignee_id)
+
+
+def site_areas(site):
+    """Areas whose tasks this site's list carries: the client's areas that are on. Areas other than SEO are
+    about the business, so only the client's main site carries them."""
+    from . import areas
+    keys = areas.client_keys(site.client if site.client_id else None)
+    return keys if site.is_client_main else [k for k in keys if k == "seo"]
+
+
+def _plan_tasks(site, month):
+    """{plan_key: (commitment, title, help)} due this month on this site (main site only)."""
+    if not site.is_client_main or not site.client_id:
+        return {}
+    from . import plans
+    plan = plans.plan_for(site.client, create=False)
+    allowed = set(site_areas(site))
+    out = {}
+    for c in (plan.commitments if plan else []):
+        if c.get("area") not in allowed:
+            continue
+        t = plans.task_for(c, month)
+        if t:
+            out[c["id"]] = (c, t[0], t[1])
+    return out
+
+
+def _plan_entry(cl, key, c, title, help_):
+    from django.contrib.auth.models import User
+    who = c.get("who") if c.get("who") and User.objects.filter(id=c["who"], is_active=True).exists() else None
+    return ChecklistEntry(checklist=cl, plan_key=key, title=title[:200], help=help_[:400], category="plan",
+                          area=c["area"], order=0, assignee_id=who)
 
 KEY_TYPES = ("home", "service", "location", "service_location")
 
@@ -29,7 +64,7 @@ BUSINESS_WIDE = ("local", "offpage", "content", "reporting")
 
 def template_items(site, tiers):
     """Template lines a site's monthly list takes: its tier's, minus business-wide ones on a client's other sites."""
-    qs = ChecklistTemplateItem.objects.filter(active=True, tier__in=tiers)
+    qs = ChecklistTemplateItem.objects.filter(active=True, tier__in=tiers, area__in=site_areas(site))
     return qs if site.is_client_main else qs.exclude(category__in=BUSINESS_WIDE)
 
 
@@ -52,6 +87,7 @@ def for_month(site, month=None, create=True):
             ChecklistEntry.objects.bulk_create([
                 _entry(cl, t, carried.get(t.id))
                 for t in template_items(site, tiers_for(site.seo_tier))])
+            ChecklistEntry.objects.bulk_create([_plan_entry(cl, k, *v) for k, v in _plan_tasks(site, month).items()])
     return cl
 
 
@@ -60,11 +96,25 @@ def sync_tier(site):
     includes. Ticked tasks stay as a record of work done."""
     cl = for_month(site)
     keep = set(tiers_for(site.seo_tier))
-    cl.entries.filter(done_at=None).exclude(tier__in=keep).delete()
+    open_ = cl.entries.filter(done_at=None)
+    open_.filter(plan_key="").exclude(tier__in=keep).delete()
+    open_.exclude(area__in=site_areas(site)).delete()
     if not site.is_client_main:
-        cl.entries.filter(done_at=None, category__in=BUSINESS_WIDE).delete()
+        open_.filter(category__in=BUSINESS_WIDE).delete()
     have = set(cl.entries.values_list("template_id", flat=True))
     ChecklistEntry.objects.bulk_create([_entry(cl, t) for t in template_items(site, keep).exclude(id__in=have)])
+    # The plan's tasks: edits follow the commitment, removed commitments' open tasks go, new ones are added.
+    due = _plan_tasks(site, cl.month)
+    for e in cl.entries.exclude(plan_key=""):
+        if e.plan_key not in due:
+            if not e.done_at:
+                e.delete()
+            continue
+        c, title, help_ = due.pop(e.plan_key)
+        if not e.done_at and (e.title, e.area, e.help) != (title[:200], c["area"], help_[:400]):
+            e.title, e.area, e.help = title[:200], c["area"], help_[:400]
+            e.save(update_fields=["title", "area", "help"])
+    ChecklistEntry.objects.bulk_create([_plan_entry(cl, k, *v) for k, v in due.items()])
     cl.tier = site.seo_tier
     cl.save(update_fields=["tier"])
     return cl
@@ -75,6 +125,8 @@ def add_template_item_to_current(item):
     month = month_start()
     for cl in SiteChecklist.objects.filter(month=month).select_related("site"):
         if item.category in BUSINESS_WIDE and not cl.site.is_client_main:
+            continue
+        if item.area not in site_areas(cl.site):
             continue
         if item.tier in tiers_for(cl.site.seo_tier) and not cl.entries.filter(template=item).exists():
             _entry(cl, item).save()
@@ -214,3 +266,48 @@ def combined_progress(lists):
     total = sum(cl.entries.count() for cl in lists if cl)
     done = sum(cl.entries.exclude(done_at=None).count() for cl in lists if cl)
     return {"total": total, "done": done, "pct": round(100 * done / total) if total else 0}
+
+
+# ---------------------------------------------------------------- closing out a month (billing depends on it)
+
+BILL_MIN_PCT = 75
+
+
+def client_progress(client, month):
+    """Done / total across all the client's sites and areas for the month (no lists are created)."""
+    lists = [cl for cl in SiteChecklist.objects.filter(site__client=client, month=month)]
+    total = sum(cl.entries.count() for cl in lists)
+    done = sum(cl.entries.exclude(done_at=None).count() for cl in lists)
+    return {"total": total, "done": done, "pct": (100 * done // total) if total else 0}
+
+
+def closeout_status(client, month):
+    """Whether the client's month can be billed, and why not.
+    {"closed", "pct", "ok", "reason", "override", "row"}: ok means closed out and at least BILL_MIN_PCT done."""
+    from .models import MonthCloseout
+    row = MonthCloseout.objects.filter(client=client, month=month).first() if client else None
+    prog = client_progress(client, month) if client else {"total": 0, "done": 0, "pct": 0}
+    closed = bool(row and row.closed_at)
+    pct = prog["pct"]
+    if not closed:
+        reason = f"{month:%B} not closed out ({pct}% done)"
+    elif pct < BILL_MIN_PCT:
+        reason = f"Only {pct}% done (needs {BILL_MIN_PCT}%)"
+    else:
+        reason = ""
+    return {"closed": closed, "pct": pct, "ok": not reason, "reason": reason, "progress": prog,
+            "override": bool(row and row.bill_anyway_at), "row": row}
+
+
+def close_out(client, month, user):
+    from .models import MonthCloseout
+    row, _ = MonthCloseout.objects.get_or_create(client=client, month=month)
+    row.closed_at, row.closed_by = timezone.now(), user
+    row.pct_at_close = client_progress(client, month)["pct"]
+    row.save(update_fields=["closed_at", "closed_by", "pct_at_close"])
+    return row
+
+
+def reopen(client, month):
+    from .models import MonthCloseout
+    MonthCloseout.objects.filter(client=client, month=month).update(closed_at=None, closed_by=None)

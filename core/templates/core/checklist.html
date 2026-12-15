@@ -5,10 +5,10 @@
 <div class="page-head">
   <div>
     <h1>{{ month|date:"F Y" }}</h1>
-    <p class="sub">{% if client_sites %}{{ site.client.name }}: one checklist for {% for s in client_sites %}{{ s.domain }}{% if not forloop.last %} and {% endif %}{% endfor %}. {% endif %}{% if is_current %}{{ site.get_seo_tier_display }}{% else %}{{ cl.get_tier_display|default:"" }}{% endif %} plan. Monthly SEO checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
+    <p class="sub">{% if client_sites %}{{ site.client.name }}: one checklist for {% for s in client_sites %}{{ s.domain }}{% if not forloop.last %} and {% endif %}{% endfor %}. {% endif %}{% if area.key == "seo" %}{% if is_current %}{{ site.get_seo_tier_display }}{% else %}{{ cl.get_tier_display|default:"" }}{% endif %} plan. {% endif %}Monthly {{ area.label }} checklist.{% if is_current %}{% if autopilot_on %} Autopilot is on, so items Query Rocket can confirm tick themselves.{% else %} Items marked “Looks done” are confirmed by Query Rocket's data; tick them when you agree.{% endif %}{% else %} A past month, kept as a record.{% endif %}</p>
   </div>
   <div class="actions">
-    {% if is_current and request.user.is_staff %}
+    {% if is_current and request.user.is_staff and area.key == "seo" %}
     <form method="post" action="{% url 'site_set_tier' site.id %}" class="tier-pick">{% csrf_token %}
       <label for="tier" class="sr-only">SEO plan</label>
       <select id="tier" name="tier" data-autosubmit-full>{% for k, l in tiers %}<option value="{{ k }}" {% if site.seo_tier == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
@@ -20,12 +20,14 @@
       {% for m in history %}<option value="{{ m|date:'Y-n' }}" {% if m == month %}selected{% endif %}>{{ m|date:"F Y" }}</option>{% endfor %}
     </select>
     {% endif %}
-    {% if request.user.is_staff %}<a class="btn btn-quiet" href="{% url 'checklist_template' %}">Edit the checklist</a>{% endif %}
+    {% if request.user.is_staff %}{% if site.client_id %}<a class="btn btn-quiet" href="{% url 'client_plan' site.client_id %}">Marketing plan</a>{% endif %}<a class="btn btn-quiet" href="{% url 'checklist_template' %}{% if area.key != 'seo' %}?area={{ area.key }}{% endif %}">Edit the checklist</a>{% endif %}
   </div>
 </div>
 
 {% if not cl %}
 <div class="panel empty"><h2>No checklist that month</h2><p class="muted">Lists start on the 1st of each month.</p></div>
+{% elif not groups %}
+<div class="panel empty"><h2>Nothing on the {{ area.label }} checklist</h2><p class="muted">Add tasks under Edit the checklist, or commitments to the client's marketing plan.</p></div>
 {% else %}
 <div class="health">
   <div class="health-line"><b>{{ progress.done }}</b> of {{ progress.total }} done</div>
@@ -49,7 +51,7 @@
         <div class="ci-title">{% if e.site_label %}<span class="badge-soft" style="margin-right:6px">{{ e.site_label }}</span>{% endif %}{% if e.href %}<a href="{{ e.href }}" {% if e.external %}target="_blank" rel="noopener"{% endif %}>{{ e.title }}{% if e.external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% else %}{{ e.title }}{% endif %}</div>
         <div class="ci-meta">
           {% if e.done_at %}
-            <span>{% if e.done_auto %}Ticked by Query Rocket{% else %}Done by {{ e.done_by.first_name|default:e.done_by.username|default:"someone" }}{% endif %} {{ e.done_at|naturaltime }}</span>
+            <span>{% if e.done_auto %}Ticked by Query Rocket{% elif e.done_by %}Done by {{ e.done_by.first_name|default:e.done_by.username }}{% else %}Done{% endif %} {{ e.done_at|naturaltime }}</span>
           {% elif e.auto_status %}
             {% if e.auto_status.0 is True %}<span class="badge-soft good">Looks done</span> <span>{{ e.auto_status.1 }}</span>{% elif e.auto_status.0 is None %}<span class="badge-soft accent">Ready to review</span> <span>{{ e.auto_status.1 }}</span>{% else %}<span>{{ e.auto_status.1 }}</span>{% endif %}
           {% elif e.help %}
@@ -70,13 +72,35 @@
 </section>
 {% endfor %}
 {% endif %}
+
+{% if closeout %}
+<section class="panel closeout{% if closeout.closed %} is-closed{% endif %}">
+  <div class="closeout-line">
+    <div>
+      <b>{% if closeout.closed %}{{ month|date:"F" }} is closed out{% else %}Close out {{ month|date:"F" }}{% endif %}</b>
+      <div class="muted small">
+        {% if closeout.closed %}{% with u=closeout.row.closed_by %}{% if u %}By {{ u.first_name|default:u.username }} {% endif %}{% endwith %}{{ closeout.row.closed_at|date:"M j" }} at {{ closeout.row.pct_at_close }}%. {% endif %}
+        {{ closeout.progress.done }} of {{ closeout.progress.total }} tasks done across every area and site ({{ closeout.pct }}%).
+        {% if closeout.ok %}Ready to bill.{% elif closeout.closed %}Won't be billed until {{ bill_min }}% is done.{% else %}Billing waits until the month is closed out with at least {{ bill_min }}% done.{% endif %}
+      </div>
+    </div>
+    {% if request.user.is_staff %}
+    <form method="post" action="{% url 'checklist_closeout' site.id %}">{% csrf_token %}
+      <input type="hidden" name="month" value="{{ month|date:'Y-m' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+      {% if closeout.closed %}<button class="btn btn-quiet" name="do" value="reopen" type="submit">Reopen</button>
+      {% else %}<button class="btn{% if closeout.pct >= bill_min %} btn-primary{% endif %}" name="do" value="close" type="submit"{% if closeout.pct < bill_min %} onclick="return confirm('Only {{ closeout.pct }}% is done. Close out anyway? It won\'t be billed until {{ bill_min }}%.');"{% endif %}>Close out {{ month|date:"F" }}</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
 (function () {
   document.querySelectorAll("[data-autosubmit-full]").forEach(function (el) { el.addEventListener("change", function () { el.form.submit(); }); });
   var pick = document.querySelector("[data-month-pick]");
-  if (pick) pick.addEventListener("change", function () { location.href = "?" + (pick.value ? "m=" + pick.value : ""); });
+  if (pick) pick.addEventListener("change", function () { location.href = "?" + (pick.value ? "m=" + pick.value : "") + "{{ area_q|escapejs }}"; });
 })();
 </script>
 {% endblock %}

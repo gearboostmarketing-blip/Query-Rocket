@@ -3,6 +3,8 @@ from urllib.parse import urlparse
 from django.db import models
 from django.utils import timezone
 
+from .areas import default_client_areas, default_live
+
 
 class Agency(models.Model):
     """Who the work is for: GearBoost's own clients, or a partner agency's (white label). Clients sit under one."""
@@ -25,6 +27,8 @@ class Client(models.Model):
     agency = models.ForeignKey(Agency, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
     # Holds the client's checklist, report, report emails, map pack and AI visibility. Defaults to the first site added.
     main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # Which areas of the platform the client's plan includes (see areas.py). SEO is always on.
+    areas = models.JSONField(default=default_client_areas, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -531,6 +535,11 @@ class AppSettings(models.Model):
     perplexity_model = models.CharField(max_length=80, blank=True)
     ai_visibility_runs = models.PositiveSmallIntegerField(null=True, blank=True)
     lessons_check_summary = models.CharField(max_length=300, blank=True)
+    # Areas switched on for this server, once deployed (see areas.py).
+    areas_live = models.JSONField(default=default_live, blank=True)
+    # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
+    stripe_key_enc = models.TextField(blank=True)
+    stripe_webhook_secret_enc = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 
@@ -725,6 +734,7 @@ class ChecklistTemplateItem(models.Model):
     CATEGORIES = [("technical", "Technical health"), ("speed", "Site speed"), ("rankings", "On-page and rankings"),
                   ("offpage", "Off-page"), ("local", "Local SEO"), ("content", "Content ideas"),
                   ("agentic", "AI and agent readiness"), ("reporting", "Reporting"),
+                  ("plan", "This month's plan"), ("general", "General"),
                   # older sections, kept so earlier months still read right
                   ("crawl", "Crawling and indexing"), ("onpage", "On-page"), ("links", "Links"),
                   ("schema", "Structured data"), ("health", "Site health")]
@@ -766,6 +776,8 @@ class ChecklistTemplateItem(models.Model):
     ]
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
+    # Which area's checklist it's on (see areas.py). Items outside SEO are business-wide: on the main site only.
+    area = models.CharField(max_length=12, default="seo", db_index=True)
     category = models.CharField(max_length=20, choices=CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")  # the lowest tier that includes it
     auto_check = models.CharField(max_length=30, choices=AUTO_CHECKS, blank=True)
@@ -797,6 +809,8 @@ class ChecklistEntry(models.Model):
     template = models.ForeignKey(ChecklistTemplateItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
     title = models.CharField(max_length=200)
     help = models.CharField(max_length=400, blank=True)
+    area = models.CharField(max_length=12, default="seo", db_index=True)
+    plan_key = models.CharField(max_length=20, blank=True)  # set on tasks that come from the client's marketing plan
     category = models.CharField(max_length=20, choices=ChecklistTemplateItem.CATEGORIES, default="technical")
     tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
     auto_check = models.CharField(max_length=30, blank=True)
@@ -810,6 +824,61 @@ class ChecklistEntry(models.Model):
     class Meta:
         ordering = ["order", "id"]
 
+
+
+class MonthCloseout(models.Model):
+    """A client's month marked finished. Billing only charges a month that's closed out and at least 75% done
+    (checklists.BILL_MIN_PCT). An owner can let a directly billed client through anyway; wholesale can't be."""
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="closeouts")
+    month = models.DateField()
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    pct_at_close = models.PositiveSmallIntegerField(default=0)
+    bill_anyway_by = models.CharField(max_length=150, blank=True)
+    bill_anyway_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["client", "month"], name="one_closeout_per_client_month")]
+
+
+# ---------------------------------------------------------------- marketing plans
+
+PERIODS = [("week", "a week"), ("month", "a month"), ("quarter", "a quarter")]
+
+
+class PlanTemplate(models.Model):
+    """A reusable marketing plan: which areas it includes, the SEO tier, what gets delivered how often, and a
+    suggested price. Applying one to a client copies it; the client's copy can then be changed freely."""
+    name = models.CharField(max_length=120, unique=True)
+    description = models.CharField(max_length=400, blank=True)
+    areas = models.JSONField(default=default_client_areas, blank=True)
+    seo_tier = models.CharField(max_length=12, choices=TIERS, default="essentials")
+    # [{"id": "k1", "area": "social", "what": "Social posts", "count": 3, "per": "week", "who": user id or None}]
+    commitments = models.JSONField(default=list, blank=True)
+    price_cents = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    order = models.PositiveSmallIntegerField(default=100)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class ClientPlan(models.Model):
+    """A client's own marketing plan. Its commitments become tasks at the top of each month's checklists."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="plan")
+    template = models.ForeignKey(PlanTemplate, on_delete=models.SET_NULL, null=True, blank=True, related_name="clients")
+    name = models.CharField(max_length=120, blank=True)
+    commitments = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True)
+
+    def __str__(self):
+        return self.name or f"{self.client} plan"
 
 
 # ---------------------------------------------------------------- monthly client reports
@@ -838,12 +907,24 @@ class MonthlyReport(models.Model):
 
 # ---------------------------------------------------------------- team invites
 
+class TeamAccess(models.Model):
+    """Which areas of the platform a team member can open (see areas.py). Owners always see everything.
+    No row means the defaults (SEO and Local)."""
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE, related_name="team_access")
+    areas = models.JSONField(default=default_client_areas, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user} → {', '.join(self.areas or [])}"
+
+
 class Invite(models.Model):
     """An emailed link that lets a new person pick their own username and password. Only a hash of the link is kept."""
     DAYS = 7
     email = models.EmailField()
     name = models.CharField(max_length=150, blank=True)
     is_staff = models.BooleanField(default=False)
+    areas = models.JSONField(default=default_client_areas, blank=True)  # copied to TeamAccess when accepted
     token_hash = models.CharField(max_length=64, unique=True)
     invited_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

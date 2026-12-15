@@ -10,13 +10,16 @@ class SiteForm(forms.ModelForm):
         widget=forms.TextInput(attrs={"list": "client-names", "placeholder": "Same as the site name"}))
     agency = forms.ModelChoiceField(label="Agency", required=False, queryset=None, empty_label="No agency",
                                     help_text="Only used when this creates a new client.")
+    plan = forms.ModelChoiceField(label="Marketing plan", required=False, queryset=None, empty_label="Set it up later",
+                                  help_text="Only used when this creates a new client. You can tailor it afterwards.")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         from . import conf
-        from .models import Agency
+        from .models import Agency, PlanTemplate
         self.fields["max_pages"].initial = conf.get("CRAWL_MAX_PAGES")
         self.fields["agency"].queryset = Agency.objects.all()
+        self.fields["plan"].queryset = PlanTemplate.objects.filter(active=True)
 
     def save(self, commit=True):
         from .models import Client
@@ -25,13 +28,17 @@ class SiteForm(forms.ModelForm):
             return site
         name = " ".join((self.cleaned_data.get("client_name") or "").split())[:200]
         client = Client.objects.filter(name=name).first() if name else None
-        if not client:
+        new_client = client is None
+        if new_client:
             client = Client.objects.create(name=Client.unique_name(name or site.name), agency=self.cleaned_data.get("agency"),
                                            main_site=site)
         site.client = client
         if client.sites.exists():
             site.seo_tier = client.main.seo_tier  # one plan per client
         site.save(update_fields=["client", "seo_tier"])
+        if new_client and self.cleaned_data.get("plan"):
+            from . import plans
+            plans.apply_template(client, self.cleaned_data["plan"])
         return site
 
     class Meta:
@@ -225,12 +232,21 @@ class CrawlSettingsForm(_Section):
                                          help_text="Caps AI spend per site per run")
 
 
+def area_field():
+    from .areas import AREAS, DEFAULT_CLIENT_AREAS
+    return forms.MultipleChoiceField(
+        choices=[(a.key, a.label) for a in AREAS if a.built], required=False, initial=list(DEFAULT_CLIENT_AREAS),
+        widget=forms.CheckboxSelectMultiple, label="Areas they can open",
+        help_text="Owners always see everything. Only owners can change this.")
+
+
 class AddUserForm(forms.Form):
     username = forms.CharField(max_length=150)
     email = forms.EmailField(required=False)
     password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), min_length=10,
                                help_text="At least 10 characters. They can change it on their Account page.")
     is_staff = forms.BooleanField(required=False, label="Can change settings and add people")
+    areas = area_field()
 
     def clean_username(self):
         from django.contrib.auth.models import User
@@ -244,6 +260,7 @@ class InviteForm(forms.Form):
     email = forms.EmailField()
     name = forms.CharField(required=False, max_length=150, label="Name (optional)")
     is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+    areas = area_field()
 
     def clean_email(self):
         from django.contrib.auth.models import User
@@ -258,6 +275,7 @@ class TeamEditForm(forms.Form):
     last_name = forms.CharField(required=False, max_length=150, label="Last name")
     email = forms.EmailField(required=False)
     is_staff = forms.BooleanField(required=False, label="Can change settings and invite people")
+    areas = area_field()
 
     def __init__(self, *args, user=None, **kwargs):
         self.user = user

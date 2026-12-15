@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}{{ t.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'clients' %}">Clients</a> / <a href="{% url 'plan_templates' %}">Marketing plans</a> / {{ t.name }}</div>
+<form method="post">{% csrf_token %}<input type="hidden" name="do" value="save">
+<div class="page-head"><div><h1>{{ t.name }}</h1><p class="sub">Changes here don't touch clients already on this plan. Apply it to a client again to update them.</p></div></div>
+<section class="panel">
+  <div class="form-grid">
+    <div class="field"><label for="tn">Name</label><input type="text" id="tn" name="name" value="{{ t.name }}" maxlength="120" required></div>
+    <div class="field"><label for="tp">Suggested monthly price</label><div class="money-in"><span>$</span><input type="text" id="tp" inputmode="decimal" name="price" value="{% if t.price_cents %}{{ t.price_cents|dollars }}{% endif %}" placeholder="Optional"></div></div>
+    <div class="field" style="grid-column:1/-1"><label for="td">What it's for</label><input type="text" id="td" name="description" value="{{ t.description }}" maxlength="400" placeholder="Optional: who this plan suits"></div>
+    <fieldset class="field checks"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% endif %}</label>{% endfor %}</fieldset>
+    <div class="field"><label for="tt">SEO plan</label><select id="tt" name="tier">{% for k, l in tiers %}<option value="{{ k }}"{% if t.seo_tier == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  </div>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>What it delivers</h2><span class="muted small">Each becomes a task on the client's monthly checklist</span></div>
+  {% include "core/_commitments.html" %}
+</section>
+<div class="form-actions sticky-actions">
+  <button class="btn btn-primary" type="submit">Save the plan</button>
+  <button class="btn btn-quiet btn-danger" type="submit" name="do" value="remove" formnovalidate onclick="return confirm('Remove this plan? Clients on it keep their own copy.');">Remove plan</button>
+</div>
+</form>
+{% endblock %}

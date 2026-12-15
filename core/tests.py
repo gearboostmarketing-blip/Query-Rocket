@@ -2437,3 +2437,248 @@ class AgencyClientTests(Base):
         lone.refresh_from_db()
         self.assertEqual((lone.client.name, lone.client.main), ("Lone Site", lone))
         self.assertTrue(Client.objects.filter(name="Lone Site").count() == 1)
+
+
+class AreaAccessTests(Base):
+    """Areas (SEO, Local, CRM...): per client by plan, per server by go-live switch, per person by team access."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Agency, Client
+        self.cc = Agency.objects.get_or_create(name="Cache Copy & SEO")[0]
+        self.gcm = Client.objects.create(name="God's Country Maples", agency=self.cc)
+        self.main = Site.objects.create(name="GCM", url="https://godscountrymaples.test/", client=self.gcm)
+        self.shop = Site.objects.create(name="GCM Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.gcm.main_site = self.main
+        self.gcm.save()
+        self.owner = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.tristan = User.objects.create_user("tristan", "t@test.com", "pw-12345-long", is_staff=True)
+
+    def test_seo_only_person_stays_in_seo(self):
+        from core import areas
+        areas.set_user_areas(self.tristan, ["seo"])
+        self.client.force_login(self.tristan)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/fixes/").status_code, 200)
+        r = self.client.get(f"/sites/{self.main.id}/map/")
+        self.assertEqual(r.status_code, 403)
+        self.assertContains(r, "Local isn't one of your areas", status_code=403)
+        page = self.client.get(f"/sites/{self.main.id}/").content.decode()
+        self.assertNotIn(f"/sites/{self.main.id}/map/", page)
+        self.assertNotIn('class="areas"', page)  # one area: no area tabs at all
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/account/").status_code, 200)
+
+    def test_owner_sees_area_tabs_and_local_goes_to_main_site(self):
+        self.client.force_login(self.owner)
+        page = self.client.get(f"/sites/{self.shop.id}/").content.decode()
+        bar = page[page.index('class="areas"'):]
+        bar = bar[:bar.index("</nav>")]
+        self.assertIn(">SEO<", bar)
+        self.assertIn(f'href="/sites/{self.main.id}/map/"', bar, "Local lives on the main site")
+        self.assertIn("shop.godscountrymaples.test", page)  # site picker
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/map/").status_code, 200)
+
+    def test_client_plan_and_server_switch_decide_tabs(self):
+        from core import areas
+        self.gcm.areas = ["seo"]
+        self.gcm.save()
+        self.assertEqual(areas.client_keys(self.gcm), ["seo"])
+        self.client.force_login(self.owner)
+        self.assertNotIn('class="areas"', self.client.get(f"/sites/{self.main.id}/").content.decode())
+        self.client.post("/clients/", {"do": "client", "client": self.gcm.id, "name": self.gcm.name, "agency": self.cc.id,
+                                       "areas_form": "1", "areas": ["local", "crm", "bogus"]})
+        self.gcm.refresh_from_db()
+        self.assertEqual(self.gcm.areas, ["seo", "local", "crm"])
+        self.assertEqual(areas.client_keys(self.gcm), ["seo", "local"], "CRM isn't built yet, so it never shows")
+        self.client.post("/clients/", {"do": "areas_live", "live": []})
+        self.assertEqual(areas.client_keys(self.gcm), ["seo"], "Local switched off for the server")
+        self.client.force_login(self.tristan)
+        self.client.post("/clients/", {"do": "areas_live", "live": ["local"]})
+        self.assertEqual(areas.live_keys(), {"seo"}, "only owners switch areas on")
+
+    def test_only_owners_change_areas_and_invites_carry_them(self):
+        from core import areas, invites
+        from core.models import Invite
+        self.client.force_login(self.owner)
+        self.client.post(f"/settings/users/{self.tristan.id}/edit/", {"first_name": "Tristan", "email": "t@test.com",
+                                                                      "is_staff": "on", "areas": ["seo"]})
+        self.assertEqual(areas.user_keys(self.tristan), {"seo"})
+        other = User.objects.create_user("moe", "m@test.com", "pw-12345-long", is_staff=True)
+        self.client.force_login(other)
+        self.client.post(f"/settings/users/{self.tristan.id}/edit/", {"first_name": "Tristan", "email": "t@test.com",
+                                                                      "is_staff": "on", "areas": ["seo", "local"]})
+        self.assertEqual(areas.user_keys(self.tristan), {"seo"}, "a non-owner can't widen access")
+        with mock.patch.object(invites, "send", return_value=False):
+            self.client.post("/settings/invites/", {"email": "new@test.com", "areas": ["seo", "local"]})
+        self.assertEqual(Invite.objects.get(email="new@test.com").areas, ["seo", "local"])
+        self.client.force_login(self.owner)
+        with mock.patch.object(invites, "send", return_value=False):
+            self.client.post("/settings/invites/", {"email": "aymen@test.com", "areas": ["seo"]})
+        inv = Invite.objects.get(email="aymen@test.com")
+        self.assertEqual(inv.areas, ["seo"])
+        self.client.logout()
+        token = invites.new_token(inv)
+        inv.save()
+        self.client.post(f"/invite/{token}/", {"username": "aymen", "first_name": "Aymen", "last_name": "",
+                                               "password": "a-long-password-1", "password2": "a-long-password-1"})
+        self.assertEqual(areas.user_keys(User.objects.get(username="aymen")), {"seo"})
+
+    def test_rail_lists_each_client_once(self):
+        self.client.force_login(self.owner)
+        page = self.client.get("/").content.decode()
+        rail = page[page.index('<div class="nav-label">Clients</div>'):page.index("</nav>", page.index('<div class="nav-label">Clients</div>'))]
+        self.assertEqual(rail.count('data-jump="God&#x27;s Country Maples"'), 1)
+        self.assertIn("shop.godscountrymaples.test", rail)  # in the jump search terms
+
+    def test_new_area_apps_are_guarded_by_namespace(self):
+        from types import SimpleNamespace
+
+        from core import areas
+        self.assertEqual(areas.page_area(SimpleNamespace(namespace="crm", url_name="contacts")), "crm")
+        self.assertIsNone(areas.page_area(SimpleNamespace(namespace="billing", url_name="home")))
+        self.assertIsNone(areas.page_area(SimpleNamespace(namespace="", url_name="settings")))
+        self.assertEqual(areas.page_area(SimpleNamespace(namespace="", url_name="site_fixes")), "seo")
+
+
+class PlansAndAreaChecklistTests(Base):
+    """Marketing plans (templates and each client's copy), checklists per area, and closing out a month."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Agency, ChecklistTemplateItem, Client
+        ChecklistTemplateItem.objects.all().delete()
+        ChecklistTemplateItem.objects.create(title="Check redirects", category="technical", order=10)
+        ChecklistTemplateItem.objects.create(title="Reply to new reviews", area="local", category="general", order=20)
+        self.cc = Agency.objects.get_or_create(name="Cache Copy & SEO")[0]
+        self.gcm = Client.objects.create(name="God's Country Maples", agency=self.cc)
+        self.main = Site.objects.create(name="GCM", url="https://godscountrymaples.test/", client=self.gcm)
+        self.shop = Site.objects.create(name="GCM Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.gcm.main_site = self.main
+        self.gcm.save()
+        self.owner = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.tristan = User.objects.create_user("tristan", "t@test.com", "pw-12345-long", is_staff=True)
+        self.client.force_login(self.owner)
+
+    def entries(self, site, **kw):
+        from core import checklists
+        return list(checklists.for_month(site).entries.filter(**kw).values_list("title", flat=True))
+
+    def test_each_area_has_its_own_checklist_and_local_lives_on_the_main_site(self):
+        self.assertEqual(sorted(self.entries(self.main)), ["Check redirects", "Reply to new reviews"])
+        self.assertEqual(self.entries(self.shop), ["Check redirects"])
+        seo = self.client.get(f"/sites/{self.main.id}/checklist/").content.decode()
+        self.assertIn("Check redirects", seo)
+        self.assertNotIn("Reply to new reviews", seo)
+        local = self.client.get(f"/sites/{self.main.id}/checklist/?area=local").content.decode()
+        self.assertIn("Reply to new reviews", local)
+        self.assertIn("Monthly Local checklist", local)
+        # Tristan (SEO only) can't open or tick Local tasks.
+        from core import areas
+        from core.models import ChecklistEntry
+        areas.set_user_areas(self.tristan, ["seo"])
+        self.client.force_login(self.tristan)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/checklist/?area=local").status_code, 403)
+        e = ChecklistEntry.objects.get(title="Reply to new reviews")
+        self.assertEqual(self.client.post(f"/checklist/item/{e.id}/", {"do": "toggle"}).status_code, 403)
+        e.refresh_from_db()
+        self.assertIsNone(e.done_at)
+        home = self.client.get("/checklists/").content.decode()
+        self.assertNotIn("Local 0/1", home)
+
+    def test_removing_an_area_from_the_plan_drops_its_open_tasks(self):
+        from core import plans
+        self.entries(self.main)
+        self.gcm.areas = ["seo"]
+        self.gcm.save()
+        plans.sync_client(self.gcm)
+        self.assertEqual(self.entries(self.main), ["Check redirects"])
+
+    def test_template_applied_to_a_client_becomes_tasks_and_edits_follow(self):
+        from core.models import ChecklistEntry, PlanTemplate
+        from billing.models import ClientBilling
+        r = self.client.post("/plans/", {"name": "Growth + Social"})
+        t = PlanTemplate.objects.get(name="Growth + Social")
+        self.assertRedirects(r, f"/plans/{t.id}/", fetch_redirect_response=False)
+        self.client.post(f"/plans/{t.id}/", {
+            "name": "Growth + Social", "price": "600", "tier": "growth", "areas": ["local", "social"],
+            "c_id": ["", ""], "c_area": ["local", "seo"], "c_what": ["Google Business Profile posts", "Blog posts"],
+            "c_count": ["1", "2"], "c_per": ["week", "month"], "c_who": ["", str(self.tristan.id)]})
+        t.refresh_from_db()
+        self.assertEqual(t.price_cents, 60000)
+        self.assertEqual([c["what"] for c in t.commitments], ["Google Business Profile posts", "Blog posts"])
+        # Partner client: the plan applies, the price doesn't (billed wholesale).
+        r = self.client.post(f"/clients/{self.gcm.id}/plan/", {"do": "apply", "template": t.id}, follow=True)
+        self.assertContains(r, "is on Growth + Social")
+        self.gcm.refresh_from_db()
+        self.main.refresh_from_db()
+        self.assertEqual((self.gcm.areas, self.main.seo_tier), (["seo", "local", "social"], "growth"))
+        self.assertFalse(ClientBilling.objects.filter(client=self.gcm).exists())
+        blog = ChecklistEntry.objects.get(plan_key__gt="", area="seo")
+        self.assertEqual((blog.title, blog.assignee_id, blog.category), ("Blog posts: 2 this month", self.tristan.id, "plan"))
+        gbp = ChecklistEntry.objects.get(plan_key__gt="", area="local")
+        self.assertTrue(gbp.title.startswith("Google Business Profile posts: "))
+        self.assertIn("1 a week", gbp.help)
+        self.assertFalse(ChecklistEntry.objects.filter(checklist__site=self.shop, plan_key__gt="").exists())
+        # Tailor the client's copy: change the count, drop the GBP line. The task follows; the template doesn't change.
+        plan = self.gcm.plan
+        blog_c = next(c for c in plan.commitments if c["area"] == "seo")
+        self.client.post(f"/clients/{self.gcm.id}/plan/", {
+            "do": "save", "name": "GCM custom", "tier": "growth", "areas": ["local"],
+            "c_id": [blog_c["id"]], "c_area": ["seo"], "c_what": ["Blog posts"], "c_count": ["4"], "c_per": ["month"], "c_who": [""]})
+        blog.refresh_from_db()
+        self.assertEqual(blog.title, "Blog posts: 4 this month")
+        self.assertFalse(ChecklistEntry.objects.filter(id=gbp.id).exists())
+        t.refresh_from_db()
+        self.assertEqual(len(t.commitments), 2)
+
+    def test_direct_client_gets_the_plan_price_when_none_is_set(self):
+        from billing.models import ClientBilling
+        from core.models import Agency, Client, PlanTemplate
+        gb = Agency.objects.get_or_create(name="GearBoost Marketing")[0]
+        joe = Client.objects.create(name="Joe's Auto", agency=gb, main_site=self.site)
+        self.site.client = joe
+        self.site.save()
+        t = PlanTemplate.objects.create(name="Local Starter", price_cents=45000, areas=["seo", "local"])
+        self.client.post(f"/clients/{joe.id}/plan/", {"do": "apply", "template": t.id})
+        self.assertEqual(ClientBilling.objects.get(client=joe).price_cents, 45000)
+        t2 = PlanTemplate.objects.create(name="Bigger", price_cents=90000)
+        r = self.client.post(f"/clients/{joe.id}/plan/", {"do": "apply", "template": t2.id}, follow=True)
+        self.assertContains(r, "Kept their price")
+        self.assertEqual(ClientBilling.objects.get(client=joe).price_cents, 45000)
+
+    def test_new_client_can_start_on_a_plan(self):
+        from core.models import ChecklistEntry, Client, PlanTemplate
+        t = PlanTemplate.objects.create(name="Local Starter", areas=["seo", "local"], seo_tier="growth",
+                                        commitments=[{"id": "k1", "area": "local", "what": "Review requests sent", "count": 20, "per": "month"}])
+        with mock.patch("core.views.start_crawl"):
+            self.client.post("/", {"name": "Martin Mulch", "url": "https://martinmulch.test/", "max_pages": 100, "plan": t.id})
+        c = Client.objects.get(name="Martin Mulch")
+        self.assertEqual(c.plan.template, t)
+        self.assertEqual(c.main.seo_tier, "growth")
+        self.assertTrue(ChecklistEntry.objects.filter(checklist__site=c.main, title="Review requests sent: 20 this month").exists())
+
+    def test_close_out_records_progress_and_gates_billing(self):
+        from core import checklists
+        from core.models import ChecklistEntry
+        month = checklists.month_start()
+        for s in (self.main, self.shop):
+            checklists.for_month(s)
+        st = checklists.closeout_status(self.gcm, month)
+        self.assertFalse(st["ok"])
+        self.assertIn("not closed out", st["reason"])
+        ChecklistEntry.objects.filter(title="Check redirects").update(done_at=timezone.now())  # 2 of 3 = 66%
+        r = self.client.post(f"/sites/{self.shop.id}/checklist/close-out/", {"month": f"{month:%Y-%m}"}, follow=True)
+        self.assertContains(r, "won&#x27;t be billed until 75%")
+        st = checklists.closeout_status(self.gcm, month)
+        self.assertEqual((st["closed"], st["pct"], st["ok"]), (True, 66, False))
+        ChecklistEntry.objects.update(done_at=timezone.now())
+        self.assertTrue(checklists.closeout_status(self.gcm, month)["ok"])
+        page = self.client.get(f"/sites/{self.main.id}/checklist/").content.decode()
+        self.assertIn("is closed out", page)
+        self.client.post(f"/sites/{self.main.id}/checklist/close-out/", {"month": f"{month:%Y-%m}", "do": "reopen"})
+        self.assertFalse(checklists.closeout_status(self.gcm, month)["closed"])
+        self.client.force_login(User.objects.create_user("aymen", "a@test.com", "pw-12345-long"))
+        r = self.client.post(f"/sites/{self.main.id}/checklist/close-out/", {"month": f"{month:%Y-%m}"})
+        self.assertNotEqual(r.status_code, 200)
+        self.assertFalse(checklists.closeout_status(self.gcm, month)["closed"], "only staff close out months")
