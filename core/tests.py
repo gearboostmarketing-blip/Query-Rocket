@@ -862,7 +862,7 @@ class SettingsTests(Base):
         from core import conf
         self.post("crawl", crawl_interval_days="3", crawl_delay_seconds="1.5", default_max_pages="200", fix_max_per_run="10")
         self.assertEqual((conf.get("CRAWL_INTERVAL_DAYS"), conf.get("FIX_MAX_PER_RUN")), (3, 10))
-        self.assertContains(self.client.get("/"), 'value="200"')  # new-site form uses the new default
+        self.assertContains(self.client.get("/seo/"), 'value="200"')  # new-site form uses the new default
         r = self.post("email", report_email_to="a@x.com, nope", email_from="", smtp_host="", smtp_port="", smtp_user="", smtp_password="")
         self.assertContains(r, "isn&#x27;t an email address")
         self.post("email", report_email_to="a@x.com, b@x.com", email_from="QR <qr@x.com>", smtp_host="", smtp_port="",
@@ -937,9 +937,9 @@ class SettingsTests(Base):
         r = self.client.get("/ops/setup/")
         self.assertContains(r, "Background worker running")
         self.assertContains(r, "First client site added")
-        self.assertContains(self.client.get("/"), "Finish setting up Query Rocket")
+        self.assertContains(self.client.get("/seo/"), "Finish setting up Query Rocket")
         self.client.post("/ops/setup/", {"section": "hide", "hide": "1"})
-        self.assertNotContains(self.client.get("/"), "Finish setting up Query Rocket")
+        self.assertNotContains(self.client.get("/seo/"), "Finish setting up Query Rocket")
 
     def test_master_setup_is_owners_only(self):
         from core import conf
@@ -952,7 +952,7 @@ class SettingsTests(Base):
         self.client.post("/settings/", {"section": "ai", "anthropic_key": "sk-ant-sneaky", "ai_model_profile": ""})
         self.client.post("/settings/test/email/")
         self.assertNotEqual(conf.get("ANTHROPIC_API_KEY"), "sk-ant-sneaky")
-        self.assertNotContains(self.client.get("/"), "Finish setting up Query Rocket")
+        self.assertNotContains(self.client.get("/seo/"), "Finish setting up Query Rocket")
 
     def test_model_dropdowns(self):
         from core import conf
@@ -1544,7 +1544,7 @@ class RedesignTests(Base):
         self.client.login(username="chet", password="pw-12345-long")
 
     def test_dashboard_counts_are_not_multiplied(self):
-        r = self.client.get("/")
+        r = self.client.get("/seo/")
         s = r.context["sites"][0]
         self.assertEqual((s.page_total, s.critical, s.warning, s.waiting), (3, 3, 3, 1))
         self.assertEqual(r.context["summary"]["waiting"], 1)
@@ -1570,7 +1570,7 @@ class OperatorConsoleTests(Base):
         self.assertEqual(self.client.get("/ops/").status_code, 404)
         self.assertEqual(self.client.get("/ops/security/").status_code, 404)
         self.assertEqual(self.client.post("/ops/security/action/", {"do": "sign_out_everyone"}).status_code, 404)
-        self.assertNotContains(self.client.get("/"), "Server health")
+        self.assertNotContains(self.client.get("/seo/"), "Server health")
 
     def test_health_page_and_reading(self):
         from core import ops
@@ -1629,7 +1629,7 @@ class OperatorConsoleTests(Base):
         self.client.post("/ops/security/action/", {"do": "lockdown_on"})
         self.assertTrue(conf.get("AUTOPILOT_PAUSED"))
         self.assertRedirects(team.get("/"), "/login/?next=/", fetch_redirect_response=False)
-        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/seo/").status_code, 200)
         team.login(username="chet", password="pw-12345-long")
         self.assertEqual(team.get("/").status_code, 302)
 
@@ -2288,7 +2288,7 @@ class MultiDomainTests(Base):
         User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
         self.client.login(username="jared", password="pw-12345-long")
         with mock.patch("core.views.start_crawl"):
-            self.client.post("/", {"name": "Maple Blog", "url": "https://blog.godscountrymaples.test/", "max_pages": 50,
+            self.client.post("/seo/", {"name": "Maple Blog", "url": "https://blog.godscountrymaples.test/", "max_pages": 50,
                                    "client_name": "  God's Country   Maples "})
         blog = Site.objects.get(name="Maple Blog")
         self.assertEqual(blog.client, self.gcm, "an existing client is reused, not duplicated")
@@ -2305,7 +2305,7 @@ class MultiDomainTests(Base):
         self.assertEqual(self.gcm.sites.count(), 3, "main, shop and the blog stay together")
         # A new site with no client named gets a client of its own.
         with mock.patch("core.views.start_crawl"):
-            self.client.post("/", {"name": "Fulton Mower", "url": "https://fultonmower.test/", "max_pages": 50})
+            self.client.post("/seo/", {"name": "Fulton Mower", "url": "https://fultonmower.test/", "max_pages": 50})
         self.assertEqual(Site.objects.get(name="Fulton Mower").client.name, "Fulton Mower")
 
     def test_links_to_the_client_s_other_site_are_checked_against_its_crawl(self):
@@ -2392,11 +2392,11 @@ class AgencyClientTests(Base):
         self.assertIn("2 sites", home)
 
     def test_dashboard_groups_by_agency_and_client(self):
-        page = self.client.get("/").content.decode()
+        page = self.client.get("/seo/").content.decode()
         page = page[page.index('class="panel site-list"'):]
         self.assertLess(page.index("Cache Copy &amp; SEO"), page.index("God&#x27;s Country Maples"))
         self.assertIn("2 sites", page)
-        only = self.client.get(f"/?agency={self.gearboost.id}").content.decode()
+        only = self.client.get(f"/seo/?agency={self.gearboost.id}").content.decode()
         only = only[only.index('class="panel site-list"'):]
         self.assertIn("joesauto.test", only)
         self.assertNotIn("shop.godscountrymaples.test", only)
@@ -2466,16 +2466,20 @@ class AreaAccessTests(Base):
         page = self.client.get(f"/sites/{self.main.id}/").content.decode()
         self.assertNotIn(f"/sites/{self.main.id}/map/", page)
         self.assertNotIn('class="areas"', page)  # one area: no area tabs at all
-        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/seo/").status_code, 200)
         self.assertEqual(self.client.get("/account/").status_code, 200)
 
-    def test_owner_sees_area_tabs_and_local_goes_to_main_site(self):
+    def test_each_app_is_separate_and_open_in_goes_to_the_main_site(self):
         self.client.force_login(self.owner)
         page = self.client.get(f"/sites/{self.shop.id}/").content.decode()
-        bar = page[page.index('class="areas"'):]
-        bar = bar[:bar.index("</nav>")]
-        self.assertIn(">SEO<", bar)
-        self.assertIn(f'href="/sites/{self.main.id}/map/"', bar, "Local lives on the main site")
+        self.assertNotIn('class="areas"', page, "no strip of areas: each app has its own pages")
+        self.assertIn("Query Rocket", page)
+        menu = page[page.index('class="open-in"'):]
+        menu = menu[:menu.index("</details>")]
+        self.assertIn(f'href="/sites/{self.main.id}/map/"', menu, "Local lives on the main site")
+        self.assertIn("Local Rocket", menu)
+        switch = page[page.index('class="app-menu"'):page.index('class="jump"')]
+        self.assertIn("Rocket HQ", switch)
         self.assertIn("shop.godscountrymaples.test", page)  # site picker
         self.assertEqual(self.client.get(f"/sites/{self.main.id}/map/").status_code, 200)
 
@@ -2526,10 +2530,12 @@ class AreaAccessTests(Base):
 
     def test_rail_lists_each_client_once(self):
         self.client.force_login(self.owner)
-        page = self.client.get("/").content.decode()
+        page = self.client.get("/seo/").content.decode()
         rail = page[page.index('<div class="nav-label">Clients</div>'):page.index("</nav>", page.index('<div class="nav-label">Clients</div>'))]
-        self.assertEqual(rail.count('data-jump="God&#x27;s Country Maples"'), 1)
-        self.assertIn("shop.godscountrymaples.test", rail)  # in the jump search terms
+        self.assertEqual(rail.count("God&#x27;s Country Maples"), 1)
+        jump = page[page.index('class="jump-index"'):]
+        self.assertIn("shop.godscountrymaples.test", jump)  # in the jump search terms
+        self.assertIn('data-jump-area="Local"', jump)
 
     def test_new_area_apps_are_guarded_by_namespace(self):
         from types import SimpleNamespace
@@ -2652,7 +2658,7 @@ class PlansAndAreaChecklistTests(Base):
         t = PlanTemplate.objects.create(name="Local Starter", areas=["seo", "local"], seo_tier="growth",
                                         commitments=[{"id": "k1", "area": "local", "what": "Review requests sent", "count": 20, "per": "month"}])
         with mock.patch("core.views.start_crawl"):
-            self.client.post("/", {"name": "Martin Mulch", "url": "https://martinmulch.test/", "max_pages": 100, "plan": t.id})
+            self.client.post("/seo/", {"name": "Martin Mulch", "url": "https://martinmulch.test/", "max_pages": 100, "plan": t.id})
         c = Client.objects.get(name="Martin Mulch")
         self.assertEqual(c.plan.template, t)
         self.assertEqual(c.main.seo_tier, "growth")

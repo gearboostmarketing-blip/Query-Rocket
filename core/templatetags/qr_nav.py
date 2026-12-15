@@ -30,15 +30,17 @@ def sitebar(context, site):
         current = areas.checklist_area(request)
     main = site.client_main
 
-    area_tabs = []
+    from .. import workspaces
+    other_apps = []   # the same client in the person's other apps (never shown to people with one app)
     for key in shown:
-        a = areas.BY_KEY[key]
+        if key == current:
+            continue
         home = areas.AREA_HOME.get(key)
-        # Every area but SEO is about the business, so it lives on the client's main site.
         target = site.id if key == "seo" else main.id
         href = _url(home, target) if home else ""
         if href:
-            area_tabs.append({"key": key, "label": a.label, "href": href, "on": key == current})
+            a = workspaces.app(key)
+            other_apps.append({"name": a["name"], "href": href, "light": a["light"]})
 
     subtabs = []
     for name, label, staff_only, also in areas.SUBTABS.get(current, []):
@@ -55,7 +57,7 @@ def sitebar(context, site):
     sites = site.client_sites if client else [site]
     return {
         "site": site, "client": client, "sites": sites if len(sites) > 1 else [],
-        "area_tabs": area_tabs if len(area_tabs) > 1 else [],
+        "other_apps": other_apps, "show_sites": current == "seo",
         "subtabs": subtabs, "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
         "here": n, "request": request,
     }

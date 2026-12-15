@@ -3,7 +3,10 @@ from django.urls import path
 from . import views
 
 app_name = "data"
+from core import app_homes
+
 urlpatterns = [
+    path("", app_homes.data_home, name="home"),
     path("collect/", views.collect, name="collect"),
     path("sites/<int:site_id>/", views.dashboard, name="dashboard"),
     path("sites/<int:site_id>/website/", views.overview, name="overview"),

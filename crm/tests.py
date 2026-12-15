@@ -160,7 +160,8 @@ class LeadRocketTests(TestCase):
         areas.set_user_areas(tristan, ["seo"])
         self.client.force_login(tristan)
         self.assertEqual(self.client.get("/crm/today/").status_code, 403)
-        self.assertNotContains(self.client.get("/"), "/crm/today/")
+        self.assertNotContains(self.client.get("/seo/"), "Lead Rocket")
+        self.assertRedirects(self.client.get("/"), "/seo/", fetch_redirect_response=False)
 
     # ---------------------------------------------------------- calls
 

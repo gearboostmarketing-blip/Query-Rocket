@@ -84,7 +84,8 @@ class ContentTests(TestCase):
                                first=timezone.make_aware(timezone.datetime(2027, 1, 5, 10, 0)), repeat="monthly")
         r = self.client.get(f"/content/sites/{self.site.id}/calendar/?m=2027-3")
         self.assertContains(r, "Monthly content planning")
-        self.assertContains(r, "Facebook posts")
+        self.assertNotContains(r, "Facebook posts")  # social posts are planned in Post Rocket
+        self.assertContains(self.client.get(f"/social/sites/{self.site.id}/calendar/?m=2027-3"), "Facebook posts")
         it = Item.objects.filter(kind="blog").first()
         r = self.client.post(f"/content/items/{it.id}/move/", {"due": "2027-03-20"})
         it.refresh_from_db()

@@ -486,7 +486,7 @@ def invite_accept(request, token):
     """Public page behind the emailed link: the new person picks their login."""
     from django.contrib.auth import login
     if request.user.is_authenticated:
-        return redirect("dashboard")
+        return redirect("home")
     inv = invites.find(token)
     if not inv or not inv.usable:
         state = "used" if inv and inv.accepted_at else "expired" if inv else "missing"
@@ -507,7 +507,7 @@ def invite_accept(request, token):
                         detail=f"Joined from an invite ({inv.email})")
         login(request, u, backend="django.contrib.auth.backends.ModelBackend")
         messages.success(request, f"Welcome, {u.first_name or u.username}.")
-        return redirect("dashboard")
+        return redirect("home")
     return render(request, "core/invite_accept.html", {"state": "ok", "form": form, "invite": inv})
 
 

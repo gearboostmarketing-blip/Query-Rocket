@@ -1,0 +1,98 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}{{ it.title|default:"Post" }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'social:calendar' site.id %}?m={{ it.due|date:'Y-n' }}">Calendar</a> / {% if it.kind == "gbp" %}Google profile post{% else %}Social post{% endif %}</div>
+<form method="post" id="pc-form">{% csrf_token %}
+<input type="hidden" name="featured" value="{{ featured_json }}">
+<div class="writer-bar">
+  <span class="badge-soft{% if it.is_done %} good{% elif it.status == 'review' %} accent{% endif %}">{{ it.get_status_display }}</span>
+  <span class="muted small">{{ client.name }} · {{ it.due|date:"D M j" }}{% if it.updated_by %} · saved by {{ it.updated_by }}{% endif %}</span>
+  <span class="writer-bar-gap"></span>
+  <button class="btn btn-sm" type="submit" name="do" value="draft"{% if not ai_on %} disabled title="Add the Anthropic key in Master setup"{% endif %}{% if it.body %} data-confirm="Replace the text with a new AI draft?"{% endif %}>{% if it.body %}Draft again with AI{% else %}Draft with AI{% endif %}</button>
+  <button class="btn btn-sm btn-primary" type="submit" name="do" value="save">Save</button>
+</div>
+<div class="pc-grid">
+  <div class="pc-main">
+    <input class="writer-title" name="title" value="{{ it.title }}" maxlength="300" placeholder="What it's about (just for you)" style="font-size:22px">
+    <div class="field"><label for="pc-body">Post</label>
+      <textarea id="pc-body" name="body" rows="9" placeholder="Write it the way the owner would say it. One idea, one ask.">{{ it.body }}</textarea>
+      <div class="pc-counts" id="pc-counts"></div></div>
+    <div class="form-grid">
+      <div class="field"><label>Image</label><div class="pc-img" id="pc-img"></div>
+        <div class="log-form"><button type="button" class="btn btn-sm" id="pc-pick"{% if not images_ready %} disabled title="Needs the Query Rocket Connector plugin 1.6.0+ on {{ site.domain }}"{% endif %}>Choose from WordPress</button><button type="button" class="btn btn-sm btn-quiet" id="pc-clear">Remove</button></div></div>
+      <div class="field"><label>Link (optional)</label><input type="url" name="link" value="{{ it.link }}" placeholder="https://{{ site.domain }}/…"><span class="help">Facebook, LinkedIn and Google show it as a link. Instagram doesn't allow links in posts.</span></div>
+      <div class="field"><label>Type</label><select name="kind"><option value="social"{% if it.kind == "social" %} selected{% endif %}>Social post</option><option value="gbp"{% if it.kind == "gbp" %} selected{% endif %}>Google profile post</option></select></div>
+      {% if it.kind == "social" %}<div class="field"><label>Mainly for</label><select name="platform"><option value="">All of them</option><option value="facebook"{% if it.platform == "facebook" %} selected{% endif %}>Facebook</option><option value="instagram"{% if it.platform == "instagram" %} selected{% endif %}>Instagram</option><option value="linkedin"{% if it.platform == "linkedin" %} selected{% endif %}>LinkedIn</option></select></div>{% endif %}
+      <div class="field"><label>Day</label><input type="date" name="due" value="{{ it.due|date:'Y-m-d' }}"></div>
+      <div class="field"><label>Status</label><select name="status">{% for k, l in statuses %}<option value="{{ k }}"{% if it.status == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Whose</label><select name="assignee"><option value="">Anyone</option>{% for u in people %}<option value="{{ u.id }}"{% if it.assignee_id == u.id %} selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}</select></div>
+      <div class="field" style="grid-column:1/-1"><label>Brief</label><input name="brief" value="{{ it.brief }}" placeholder="Angle, offer, anything it must mention"></div>
+    </div>
+  </div>
+  <aside class="pc-side">
+    <div class="pc-tabs" role="tablist">{% if it.kind == "gbp" %}<button type="button" data-p="gbp" class="on">Google</button>{% else %}<button type="button" data-p="facebook" class="on">Facebook</button><button type="button" data-p="instagram">Instagram</button><button type="button" data-p="linkedin">LinkedIn</button>{% endif %}</div>
+    <div class="pc-prev" id="pc-prev" data-name="{{ client.name }}" data-domain="{{ site.domain }}"></div>
+    <p class="muted small">A close likeness. Each network trims, crops and styles posts its own way.</p>
+  </aside>
+</div>
+</form>
+
+<section class="panel">
+  <div class="panel-head"><h2>Publish</h2>{% if not it.is_done %}<span class="muted small">Set the status to Approved, then schedule it</span>{% endif %}</div>
+  {% for p in pubs %}<div class="call-row"><b>{{ p.account }}</b><span class="badge-soft{% if p.status == 'published' %} good{% elif p.status == 'failed' %} bad{% endif %}">{{ p.status|title }}</span><span class="muted small">{{ p.scheduled_at|date:"M j, g:i a" }}{% if p.error %} · {{ p.error|truncatechars:120 }}{% endif %}</span>{% if p.url %}<a class="small" href="{{ p.url }}" target="_blank" rel="noopener">View ↗</a>{% endif %}</div>{% endfor %}
+  {% if it.is_done and accounts %}
+  <form method="post" action="{% url 'social:queue_item' it.id %}" class="form-grid">{% csrf_token %}
+    <fieldset class="field checks" style="grid-column:1/-1"><legend>Post to</legend>{% for a in accounts %}<label class="check"><input type="checkbox" name="accounts" value="{{ a.id }}"{% if not it.platform or it.platform == a.platform or a.platform == "gbp" %} checked{% endif %}> {{ a }}</label>{% endfor %}</fieldset>
+    <div class="field"><label>When</label><input type="datetime-local" name="when" value="{{ it.due|date:'Y-m-d' }}T10:00"></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Schedule</button></div>
+  </form>
+  {% elif not accounts %}<p class="muted small">Connect {{ client.name }}'s accounts under <a href="{% url 'social:accounts' site.id %}">Accounts</a>.</p>{% endif %}
+</section>
+{{ limits|json_script:"pc-limits" }}
+<script src="{% static 'core/js/qr-media.js' %}"></script>
+<script>
+(function () {
+  const f = document.getElementById("pc-form"), body = document.getElementById("pc-body"), prev = document.getElementById("pc-prev");
+  const limits = JSON.parse(document.getElementById("pc-limits").textContent);
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let p = f.querySelector("[name=kind]").value === "gbp" ? "gbp" : "facebook";
+  const feat = () => { try { return JSON.parse(f.featured.value || "{}"); } catch (e) { return {}; } };
+  const link = () => (f.link.value || "").trim();
+  const name = prev.dataset.name, initial = name.charAt(0).toUpperCase();
+  function counts() {
+    const n = [...body.value].length, tags = (body.value.match(/#\w+/g) || []).length;
+    const parts = (p === "gbp" ? ["gbp"] : ["facebook", "instagram", "linkedin"]).map((k) => {
+      const lim = limits[k], over = n > lim, label = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", gbp: "Google" }[k];
+      return '<span class="' + (over ? "bad" : "") + '">' + label + " " + n.toLocaleString() + "/" + lim.toLocaleString() + "</span>";
+    });
+    if (p !== "gbp" && tags > 30) parts.push('<span class="bad">Instagram allows 30 hashtags (' + tags + ")</span>");
+    if (p === "instagram" && !feat().url) parts.push('<span class="bad">Instagram needs an image</span>');
+    document.getElementById("pc-counts").innerHTML = parts.join(" · ");
+  }
+  function text(t, cut) {
+    let s = esc(t).replace(/(#\w+)/g, '<span class="pc-tag">$1</span>').replace(/\n/g, "<br>");
+    if (cut && t.length > cut) s = esc(t.slice(0, cut)).replace(/\n/g, "<br>") + '… <span class="muted">more</span>';
+    return s;
+  }
+  function draw() {
+    const t = body.value, img = feat().url, l = link();
+    let h = "";
+    if (p === "facebook") h = '<div class="pv fb"><div class="pv-head"><span class="pv-av">' + initial + "</span><div><b>" + esc(name) + '</b><span>Just now · 🌐</span></div></div><div class="pv-text">' + text(t, 480) + "</div>" + (img ? '<img src="' + esc(img) + '" alt="">' : l ? '<div class="pv-link"><span>' + esc(prev.dataset.domain) + "</span><b>" + esc(l) + "</b></div>" : "") + '<div class="pv-actions">👍 Like · 💬 Comment · ↗ Share</div></div>';
+    if (p === "instagram") h = '<div class="pv ig"><div class="pv-head"><span class="pv-av">' + initial + "</span><b>" + esc(name.toLowerCase().replace(/[^a-z0-9]+/g, "")) + "</b></div>" + (img ? '<img src="' + esc(img) + '" alt="" class="sq">' : '<div class="pv-noimg">Instagram needs an image</div>') + '<div class="pv-actions">♡ 💬 ↗</div><div class="pv-text"><b>' + esc(name.toLowerCase().replace(/[^a-z0-9]+/g, "")) + "</b> " + text(t, 125) + "</div></div>";
+    if (p === "linkedin") h = '<div class="pv li"><div class="pv-head"><span class="pv-av sq">' + initial + "</span><div><b>" + esc(name) + '</b><span>Company · now</span></div></div><div class="pv-text">' + text(t, 210) + "</div>" + (img ? '<img src="' + esc(img) + '" alt="">' : l ? '<div class="pv-link"><b>' + esc(l) + "</b><span>" + esc(prev.dataset.domain) + "</span></div>" : "") + '<div class="pv-actions">Like · Comment · Repost · Send</div></div>';
+    if (p === "gbp") h = '<div class="pv gbp"><div class="pv-head"><span class="pv-av">' + initial + "</span><div><b>" + esc(name) + "</b><span>Google · just now</span></div></div>" + (img ? '<img src="' + esc(img) + '" alt="">' : "") + '<div class="pv-text">' + text(t, 300) + "</div>" + (l ? '<div class="pv-btn">Learn more</div>' : "") + "</div>";
+    prev.innerHTML = h;
+    counts();
+  }
+  document.querySelectorAll(".pc-tabs button").forEach((b) => b.onclick = () => { document.querySelectorAll(".pc-tabs button").forEach((x) => x.classList.toggle("on", x === b)); p = b.dataset.p; draw(); });
+  ["input", "change"].forEach((e) => f.addEventListener(e, draw));
+  function showImg() { const fe = feat(); document.getElementById("pc-img").innerHTML = fe.url ? '<img src="' + esc(fe.url) + '" alt="' + esc(fe.alt) + '">' : '<span class="muted small">None</span>'; draw(); }
+  const pick = document.getElementById("pc-pick");
+  if (pick) pick.onclick = async () => { const it = await QRMedia.pick({ site: "{{ site.id }}" }); if (it) { f.featured.value = JSON.stringify({ id: it.id, url: it.url, alt: it.alt }); showImg(); } };
+  document.getElementById("pc-clear").onclick = () => { f.featured.value = "{}"; showImg(); };
+  f.addEventListener("submit", (e) => { const b = e.submitter; if (b && b.dataset.confirm && !confirm(b.dataset.confirm)) e.preventDefault(); });
+  showImg();
+})();
+</script>
+{% endblock %}

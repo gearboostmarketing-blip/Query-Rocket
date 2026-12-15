@@ -34,6 +34,7 @@ class Item(models.Model):
     categories = models.JSONField(default=list, blank=True)
     tags = models.JSONField(default=list, blank=True)
     featured = models.JSONField(default=dict, blank=True)          # {"id": WordPress attachment id, "url", "alt"}
+    link = models.URLField(max_length=1000, blank=True)            # social and Google posts: where the post sends people
     wp_post_id = models.PositiveIntegerField(null=True, blank=True)
     pdf_token = models.CharField(max_length=40, blank=True)      # lead magnets: the public download link's key
     updated_at = models.DateTimeField(auto_now=True)

@@ -1,0 +1,10 @@
+{% extends "core/base.html" %}
+{% block title %}Post queue{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Post queue</h1><p class="sub">Every client's scheduled, published and failed posts.</p></div>
+  <div class="month-nav"><a class="btn btn-quiet{% if show == 'upcoming' %} on{% endif %}" href="?">Scheduled</a><a class="btn btn-quiet{% if show == 'published' %} on{% endif %}" href="?show=published">Published</a><a class="btn btn-quiet{% if show == 'failed' %} on{% endif %}" href="?show=failed">Failed{% if failed %} ({{ failed }}){% endif %}</a></div></div>
+<section class="panel">
+  {% for p in pubs %}<a class="today-row" href="{% url 'social:post' p.item_id %}"><span class="muted small" style="width:110px">{{ p.scheduled_at|date:"M j, g:i a" }}</span><span class="today-main"><b>{{ p.item|truncatechars:60 }}</b><span class="muted small">{{ p.account.client.name }} · {{ p.account }}{% if p.error %} · {{ p.error|truncatechars:90 }}{% endif %}</span></span><span class="badge-soft{% if p.status == 'published' %} good{% elif p.status == 'failed' %} bad{% endif %}">{{ p.status|title }}</span></a>
+  {% empty %}<p class="muted">Nothing here.</p>{% endfor %}
+</section>
+{% endblock %}

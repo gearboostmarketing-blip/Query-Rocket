@@ -73,9 +73,9 @@ class EditorTests(TestCase):
         self.assertContains(r, "&lt;h2&gt;Why&lt;/h2&gt;")
         self.assertContains(r, "taskItem")
 
-    def test_social_posts_keep_the_simple_form(self):
+    def test_social_posts_open_in_post_rocket(self):
         s = Item.objects.create(client=self.joe, kind="social", due=timezone.localdate())
-        self.assertTemplateUsed(self.client.get(f"/content/items/{s.id}/"), "content/item.html")
+        self.assertRedirects(self.client.get(f"/content/items/{s.id}/"), f"/social/posts/{s.id}/", fetch_redirect_response=False)
 
     # ---------------------------------------------------------------- saving, history, conflicts
 

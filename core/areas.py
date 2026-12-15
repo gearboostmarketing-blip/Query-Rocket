@@ -108,14 +108,15 @@ SUBTABS = {
         ("site_checklist", "Checklist", False, ()),
     ],
     "social": [
+        ("social:calendar", "Calendar", False, ()),
         ("social:queue", "Posts", False, ()),
         ("social:accounts", "Accounts", False, ()),
-        ("content:calendar", "Calendar", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
     "success": [
         ("success:client", "Overview", False, ()),
         ("success:talk", "Conversations", False, ()),
+        ("success:client_calendar", "Calendar", False, ()),
         ("success:snapshots", "Share an update", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
@@ -138,7 +139,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:queue", "success": "success:client"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:calendar", "success": "success:client"}
 
 
 def area_of(url_name):
@@ -149,7 +150,7 @@ def area_of(url_name):
 
 # Pages anyone signed in can open, whatever areas they have: home, account, team, settings and owner tools.
 NEUTRAL_PAGES = {
-    "dashboard", "clients", "healthz", "manifest", "service_worker", "setup", "master_setup", "settings",
+    "home", "clients", "healthz", "manifest", "service_worker", "setup", "master_setup", "settings",
     "settings_test", "user_add", "user_remove", "user_edit", "user_restore", "user_delete", "invite_send",
     "invite_action", "invite_accept", "account", "learning", "lessons_find", "lesson_action", "login", "logout",
     "ops_health", "ops_health_check", "ops_security", "ops_security_action",

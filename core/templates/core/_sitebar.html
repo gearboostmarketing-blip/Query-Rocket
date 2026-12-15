@@ -2,7 +2,7 @@
   <div class="sitebar-top">
     <span class="initial" aria-hidden="true">{{ client.name|default:site.name|first|upper }}</span>
     <b>{{ client.name|default:site.name }}</b>
-    {% if sites %}
+    {% if sites and show_sites %}
     <details class="site-pick">
       <summary>{{ site.domain }}<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4"/></svg></summary>
       <div class="site-pick-menu" role="menu">
@@ -11,13 +11,8 @@
     </details>
     {% else %}<span class="muted">{{ site.domain }}</span>{% endif %}
     <a class="muted visit" href="{{ site.url }}" target="_blank" rel="noopener" title="Open the site">↗</a>
-    {% if client and request.user.is_staff %}<a class="plan-link muted" href="{% url 'client_plan' client.id %}">Plan</a>{% endif %}
+    {% if other_apps %}<details class="open-in"><summary>Open in ▾</summary><div class="open-in-menu">{% for a in other_apps %}<a href="{{ a.href }}" style="--app:{{ a.light }}"><i></i>{{ a.name }}</a>{% endfor %}</div></details>{% endif %}
   </div>
-  {% if area_tabs %}
-  <nav class="areas" aria-label="Areas">
-    {% for a in area_tabs %}<a href="{{ a.href }}" class="{% if a.on %}on{% endif %}"{% if a.on %} aria-current="page"{% endif %}>{{ a.label }}</a>{% endfor %}
-  </nav>
-  {% endif %}
   {% if subtabs|length > 1 %}
   <nav class="tabs" aria-label="{{ site.name }}">
     {% for t in subtabs %}<a href="{{ t.href }}" class="{% if t.on %}on{% endif %}">{{ t.label }}{% if t.name == 'site_fixes' and waiting %} <span class="hot">{{ waiting }}</span>{% endif %}</a>{% endfor %}

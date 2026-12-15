@@ -15,7 +15,7 @@ from django.views.decorators.http import require_POST
 from core import ai, connector, wp_images
 from core.models import Client, Site
 
-from . import editing, html, md, pdf, slots, writer
+from . import calendars, editing, html, md, pdf, slots, writer
 from .models import Item, Meeting, Revision
 from .templates_lib import TEMPLATES, for_kind
 
@@ -65,8 +65,8 @@ def meeting_dates(meeting, start, end):
 
 @login_required
 def calendar_view(request, site_id=None):
-    month = _month(request)
-    last = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+    """Copy Rocket's calendar: blog posts, pages, lead magnets, scripts and emails to write. Social posts live in Post Rocket."""
+    month = calendars.month_of(request)
     site = client = None
     if site_id:
         site, client = _client(site_id)
@@ -75,36 +75,15 @@ def calendar_view(request, site_id=None):
             slots.sync_client(client, [month])
     else:
         clients = [c for c in Client.objects.all() if "content" in (c.areas or [])]
-    items = list(Item.objects.filter(client__in=clients, due__gte=month, due__lte=last).select_related("client", "assignee"))
-    for i in items:
-        i.late = i.due < timezone.localdate() and not i.is_done
-    if request.GET.get("mine") == "1":
-        items = [i for i in items if i.assignee_id in (None, request.user.id)]
-    meets = []
-    for mt in Meeting.objects.filter(client__in=clients, active=True).select_related("client"):
-        meets += [(d, mt) for d in meeting_dates(mt, month, last)]
-    # Weeks of the month, Monday first.
-    start = month - timedelta(days=month.weekday())
-    weeks, d = [], start
-    today = timezone.localdate()
-    while d <= last or d.weekday() != 0:
-        if d.weekday() == 0:
-            weeks.append([])
-        weeks[-1].append({"date": d, "in": d.month == month.month, "today": d == today,
-                          "items": [i for i in items if i.due == d], "meetings": [(t, m) for t, m in meets if timezone.localtime(t).date() == d]})
-        d += timedelta(days=1)
-        if d > last and d.weekday() == 0:
-            break
+    cal = calendars.build(request, clients, calendars.CONTENT_KINDS, month)
     progress = []
     if client:
-        for cid, (done, total, what) in slots.progress(client, month).items():
+        kinds = dict(Item.KINDS)
+        for cid, (done, total, what) in slots.progress(client, month, kinds=calendars.CONTENT_KINDS).items():
             progress.append({"what": what, "done": done, "total": total, "pct": round(100 * done / total) if total else 0})
-    late = sum(1 for i in items if i.due < today and not i.is_done)
-    prev = (month - timedelta(days=1)).replace(day=1)
-    nxt = (last + timedelta(days=1))
     return render(request, "content/calendar.html", {
-        "site": site, "client": client, "all": not site_id, "month": month, "weeks": weeks, "prev": prev, "next": nxt,
-        "progress": progress, "late": late, "kinds": Item.KINDS, "kind_class": KIND_CLASS,
+        "site": site, "client": client, "all": not site_id, "progress": progress, "kind_class": KIND_CLASS,
+        "new_url": reverse("content:new", args=[site.id]) if site else "", "app_label": "writing", **cal,
     })
 
 
@@ -125,7 +104,7 @@ def move(request, item_id):
 @require_POST
 def new_item(request, site_id):
     site, client = _client(site_id)
-    kind = request.POST.get("kind") if request.POST.get("kind") in dict(Item.KINDS) else Item.BLOG
+    kind = request.POST.get("kind") if request.POST.get("kind") in calendars.CONTENT_KINDS else Item.BLOG
     try:
         due = date.fromisoformat(request.POST.get("due", ""))
     except ValueError:
@@ -138,6 +117,8 @@ def new_item(request, site_id):
 @login_required
 def item(request, item_id):
     it = get_object_or_404(Item.objects.select_related("client", "assignee"), id=item_id)
+    if it.kind in calendars.SOCIAL_KINDS:
+        return redirect("social:post", item_id=it.id)  # social and Google posts are written in Post Rocket
     client = it.client
     site = client.main
     rich = editing.is_rich(it)
@@ -215,10 +196,11 @@ def item(request, item_id):
             slots.tick_checklist(client, it.due.replace(day=1))
         return redirect("content:item", item_id=it.id)
     ctx = {
-        "site": site, "client": client, "it": it, "templates": for_kind(it.kind), "kinds": Item.KINDS, "statuses": Item.STATUSES,
+        "site": site, "client": client, "it": it, "templates": for_kind(it.kind), "kinds": [(k, l) for k, l in Item.KINDS if k in calendars.CONTENT_KINDS],
+        "statuses": Item.STATUSES,
         "people": User.objects.filter(is_active=True).order_by("first_name", "username"),
         "pdf_url": request.build_absolute_uri(reverse("pub:magnet", args=[it.pdf_token])) if it.pdf_token else "",
-        "can_wp": it.kind in (Item.BLOG, Item.PAGE), "version": editing.version(it), **_publishing(it),
+        "can_wp": it.kind in (Item.BLOG, Item.PAGE), "version": editing.version(it),
     }
     if rich:
         ctx.update({"body_html": editing.body_html(it), "wp_ready": bool(site and getattr(site, "connector", None)) and connector._plugin_at_least(site, WP_MIN),
@@ -266,23 +248,6 @@ def rewrite(request, item_id):
         return JsonResponse({"text": editing.rewrite(it, action, text)})
     except Exception as exc:
         return JsonResponse({"error": ai.explain_error(exc)}, status=502)
-
-
-def _publishing(it):
-    """The accounts a social or Google profile post can go to, and where it's already scheduled."""
-    if it.kind not in (Item.SOCIAL, Item.GBP) or "social" not in (it.client.areas or []):
-        return {}
-    try:
-        from social import publish
-        from social.models import Account
-    except ImportError:
-        return {}
-    publish.gbp_account(it.client)
-    wanted = ["gbp"] if it.kind == Item.GBP else ["facebook", "instagram", "linkedin"]
-    accts = list(Account.objects.filter(client=it.client, platform__in=wanted))
-    if it.platform:
-        accts = [a for a in accts if a.platform == it.platform] or accts
-    return {"pub_accounts": accts, "pubs": list(it.publications.select_related("account"))}
 
 
 @login_required

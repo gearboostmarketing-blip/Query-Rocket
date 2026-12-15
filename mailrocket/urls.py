@@ -3,7 +3,10 @@ from django.urls import path
 from . import views
 
 app_name = "email"
+from core import app_homes
+
 urlpatterns = [
+    path("", app_homes.email_home, name="all"),
     path("sites/<int:site_id>/", views.home, name="home"),
     path("sites/<int:site_id>/setup/", views.setup, name="setup"),
     path("sites/<int:site_id>/subscribers/", views.subscribers, name="subscribers"),

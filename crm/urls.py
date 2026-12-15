@@ -3,7 +3,10 @@ from django.urls import path
 from . import views, webhooks
 
 app_name = "crm"
+from core import app_homes
+
 urlpatterns = [
+    path("", app_homes.crm_home, name="home"),
     path("today/", views.today, name="today_all"),
     path("sites/<int:site_id>/today/", views.today, name="today"),
     path("sites/<int:site_id>/pipeline/", views.pipeline, name="pipeline"),

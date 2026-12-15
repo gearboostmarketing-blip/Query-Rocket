@@ -538,6 +538,7 @@ class AppSettings(models.Model):
     lessons_check_summary = models.CharField(max_length=300, blank=True)
     # Areas switched on for this server, once deployed (see areas.py).
     areas_live = models.JSONField(default=default_live, blank=True)
+    scorecard = models.JSONField(default=dict, blank=True)  # the owner's targets: {kpi key: number}
     # Stripe, for billing (billing app). Test keys (sk_test_...) work too and are labelled on the Billing page.
     stripe_key_enc = models.TextField(blank=True)
     stripe_webhook_secret_enc = models.TextField(blank=True)
