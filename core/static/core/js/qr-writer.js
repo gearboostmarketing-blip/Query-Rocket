@@ -127,6 +127,7 @@
     document.getElementById("serp-title").textContent = cut(seoTitle || "Your title shows here", 60);
     const html = ed.getHTML();
     const tmp = document.createElement("div"); tmp.innerHTML = html.replace(/<\/(p|h\d|li|td|th|figcaption|blockquote)>/g, " $&");
+    if (window.QRBrief) window.QRBrief.update((tmp.textContent || "").replace(/\s+/g, " "), hs);
     document.getElementById("serp-desc").textContent = cut(desc || (tmp.textContent || "").replace(/\s+/g, " ").trim() || "Your meta description shows here.", 158);
     let featured = {};
     try { featured = JSON.parse(featuredInput.value || "{}"); } catch (e) { featured = {}; }

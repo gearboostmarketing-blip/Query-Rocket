@@ -82,3 +82,21 @@ class Revision(models.Model):
 
     class Meta:
         ordering = ["-at", "-id"]
+
+
+class Brief(models.Model):
+    """What the pages already ranking for a keyword cover: length, headings, the words and phrases they share, and the
+    questions people ask. Built on request (it costs a search), kept with the piece of writing."""
+    QUEUED, RUNNING, READY, FAILED = "queued", "running", "ready", "failed"
+    item = models.OneToOneField(Item, on_delete=models.CASCADE, related_name="serp_brief")
+    keyword = models.CharField(max_length=120)
+    location = models.CharField(max_length=120, blank=True)
+    status = models.CharField(max_length=8, default=QUEUED)
+    error = models.CharField(max_length=300, blank=True)
+    results = models.JSONField(default=list, blank=True)     # [{"pos", "url", "title", "words", "headings": [[level, text]], "ok"}]
+    terms = models.JSONField(default=list, blank=True)       # [{"term", "pages", "low", "high"}]
+    questions = models.JSONField(default=list, blank=True)
+    related = models.JSONField(default=list, blank=True)
+    words = models.JSONField(default=dict, blank=True)       # {"low", "median", "high"}
+    made_at = models.DateTimeField(null=True, blank=True)
+    made_by = models.CharField(max_length=150, blank=True)
