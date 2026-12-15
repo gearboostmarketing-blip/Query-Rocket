@@ -692,6 +692,32 @@ On a client's pages, the bar at the top shows the client, a site picker (for cli
 
 **Setting up Stripe** (once): in Stripe, **Developers → API keys**, copy the secret key (start with the test key, `sk_test_…`). In **Developers → Webhooks**, add the endpoint shown on **Prices & setup** and pick the invoice events listed there, then copy its signing secret (`whsec_…`). Paste both into **Prices & setup → Stripe**. Test mode shows a yellow banner on the Billing page.
 
+### 13b-2. AIEO and agent readiness (SEO → AIEO)
+
+**AIEO** means getting the business named and cited when people ask ChatGPT, Perplexity, Gemini and Claude. Each client's main site has an **AIEO** tab next to AI visibility:
+
+- **AIEO score** (0–100) from the latest AI visibility scan: named in answers (half), site cited (30%), named early (20%), with the previous score beside it.
+- **What to do next:** after every scan, Query Rocket turns what it found into actions:
+  - the sources AI trusted instead ("Get Joe's Auto onto yelp.com"),
+  - wrong facts it repeats,
+  - questions where the business is never named ("Answer on the site: …"),
+  - AI search engines blocked by robots.txt,
+  - Bing Places and Apple Business Connect listings.
+
+  **Add to checklist** puts one on this month's SEO checklist; **Not for us** hides it. Repeats make an action stronger instead of duplicating it.
+- **Sources AI trusted instead** and **Named instead** show where competitors win.
+- **Can AI agents use the site?** **Check now** reads the homepage, contact page and main service or product pages for what AI agents need:
+  - AI search engines allowed,
+  - business schema,
+  - phone, hours and prices as text,
+  - labelled form fields and email/phone autocomplete,
+  - no CAPTCHA puzzles on simple enquiries,
+  - real buttons,
+  - llms.txt.
+
+  Each miss says how to fix it.
+- **Agent test runs:** add jobs a customer's AI agent might try ("Request a quote for a 12×16 deck", "Add a half gallon of syrup to the cart"), then **Run them**. An AI agent tries each on the live site in a hidden browser and reports done, or exactly where it got stuck, with every step. It never sends anything: when it presses send, Query Rocket stops it and counts that as success. It never leaves the client's own sites. Uses the Anthropic key; roughly a few cents per job.
+
 ### 13c. Data (first-party visitor data)
 
 Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.
@@ -920,7 +946,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing data crm
+docker compose exec web python manage.py test core billing data crm aieo
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).

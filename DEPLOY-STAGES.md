@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing data crm  # should end with "OK"
+docker compose exec web python manage.py test core billing data crm aieo   # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
