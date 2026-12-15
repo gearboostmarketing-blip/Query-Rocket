@@ -33,7 +33,7 @@
       if (n > 0) used += n >= t.low ? 1 : 0.5;
       return '<span class="b-term b-' + state + '" title="Top pages use it ' + t.low + "–" + t.high + " times (" + t.pages + ' of them)">' + esc(t.term) + " <b>" + n + "/" + t.low + (t.high > t.low ? "–" + t.high : "") + "</b></span>";
     }).join("") || '<p class="muted small">Not enough in common between the top pages to suggest words.</p>';
-    $("b-tcount").textContent = brief.terms.length ? Math.round(used) + " of " + brief.terms.length + " used" : "";
+    $("b-tcount").textContent = brief.terms.length ? "You use " + Math.round(used) + " of " + brief.terms.length + ". Hover a word for how often top pages use it." : "";
     const headText = lastHeads.map((h) => (h.text || "").toLowerCase()).join(" ") + " " + text;
     $("b-qs").innerHTML = brief.questions.map((q) => {
       const key = q.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter((x) => x.length > 3);

@@ -1377,3 +1377,6 @@ body.portal { background: var(--bg); }
 .b-qs { padding-left: 18px; margin: 0; } .b-qs li.b-hit { color: var(--good); } .b-qs li.b-hit::marker { content: "✓ "; }
 .b-res { border-top: 1px solid var(--border); padding: 5px 0; } .b-res ul { margin: 4px 0 0; padding-left: 16px; } .b-res .lv3 { margin-left: 12px; color: var(--muted); }
 .b-skip summary a { color: var(--muted); }
+.wf-body select, .wf-body input[type=number] { width: auto; }
+/* The hidden attribute always wins over a component's display rule. */
+[hidden] { display: none !important; }

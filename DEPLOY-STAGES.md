@@ -120,6 +120,19 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 8. Review requests are never automatic. **Local Rocket → a client → Review requests** lists won jobs not asked yet; a marketer presses Email or Text, or the business does it from its own login. To show Google reviews on the client's website, tick *Show Google reviews*, then put `[query_rocket_reviews]` on any page (needs plugin 1.6.0).
 9. Monthly client reports: **Data Rocket → a client → Client reports**. Choose sections, numbers and who gets it. A draft for last month is made at 6:20 on the day you set; it waits there until someone adds a note and presses Send. Celery beat must be running for drafts (it already runs the other schedules).
 
+## Stage 12 specifically (forms, chat, booking, follow-ups, listings, briefs)
+
+1. Upload the Query Rocket Connector plugin **1.7.0** to client WordPress sites. It adds the site script (forms, chat, booking), the `[query_rocket_form id="…"]` and `[query_rocket_booking]` shortcodes, and the business-details schema for Listings. Sites without WordPress paste the snippet from **Lead Rocket → a client → On the website**.
+2. Celery beat now also runs follow-ups every minute and booking reminders every 10 minutes (nothing to set up beyond beat running).
+3. Automations are all **off** until someone with settings access turns each one on. Text steps need the client's registered texting; email steps need a Mail Rocket sending domain (or the agency mail in Settings → Email).
+4. Email auto-replies, and replies that stop follow-ups, need a **replies domain** (optional but recommended):
+   - In Amazon SES (same region as sending), verify a subdomain such as `replies.gearboostmarketing.com` and add its MX record: `10 inbound-smtp.<region>.amazonaws.com`.
+   - Create an SNS topic, subscribe `https://<your domain>/crm/ses/inbound/` to it (it confirms itself).
+   - Add an SES receipt rule for that subdomain with one action: **SNS**, that topic, encoding **UTF-8**.
+   - Put the subdomain in **Settings → Email → Replies domain**.
+5. Copy Rocket briefs search Google through **Serper.dev** (about $1 per 1,000 searches): add the key in **Settings → Google Maps & search**. Without a key, writers paste the top results' links instead.
+6. Listings: fill in **Local Rocket → a client → Listings → The right details** once, add the links to each directory listing, then press **Check all listings**. *Send to Google* needs the Google profile linked; *Send to website* needs plugin 1.7.0.
+
 ## If a stage misbehaves
 
 Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For
