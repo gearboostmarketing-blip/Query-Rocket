@@ -158,9 +158,13 @@ PLUGIN_13 = "1.3.0"
 
 
 def _plugin_at_least(site, version):
+    """True when the site's plugin is connected and at least this version. Sites with no plugin are simply False."""
     from packaging.version import InvalidVersion, Version
+    conn = getattr(site, "connector", None) if site else None
+    if conn is None:
+        return False
     try:
-        return Version(site.connector.plugin_version or "0") >= Version(version)
+        return Version(conn.plugin_version or "0") >= Version(version)
     except InvalidVersion:
         return False
 

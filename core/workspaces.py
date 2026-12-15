@@ -91,8 +91,10 @@ def for_user(request, live, mine):
 
 def apps_for(user, live, spaces):
     out = [dict(app(w["key"]), href=w["href"]) for w in spaces]
-    if user.is_staff:
+    if user.is_superuser:
         out.insert(0, dict(app("hq"), href=_url("home")))
+    elif user.is_staff:  # teammates who manage clients and the team, without the owner's scorecard
+        out.insert(0, dict(app("hq"), name="Rocket HQ", about="Clients and team", href=_url("clients")))
     return out
 
 
