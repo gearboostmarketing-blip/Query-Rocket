@@ -13,7 +13,11 @@ def publish(pub):
         pub.status, pub.error = Publication.FAILED, "Not approved, so not published."
         pub.save(update_fields=["status", "error"])
         return False
-    text = platforms.plain(item.body or item.title)
+    if item.body_format == "html":
+        from content import html as content_html
+        text = content_html.text_of(item.body) or item.title
+    else:
+        text = platforms.plain(item.body or item.title)
     pub.attempts += 1
     try:
         if acct.platform == "facebook":

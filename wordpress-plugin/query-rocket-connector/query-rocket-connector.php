@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.5.0
+ * Version: 1.6.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.5.0');
+define('QR_VERSION', '1.6.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -695,6 +695,9 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/fetch', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_fetch'));
     register_rest_route(QR_NS, '/collect-config', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_collect_config'));
     register_rest_route(QR_NS, '/draft', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_draft'));
+    register_rest_route(QR_NS, '/media', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_list'));
+    register_rest_route(QR_NS, '/media-upload', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_upload'));
+    register_rest_route(QR_NS, '/media-alt', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_alt'));
     // Public: the visitor's browser sends events here, on this site's own domain (first-party).
     register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
@@ -712,6 +715,28 @@ function qr_rest_status() {
 }
 
 /** Content from Query Rocket arrives as a draft post: a person reviews and publishes it in WordPress. Never published here. */
+function qr_term_ids($names, $taxonomy) {
+    $ids = array();
+    foreach (array_slice((array) $names, 0, 20) as $name) {
+        $name = sanitize_text_field((string) $name);
+        if ($name === '') {
+            continue;
+        }
+        $term = get_term_by('name', $name, $taxonomy);
+        if (!$term) {
+            $made = wp_insert_term($name, $taxonomy);
+            if (is_wp_error($made)) {
+                continue;
+            }
+            $ids[] = intval($made['term_id']);
+        } else {
+            $ids[] = intval($term->term_id);
+        }
+    }
+    return $ids;
+}
+
+/* A draft from Query Rocket's editor. Always a draft: a person publishes it in WordPress. */
 function qr_rest_draft(WP_REST_Request $request) {
     $p = $request->get_json_params();
     $title = isset($p['title']) ? sanitize_text_field($p['title']) : '';
@@ -720,18 +745,133 @@ function qr_rest_draft(WP_REST_Request $request) {
         return new WP_Error('qr_draft', 'A title and content are needed.', array('status' => 400));
     }
     $type = isset($p['type']) && $p['type'] === 'page' ? 'page' : 'post';
+    $fields = array('post_title' => $title, 'post_content' => $html);
+    if (!empty($p['slug'])) {
+        $fields['post_name'] = sanitize_title($p['slug']);
+    }
+    if (isset($p['excerpt'])) {
+        $fields['post_excerpt'] = sanitize_textarea_field($p['excerpt']);
+    }
     $existing = isset($p['post_id']) ? intval($p['post_id']) : 0;
     if ($existing && ($old = get_post($existing)) && $old->post_status === 'draft' && get_post_meta($existing, '_qr_draft', true)) {
-        wp_update_post(array('ID' => $existing, 'post_title' => $title, 'post_content' => $html));
-        $id = $existing;
+        $fields['ID'] = $existing;
+        $id = wp_update_post($fields, true);
     } else {
-        $id = wp_insert_post(array('post_title' => $title, 'post_content' => $html, 'post_status' => 'draft', 'post_type' => $type), true);
-        if (is_wp_error($id)) {
-            return $id;
+        $fields['post_status'] = 'draft';
+        $fields['post_type'] = $type;
+        $id = wp_insert_post($fields, true);
+        if (!is_wp_error($id)) {
+            update_post_meta($id, '_qr_draft', 1);
         }
-        update_post_meta($id, '_qr_draft', 1);
     }
-    return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'), 'preview_url' => get_preview_post_link($id));
+    if (is_wp_error($id)) {
+        return $id;
+    }
+    if ($type === 'post') {
+        if (isset($p['categories'])) {
+            $cats = qr_term_ids($p['categories'], 'category');
+            if ($cats) {
+                wp_set_post_categories($id, $cats);
+            }
+        }
+        if (isset($p['tags'])) {
+            wp_set_post_tags($id, array_map('sanitize_text_field', array_slice((array) $p['tags'], 0, 30)));
+        }
+    }
+    if (!empty($p['featured_id'])) {
+        $fid = intval($p['featured_id']);
+        if (get_post_type($fid) === 'attachment' && wp_attachment_is_image($fid)) {
+            set_post_thumbnail($id, $fid);
+        }
+    }
+    foreach (array('meta_title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus') as $key => $field) {
+        if (isset($p[$key]) && $p[$key] !== '') {
+            qr_set_field('post:' . $id, $field, sanitize_text_field($p[$key]));
+        }
+    }
+    return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'),
+                 'preview_url' => get_preview_post_link($id), 'seo_plugin' => qr_seo_plugin());
+}
+
+/* ------------------------------------------------------------------ media library (Query Rocket's image picker) */
+
+function qr_media_item($id) {
+    $id = intval($id);
+    $meta = wp_get_attachment_metadata($id);
+    $thumb = wp_get_attachment_image_src($id, 'medium');
+    $file = get_attached_file($id);
+    return array(
+        'id' => $id,
+        'url' => wp_get_attachment_url($id),
+        'thumb' => $thumb ? $thumb[0] : wp_get_attachment_url($id),
+        'title' => get_the_title($id),
+        'alt' => (string) get_post_meta($id, '_wp_attachment_image_alt', true),
+        'width' => isset($meta['width']) ? intval($meta['width']) : 0,
+        'height' => isset($meta['height']) ? intval($meta['height']) : 0,
+        'mime' => get_post_mime_type($id),
+        'bytes' => ($file && file_exists($file)) ? filesize($file) : 0,
+        'date' => get_post_time('c', true, $id),
+    );
+}
+
+function qr_rest_media_list(WP_REST_Request $request) {
+    $per = max(1, min(80, intval($request->get_param('per_page') ?: 40)));
+    $page = max(1, intval($request->get_param('page') ?: 1));
+    $args = array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_mime_type' => 'image',
+                  'posts_per_page' => $per, 'paged' => $page, 'orderby' => 'date', 'order' => 'DESC', 'fields' => 'ids');
+    $search = sanitize_text_field((string) $request->get_param('search'));
+    if ($search !== '') {
+        $args['s'] = $search;
+    }
+    $q = new WP_Query($args);
+    return array('items' => array_map('qr_media_item', $q->posts), 'total' => intval($q->found_posts), 'pages' => intval($q->max_num_pages));
+}
+
+function qr_rest_media_upload(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $name = sanitize_file_name(isset($p['filename']) ? $p['filename'] : 'image.jpg');
+    $data = isset($p['data']) ? base64_decode((string) $p['data'], true) : false;
+    if (!$data || strlen($data) > 12 * 1024 * 1024) {
+        return new WP_Error('qr_media', 'The image is missing or too large.', array('status' => 400));
+    }
+    if (!current_user_can('upload_files')) {
+        // The request is signed by Query Rocket; uploads are attributed to the first administrator.
+        $admins = get_users(array('role' => 'administrator', 'number' => 1, 'fields' => 'ID'));
+        if ($admins) {
+            wp_set_current_user(intval($admins[0]));
+        }
+    }
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    $tmp = wp_tempnam($name);
+    file_put_contents($tmp, $data);
+    $check = wp_check_filetype_and_ext($tmp, $name);
+    if (empty($check['type']) || strpos($check['type'], 'image/') !== 0 || $check['type'] === 'image/svg+xml') {
+        @unlink($tmp);
+        return new WP_Error('qr_media', 'Only JPG, PNG, WebP and GIF images can be uploaded.', array('status' => 400));
+    }
+    if (!empty($check['proper_filename'])) {
+        $name = $check['proper_filename'];
+    }
+    $id = media_handle_sideload(array('name' => $name, 'tmp_name' => $tmp), 0, isset($p['title']) ? sanitize_text_field($p['title']) : null);
+    if (is_wp_error($id)) {
+        @unlink($tmp);
+        return $id;
+    }
+    if (!empty($p['alt'])) {
+        update_post_meta($id, '_wp_attachment_image_alt', sanitize_text_field($p['alt']));
+    }
+    return qr_media_item($id);
+}
+
+function qr_rest_media_alt(WP_REST_Request $request) {
+    $id = intval($request->get_param('id'));
+    if (get_post_type($id) !== 'attachment') {
+        return new WP_Error('qr_media', 'That image is gone.', array('status' => 404));
+    }
+    update_post_meta($id, '_wp_attachment_image_alt', sanitize_text_field((string) $request->get_param('alt')));
+    return qr_media_item($id);
 }
 
 function qr_page_info($url) {

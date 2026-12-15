@@ -158,7 +158,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub", "unsub", "snap", "images"}
 
 
 def user_keys(user):

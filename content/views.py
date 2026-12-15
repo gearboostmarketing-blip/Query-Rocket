@@ -1,21 +1,22 @@
 import calendar
+import json
 import secrets
 from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from core import ai, connector
+from core import ai, connector, wp_images
 from core.models import Client, Site
 
-from . import md, pdf, slots, writer
-from .models import Item, Meeting
+from . import editing, html, md, pdf, slots, writer
+from .models import Item, Meeting, Revision
 from .templates_lib import TEMPLATES, for_kind
 
 WP_MIN = "1.5.0"
@@ -139,12 +140,20 @@ def item(request, item_id):
     it = get_object_or_404(Item.objects.select_related("client", "assignee"), id=item_id)
     client = it.client
     site = client.main
+    rich = editing.is_rich(it)
     if request.method == "POST":
         do = request.POST.get("do", "save")
         before = it.status
-        it.title = request.POST.get("title", it.title).strip()[:300]
+        user = request.user
+        if editing.stale(it, request.POST.get("version"), user):
+            # Someone else saved while this person was editing: keep both, overwrite nothing.
+            editing.snapshot(it, "Your copy (someone else saved first)", user, title=request.POST.get("title", it.title),
+                             body=html.sanitize(request.POST.get("body", "")) if rich else request.POST.get("body", ""))
+            messages.error(request, f"{it.updated_by} saved this while you were editing. Their version is shown; yours is in History "
+                                    "as “Your copy”, ready to restore or copy from.")
+            return redirect("content:item", item_id=it.id)
+        changed = editing.apply_fields(it, request.POST)
         it.brief = request.POST.get("brief", it.brief)
-        it.body = request.POST.get("body", it.body)
         if request.POST.get("template", it.template) in TEMPLATES or request.POST.get("template") == "":
             it.template = request.POST.get("template", it.template)
         if request.POST.get("kind") in dict(Item.KINDS):
@@ -165,26 +174,31 @@ def item(request, item_id):
             else:
                 try:
                     title, body = writer.draft(it)
-                    it.title, it.body = it.title or title, body
+                    if it.body.strip():
+                        editing.snapshot(it, "Before AI draft", user)
+                    it.title = it.title or title
+                    if rich:
+                        it.body, it.body_format = html.sanitize(html.from_markdown(body)), "html"
+                    else:
+                        it.body = body
+                    changed = True
                     if it.status == Item.IDEA:
                         it.status = Item.DRAFT
                     messages.success(request, "Drafted. Read it through, fill any [ADD: …] gaps, then mark it ready for review.")
                 except Exception as exc:
                     messages.error(request, ai.explain_error(exc))
         elif do == "wordpress":
-            target = site
-            if not connector._plugin_at_least(target, WP_MIN):
-                messages.error(request, f"Update the Query Rocket Connector plugin to {WP_MIN} or newer on {target.domain}.")
+            if not site or not connector._plugin_at_least(site, WP_MIN):
+                messages.error(request, f"Update the Query Rocket Connector plugin to {WP_MIN} or newer on {site.domain if site else 'the site'}.")
             elif not it.body.strip():
                 messages.error(request, "Write it first.")
             else:
                 try:
-                    r = connector.call(target, "POST", "/draft", {"title": it.title or "Draft", "html": md.to_html(it.body),
-                                                                  "type": "page" if it.kind == Item.PAGE else "post",
-                                                                  "post_id": it.wp_post_id or 0}, timeout=30)
+                    r = connector.call(site, "POST", "/draft", editing.wordpress_payload(it), timeout=45)
                     it.wp_post_id = r.get("post_id")
                     it.published_url = r.get("edit_url", "")[:1000]
-                    messages.success(request, "Saved as a draft in WordPress. Review and publish it there.")
+                    messages.success(request, "Saved as a draft in WordPress" + (" with its SEO title, description and keyword" if it.meta_title or it.meta_description else "")
+                                     + ". Review and publish it there.")
                 except connector.ConnectorError as exc:
                     messages.error(request, str(exc))
         elif do == "pdf":
@@ -193,17 +207,65 @@ def item(request, item_id):
             else:
                 it.pdf_token = it.pdf_token or secrets.token_urlsafe(18)
                 messages.success(request, "The PDF link is ready. It shows the latest approved text.")
-        it.updated_by = request.user.get_username()
+        it.updated_by = user.get_username()
         it.save()
+        if changed:
+            editing.snapshot(it, "AI draft" if do == "draft" else "Saved", user)
         if it.status != before or do in ("draft",):
             slots.tick_checklist(client, it.due.replace(day=1))
         return redirect("content:item", item_id=it.id)
-    return render(request, "content/item.html", {
+    ctx = {
         "site": site, "client": client, "it": it, "templates": for_kind(it.kind), "kinds": Item.KINDS, "statuses": Item.STATUSES,
         "people": User.objects.filter(is_active=True).order_by("first_name", "username"),
         "pdf_url": request.build_absolute_uri(reverse("pub:magnet", args=[it.pdf_token])) if it.pdf_token else "",
-        "can_wp": it.kind in (Item.BLOG, Item.PAGE), **_publishing(it),
-    })
+        "can_wp": it.kind in (Item.BLOG, Item.PAGE), "version": editing.version(it), **_publishing(it),
+    }
+    if rich:
+        ctx.update({"body_html": editing.body_html(it), "wp_ready": bool(site and getattr(site, "connector", None)) and connector._plugin_at_least(site, WP_MIN),
+                    "images_ready": bool(site) and wp_images.ready(site), "ai_on": ai.ai_enabled(),
+                    "revisions": it.revisions.all()[:40], "featured_json": json.dumps(it.featured or {})})
+        return render(request, "content/editor.html", ctx)
+    return render(request, "content/item.html", ctx)
+
+
+@login_required
+@require_POST
+def autosave(request, item_id):
+    it = get_object_or_404(Item, id=item_id)
+    if editing.stale(it, request.POST.get("version"), request.user):
+        return JsonResponse({"conflict": True, "by": it.updated_by, "at": timezone.localtime(it.updated_at).strftime("%-I:%M %p")}, status=409)
+    if editing.apply_fields(it, request.POST) or any(f in request.POST for f in ("slug", "excerpt", "meta_title", "meta_description", "focus_keyword", "categories", "tags", "featured")):
+        it.updated_by = request.user.get_username()
+        it.save()
+        editing.snapshot(it, "Autosave", request.user, merge_autosave=True)
+    return JsonResponse({"ok": True, "version": editing.version(it), "saved_at": timezone.localtime(it.updated_at).strftime("%-I:%M %p")})
+
+
+@login_required
+def revisions(request, item_id):
+    it = get_object_or_404(Item, id=item_id)
+    rid = request.GET.get("id")
+    if rid:
+        r = get_object_or_404(Revision, id=rid, item=it)
+        body = r.body if r.body_format == "html" else html.from_markdown(r.body)
+        return JsonResponse({"id": r.id, "title": r.title, "body": body, "at": timezone.localtime(r.at).strftime("%b %-d, %-I:%M %p"), "by": r.by})
+    return JsonResponse({"revisions": [{"id": r.id, "note": r.note, "by": r.by, "words": r.words,
+                                        "at": timezone.localtime(r.at).strftime("%b %-d, %-I:%M %p")} for r in it.revisions.all()[:100]]})
+
+
+@login_required
+@require_POST
+def rewrite(request, item_id):
+    it = get_object_or_404(Item.objects.select_related("client"), id=item_id)
+    action, text = request.POST.get("action", ""), request.POST.get("text", "")
+    if action not in editing.REWRITE or not text.strip():
+        return JsonResponse({"error": "Select some text first."}, status=400)
+    if not ai.ai_enabled():
+        return JsonResponse({"error": "Add the Anthropic key in Master setup first."}, status=400)
+    try:
+        return JsonResponse({"text": editing.rewrite(it, action, text)})
+    except Exception as exc:
+        return JsonResponse({"error": ai.explain_error(exc)}, status=502)
 
 
 def _publishing(it):
@@ -257,7 +319,7 @@ def magnet(request, token):
     if not it or not it.is_done:
         raise Http404
     main = it.client.main
-    data = pdf.build(it.title or "Guide", it.body, it.client.name, main.domain if main else "")
+    data = pdf.build(it.title or "Guide", editing.body_markdown(it), it.client.name, main.domain if main else "")
     resp = HttpResponse(data, content_type="application/pdf")
     resp["Content-Disposition"] = f'inline; filename="{(it.title or "guide")[:60]}.pdf"'
     return resp
