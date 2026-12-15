@@ -11,6 +11,12 @@
   <a class="btn btn-quiet" href="{% url 'data:person' p.id %}">Full journey</a>
 </div>
 
+{% if lead.stage == "won" %}
+<form method="post" action="{% url 'local:ask_review' lead.id %}" class="status-line ask-review">{% csrf_token %}
+  <span>Happy customer? Ask for a Google review.</span>
+  <span class="muted">{% if p.email %}<button class="btn btn-sm" name="channel" value="email" type="submit">By email</button>{% endif %}{% if p.phone %} <button class="btn btn-sm" name="channel" value="text" type="submit">By text</button>{% endif %}</span>
+</form>
+{% endif %}
 {% if next %}<div class="status-line warn"><span class="dot warning"></span>{{ next }}</div>{% endif %}
 
 <div class="grid-2">

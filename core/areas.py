@@ -88,6 +88,8 @@ SUBTABS = {
     ],
     "local": [
         ("site_local", "Map pack", False, ()),
+        ("local:reviews", "Reviews", False, ()),
+        ("local:profile", "Google profile", False, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
     "data": [

@@ -934,3 +934,12 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .tile .spark { color: var(--accent); opacity: .7; margin-top: 4px; height: 28px; }
 .good-text { color: var(--good); }
 @media (max-width: 800px) { .tiles { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- Local */
+.review { padding: 14px 0; border-top: 1px solid var(--border); }
+.review:first-child { border-top: 0; padding-top: 2px; }
+.review p { margin: 6px 0 0; }
+.stars { color: #e3a008; letter-spacing: 1px; }
+.review-reply { padding-left: 12px; border-left: 2px solid var(--border); }
+.review-form textarea { width: 100%; margin-top: 8px; }
+.ask-review { justify-content: space-between; background: var(--accent-soft); }
