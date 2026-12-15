@@ -123,7 +123,7 @@ def click_map(html, links, sent):
         if not l:
             return tag + '<span class="qr-cm qr-cm-0">0</span>' if href.startswith("http") else tag
         return tag + f'<span class="qr-cm">{l["people"]} · {_pct(l["people"], sent):g}%</span>'
-    style = ('<style>.qr-cm{display:inline-block;margin:0 4px;padding:1px 6px;border-radius:9px;background:#1f6fd1;color:#fff !important;'
+    style = ('<style>.qr-cm{display:inline-block;margin:0 4px;padding:1px 6px;border-radius:9px;background:#ffd84d;color:#1a1a1a !important;box-shadow:0 0 0 2px #1a1a1a;'
              'font:600 11px/1.5 -apple-system,Arial,sans-serif;text-decoration:none !important;vertical-align:middle}.qr-cm-0{background:#bbb}</style>')
     html = re.sub(r'<a\b[^>]*href="([^"]+)"[^>]*>', mark, html)
     return html.replace("</head>", style + "</head>", 1)
