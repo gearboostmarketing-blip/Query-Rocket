@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% block title %}Reviews · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Reviews</h1><p class="sub">{{ client.name }}'s Google reviews. Reply to each one: AI drafts a reply in the owner's voice, and nothing is posted until a person sends it.</p></div>
+  <div class="month-nav">
+    <a class="btn btn-quiet{% if show == 'open' %} on{% endif %}" href="?show=open">Needs a reply ({{ open_n }})</a>
+    <a class="btn btn-quiet{% if show == 'all' %} on{% endif %}" href="?show=all">All</a>
+    {% if link %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="refresh"><button class="btn btn-quiet" type="submit">Refresh</button></form>{% endif %}
+  </div>
+</div>
+{% if not link %}<div class="status-line warn"><span class="dot warning"></span>Link the Google Business Profile first.<a class="muted" href="{% url 'local:profile' site.id %}">Link it →</a></div>{% endif %}
+<div class="stats">
+  <div class="stat"><span class="k">Rating on Google</span><span class="v">{{ link.rating|floatformat:1|default:"–" }}</span></div>
+  <div class="stat"><span class="k">Reviews on Google</span><span class="v">{{ link.review_count|default:"–" }}</span></div>
+  <div class="stat"><span class="k">New in 90 days</span><span class="v">{{ recent_n }}</span></div>
+  <div class="stat"><span class="k">Their average</span><span class="v">{{ recent_avg|floatformat:1|default:"–" }}</span></div>
+</div>
+{% if review_link %}<p class="small muted">Review link for customers: <a href="{{ review_link }}" target="_blank" rel="noopener">{{ review_link|truncatechars:60 }}</a>. Ask won customers from their lead page in the CRM.</p>{% endif %}
+<section class="panel">
+{% for r in reviews %}
+  <article class="review">
+    <div class="review-head"><b>{{ r.author|default:"A Google user" }}</b> <span class="stars" aria-label="{{ r.rating }} stars">{% for i in "12345"|make_list %}{% if forloop.counter <= r.rating %}★{% else %}☆{% endif %}{% endfor %}</span> <span class="muted small">{{ r.created_at|date:"M j, Y" }}</span></div>
+    {% if r.text %}<p>{{ r.text }}</p>{% endif %}
+    {% if r.reply %}<p class="review-reply"><span class="muted small">Replied{% if r.replied_by %} by {{ r.replied_by.first_name|default:r.replied_by.username }}{% endif %}:</span> {{ r.reply }}</p>
+    {% else %}
+    <form method="post" class="review-form">{% csrf_token %}<input type="hidden" name="review" value="{{ r.id }}">
+      <textarea name="text" rows="3" placeholder="Write a reply…" aria-label="Reply">{{ r.draft }}</textarea>
+      <div class="bill-row-actions"><button class="btn btn-sm btn-quiet" name="do" value="draft" type="submit">{% if r.draft %}Draft again{% else %}Draft with AI{% endif %}</button><span class="spacer"></span>
+        <button class="btn btn-sm btn-primary" name="do" value="post" type="submit" onclick="return confirm('Post this reply publicly on Google?');">Post reply</button></div>
+    </form>
+    {% endif %}
+  </article>
+{% empty %}<p class="muted">{% if show == "open" %}Every review has a reply.{% else %}No reviews yet.{% endif %}</p>{% endfor %}
+</section>
+{% endblock %}

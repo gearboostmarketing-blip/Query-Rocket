@@ -211,8 +211,9 @@ def setup(request, site_id):
 
 CHANNELS = [("organic", "Search"), ("ai", "AI answers"), ("cpc", "Paid search"), ("social", "Social"), ("email", "Email"),
             ("referral", "Other sites"), ("direct", "Direct"), ("gbp", "Google Business Profile"), ("print", "Print and signs")]
-TILES = [("seo", "clicks"), ("web", "visitors"), ("web", "actions"), ("calls", "calls"), ("crm", "leads"),
-         ("crm", "won_value_cents"), ("web", "sales_cents"), ("aieo", "score")]
+TILES = [("seo", "clicks"), ("local", "views"), ("web", "visitors"), ("web", "actions"), ("calls", "calls"),
+         ("local", "calls"), ("crm", "leads"), ("crm", "won_value_cents"), ("web", "sales_cents"), ("aieo", "score"),
+         ("local", "reviews")]
 
 
 def _spark(values, w=120, h=28):

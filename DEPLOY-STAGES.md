@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing data crm aieo   # should end with "OK"
+docker compose exec web python manage.py test core billing data crm aieo localrocket   # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
@@ -72,6 +72,12 @@ docker compose exec web python manage.py rollup_metrics --days 365
 ```
 
 After that it runs every morning at 6:20 for the last three days (late Google and phone data gets picked up).
+
+## Stage 6 specifically (Local)
+
+1. In Google Cloud (the project with your Query Rocket OAuth client), enable the **My Business Account Management**, **My Business Business Information**, **Business Profile Performance** and **Google My Business** APIs, then request Business Profile API access (Google's form; approval can take a few days).
+2. Add the scope `https://www.googleapis.com/auth/business.manage` to the OAuth consent screen.
+3. In Query Rocket: a client's **Local → Google profile → Connect with Google**, then link the profile.
 
 ## If a stage misbehaves
 

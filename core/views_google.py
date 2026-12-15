@@ -30,7 +30,9 @@ def _connect(request):
     request.session["google_return_site"] = request.GET.get("site", "")
     send_mail = request.GET.get("send") == "1" and request.user.is_superuser  # email is owner-only (master setup)
     request.session["google_return_email"] = send_mail
-    return redirect(google.auth_url(state, send_mail=send_mail))
+    gbp = request.GET.get("gbp") == "1"
+    request.session["google_return_gbp"] = request.GET.get("site", "") if gbp else ""
+    return redirect(google.auth_url(state, send_mail=send_mail, gbp=gbp))
 
 
 def _callback(request):
@@ -57,6 +59,13 @@ def _callback(request):
         return redirect(reverse("master_setup") + "#email")
     messages.success(request, f"Connected {acct.email}. Matching your sites to their Search Console and GA4 properties "
                               "and pulling data now. Anything it can't match shows below for you to pick.")
+    gbp_site = request.session.pop("google_return_gbp", "")
+    if gbp_site.isdigit():
+        if acct.can_manage_gbp:
+            messages.success(request, f"{acct.email} can now read Google Business Profiles. Pick the client's profile below.")
+        else:
+            messages.error(request, "Google didn't grant Business Profile access. Try again and allow 'manage your business listings'.")
+        return redirect("local:profile", site_id=int(gbp_site))
     site_id = request.session.pop("google_return_site", "")
     return redirect("site_google", site_id=int(site_id)) if site_id.isdigit() else redirect("google_home")
 

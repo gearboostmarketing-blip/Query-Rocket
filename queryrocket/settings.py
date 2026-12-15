@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "data",
     "crm",
     "aieo",
+    "localrocket",
 ]
 
 MIDDLEWARE = [
@@ -212,6 +213,7 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["gbp-sync"] = {"task": "localrocket.tasks.sync_profiles", "schedule": crontab(hour=5, minute=40)}
 CELERY_BEAT_SCHEDULE["data-metrics"] = {"task": "data.tasks.nightly_metrics", "schedule": crontab(hour=6, minute=20)}
 
 # Operator console: a health reading every 5 minutes (also the worker's heartbeat).

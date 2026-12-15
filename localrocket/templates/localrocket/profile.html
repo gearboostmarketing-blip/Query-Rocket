@@ -1,0 +1,35 @@
+{% extends "core/base.html" %}
+{% block title %}Google profile · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Google Business Profile</h1><p class="sub">{% if link %}{{ link.title }}{% if link.synced_at %} · updated {{ link.synced_at|timesince }} ago{% endif %}{% else %}Link {{ client.name }}'s profile to pull its views, calls, direction requests and reviews every morning.{% endif %}</p></div>
+  {% if link and request.user.is_staff %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="sync"><button class="btn btn-quiet" type="submit">Refresh</button></form>{% endif %}</div>
+{% if link.error %}<div class="status-line bad"><span class="dot"></span>{{ link.error|truncatechars:200 }}</div>{% endif %}
+{% if link %}
+<div class="stats">
+  <div class="stat"><span class="k">Views, last 30 days</span><span class="v">{{ totals.views|default:0 }}</span></div>
+  <div class="stat"><span class="k">Calls</span><span class="v">{{ totals.calls|default:0 }}</span></div>
+  <div class="stat"><span class="k">Direction requests</span><span class="v">{{ totals.directions|default:0 }}</span></div>
+  <div class="stat"><span class="k">Website clicks</span><span class="v">{{ totals.website|default:0 }}</span></div>
+</div>
+<p class="small muted">These also feed the client's Data dashboard.</p>
+{% endif %}
+{% if request.user.is_staff %}
+<section class="panel">
+  <div class="panel-head"><h2>{% if link %}Change the profile{% else %}Link the profile{% endif %}</h2></div>
+  {% if not accounts %}
+    <p>Connect a Google account that manages the client's profile, with permission to manage business listings.</p>
+    <a class="btn btn-primary" href="{{ connect_url }}">Connect with Google</a>
+    <p class="muted small">Google also needs to approve Business Profile API access for your Google Cloud project once (a short form in the Business Profile API docs). Until it does, Google answers with a quota of 0.</p>
+  {% elif choices %}
+    <form method="post" class="log-form">{% csrf_token %}<input type="hidden" name="do" value="pick">
+      <select name="location" aria-label="Profile">{% for acct, loc in choices %}<option value="{{ loc.0 }}|{{ loc.1 }}|{{ loc.2 }}|{{ loc.4 }}">{{ loc.2 }} · {{ loc.3 }}</option>{% endfor %}</select>
+      <input type="hidden" name="account" value="{{ choices.0.0.id }}">
+      <button class="btn btn-primary" type="submit">Link</button>
+    </form>
+  {% else %}
+    <a class="btn" href="?find=1">Find the client's profile</a> <a class="btn btn-quiet" href="{{ connect_url }}">Connect another Google account</a>
+  {% endif %}
+  {% if link %}<form method="post" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="do" value="unlink"><button class="btn btn-sm btn-quiet btn-danger" type="submit">Unlink</button></form>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

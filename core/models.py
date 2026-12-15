@@ -314,6 +314,7 @@ class GoogleAccount(models.Model):
     connected_at = models.DateTimeField(auto_now_add=True)
     last_error = models.TextField(blank=True)
     can_send_mail = models.BooleanField(default=False)  # granted gmail.send, so reports can go out from this address
+    can_manage_gbp = models.BooleanField(default=False)  # granted business.manage (Google Business Profile)
 
     def __str__(self):
         return self.email

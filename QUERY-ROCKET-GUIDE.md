@@ -692,6 +692,14 @@ On a client's pages, the bar at the top shows the client, a site picker (for cli
 
 **Setting up Stripe** (once): in Stripe, **Developers → API keys**, copy the secret key (start with the test key, `sk_test_…`). In **Developers → Webhooks**, add the endpoint shown on **Prices & setup** and pick the invoice events listed there, then copy its signing secret (`whsec_…`). Paste both into **Prices & setup → Stripe**. Test mode shows a yellow banner on the Billing page.
 
+### 13b-1. Local: Google Business Profile and reviews
+
+Each client's **Local** area has **Map pack**, **Reviews**, **Google profile** and a **Checklist**.
+
+- **Google profile:** press **Connect with Google** once with an account that manages the client's profile, and allow "manage your business listings". Then **Find the client's profile** and **Link** it. Query Rocket pulls 90 days of views (Maps and Search), calls, direction requests and website clicks, plus every review, and refreshes each morning. The numbers also feed the Data dashboard. Google has to approve Business Profile API access for your Google Cloud project once (a short form in their docs); until then Google answers with a quota of 0.
+- **Reviews:** **Needs a reply** lists every unanswered review. **Draft with AI** writes a short reply in the owner's voice; low ratings get an apology and an invitation to call. Edit it, then **Post reply** puts it on Google. Nothing posts by itself.
+- **Asking for reviews:** on a won lead in the CRM, **Ask for a Google review** sends the review link by email or text (text needs registered texting). Each customer is only asked once.
+
 ### 13b-2. AIEO and agent readiness (SEO → AIEO)
 
 **AIEO** means getting the business named and cited when people ask ChatGPT, Perplexity, Gemini and Claude. Each client's main site has an **AIEO** tab next to AI visibility:
@@ -955,7 +963,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing data crm aieo
+docker compose exec web python manage.py test core billing data crm aieo localrocket
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).
