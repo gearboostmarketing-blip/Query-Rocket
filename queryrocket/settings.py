@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "crm",
     "aieo",
     "localrocket",
+    "content",
 ]
 
 MIDDLEWARE = [
@@ -213,6 +214,7 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["content-reminders"] = {"task": "content.tasks.weekly_reminders", "schedule": crontab(hour=7, minute=10, day_of_week=1)}
 CELERY_BEAT_SCHEDULE["gbp-sync"] = {"task": "localrocket.tasks.sync_profiles", "schedule": crontab(hour=5, minute=40)}
 CELERY_BEAT_SCHEDULE["data-metrics"] = {"task": "data.tasks.nightly_metrics", "schedule": crontab(hour=6, minute=20)}
 

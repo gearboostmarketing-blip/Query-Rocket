@@ -25,7 +25,7 @@ AREAS = [
     Area("local", "Local", "Local Rocket", True, "Map pack, Google Business Profile, reviews"),
     Area("data", "Data", "Data Rocket", True, "First-party visitor data, attribution, reports"),
     Area("crm", "CRM", "Lead Rocket", True, "Leads, calls, contacts, pipeline"),
-    Area("content", "Content", "Copy Rocket", False, "Content plans, templates, drafts, lead magnets"),
+    Area("content", "Content", "Copy Rocket", True, "Content plans, templates, drafts, lead magnets"),
     Area("email", "Email", "Mail Rocket", False, "Email builder, campaigns, automations"),
     Area("social", "Social", "Post Rocket", False, "GBP, Facebook, Instagram and LinkedIn posts"),
     Area("success", "Client success", "Success Rocket", False, "Client health, snapshots, touchpoints, requests"),
@@ -99,6 +99,11 @@ SUBTABS = {
         ("data:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
     ],
+    "content": [
+        ("content:calendar", "Calendar", False, ("content:item",)),
+        ("content:meetings", "Meetings", False, ()),
+        ("site_checklist", "Checklist", False, ()),
+    ],
     "crm": [
         ("crm:today", "Today", False, ()),
         ("crm:pipeline", "Pipeline", False, ("crm:lead",)),
@@ -111,7 +116,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar"}
 
 
 def area_of(url_name):
@@ -131,7 +136,7 @@ NEUTRAL_PAGES = {
     # Marketing plans cover every area (staff only).
     "client_plan", "plan_templates", "plan_template_edit",
 }
-NEUTRAL_NAMESPACES = {"admin", "billing"}
+NEUTRAL_NAMESPACES = {"admin", "billing", "pub"}
 
 
 def user_keys(user):

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.4.0
+ * Version: 1.5.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.4.0');
+define('QR_VERSION', '1.5.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -694,6 +694,7 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/rollback', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_rollback'));
     register_rest_route(QR_NS, '/fetch', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_fetch'));
     register_rest_route(QR_NS, '/collect-config', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_collect_config'));
+    register_rest_route(QR_NS, '/draft', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_draft'));
     // Public: the visitor's browser sends events here, on this site's own domain (first-party).
     register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
@@ -708,6 +709,29 @@ function qr_rest_status() {
                          'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical'),
         'builder' => defined('OXYGEN_VERSION') || defined('__BREAKDANCE_VERSION') || defined('__JENGA_VERSION__') || function_exists('oxygen_vsb_register_condition') ? 'oxygen' : '',
     );
+}
+
+/** Content from Query Rocket arrives as a draft post: a person reviews and publishes it in WordPress. Never published here. */
+function qr_rest_draft(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $title = isset($p['title']) ? sanitize_text_field($p['title']) : '';
+    $html = isset($p['html']) ? wp_kses_post($p['html']) : '';
+    if ($title === '' || $html === '') {
+        return new WP_Error('qr_draft', 'A title and content are needed.', array('status' => 400));
+    }
+    $type = isset($p['type']) && $p['type'] === 'page' ? 'page' : 'post';
+    $existing = isset($p['post_id']) ? intval($p['post_id']) : 0;
+    if ($existing && ($old = get_post($existing)) && $old->post_status === 'draft' && get_post_meta($existing, '_qr_draft', true)) {
+        wp_update_post(array('ID' => $existing, 'post_title' => $title, 'post_content' => $html));
+        $id = $existing;
+    } else {
+        $id = wp_insert_post(array('post_title' => $title, 'post_content' => $html, 'post_status' => 'draft', 'post_type' => $type), true);
+        if (is_wp_error($id)) {
+            return $id;
+        }
+        update_post_meta($id, '_qr_draft', 1);
+    }
+    return array('ok' => true, 'post_id' => $id, 'edit_url' => admin_url('post.php?post=' . $id . '&action=edit'), 'preview_url' => get_preview_post_link($id));
 }
 
 function qr_page_info($url) {

@@ -29,7 +29,7 @@ git pull                                 # download the merged code
 docker compose up -d --build             # rebuild and restart (takes a few minutes)
 docker compose exec web python manage.py migrate          # add the new database tables
 docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
-docker compose exec web python manage.py test core billing data crm aieo localrocket   # should end with "OK"
+docker compose exec web python manage.py test core billing data crm aieo localrocket content   # should end with "OK"
 docker compose restart worker beat       # restart the background jobs on the new code
 ```
 
@@ -78,6 +78,13 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 1. In Google Cloud (the project with your Query Rocket OAuth client), enable the **My Business Account Management**, **My Business Business Information**, **Business Profile Performance** and **Google My Business** APIs, then request Business Profile API access (Google's form; approval can take a few days).
 2. Add the scope `https://www.googleapis.com/auth/business.manage` to the OAuth consent screen.
 3. In Query Rocket: a client's **Local → Google profile → Connect with Google**, then link the profile.
+
+## Stage 7 specifically (Content)
+
+1. The new requirement `reportlab` installs during `docker compose up -d --build`.
+2. Switch **Content** on under **Clients → Areas on this server**, tick it on client plans, and give writers Content access.
+3. Upload plugin 1.5.0 on sites where you want **Send to WordPress as a draft**.
+4. Add each client's planning meeting under **Content → Meetings**.
 
 ## If a stage misbehaves
 

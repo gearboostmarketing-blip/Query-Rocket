@@ -1,0 +1,246 @@
+import calendar
+import secrets
+from datetime import date, datetime, time, timedelta
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from core import ai, connector
+from core.models import Client, Site
+
+from . import md, pdf, slots, writer
+from .models import Item, Meeting
+from .templates_lib import TEMPLATES, for_kind
+
+WP_MIN = "1.5.0"
+KIND_CLASS = {"blog": "k-blog", "page": "k-page", "gbp": "k-gbp", "social": "k-social", "email": "k-email", "magnet": "k-magnet",
+              "video": "k-video", "other": "k-other"}
+
+
+def _client(site_id):
+    site = get_object_or_404(Site.objects.select_related("client"), id=site_id)
+    if not site.client_id:
+        raise Http404
+    return site.client_main, site.client
+
+
+def _month(request):
+    try:
+        y, m = (int(x) for x in request.GET.get("m", "").split("-")[:2])
+        return date(y, m, 1)
+    except ValueError:
+        return timezone.localdate().replace(day=1)
+
+
+def meeting_dates(meeting, start, end):
+    """Every occurrence of a recurring meeting between two dates."""
+    out, d = [], meeting.first
+    step = {"weekly": 7, "biweekly": 14}.get(meeting.repeat)
+    for _ in range(600):
+        if d.date() > end:
+            break
+        if d.date() >= start:
+            out.append(d)
+        if step:
+            d += timedelta(days=step)
+        else:
+            months = 3 if meeting.repeat == "quarterly" else 1
+            y, m = divmod(d.month - 1 + months, 12)
+            # same weekday and week of the month ("first Tuesday"), the way planning meetings are usually set
+            nth = (meeting.first.day - 1) // 7
+            first = date(d.year + y, m + 1, 1)
+            target = first + timedelta(days=(meeting.first.weekday() - first.weekday()) % 7 + 7 * nth)
+            if target.month != first.month:
+                target -= timedelta(days=7)
+            d = timezone.make_aware(datetime.combine(target, timezone.localtime(meeting.first).time()))
+    return out
+
+
+@login_required
+def calendar_view(request, site_id=None):
+    month = _month(request)
+    last = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+    site = client = None
+    if site_id:
+        site, client = _client(site_id)
+        clients = [client]
+        if month >= timezone.localdate().replace(day=1):
+            slots.sync_client(client, [month])
+    else:
+        clients = [c for c in Client.objects.all() if "content" in (c.areas or [])]
+    items = list(Item.objects.filter(client__in=clients, due__gte=month, due__lte=last).select_related("client", "assignee"))
+    for i in items:
+        i.late = i.due < timezone.localdate() and not i.is_done
+    if request.GET.get("mine") == "1":
+        items = [i for i in items if i.assignee_id in (None, request.user.id)]
+    meets = []
+    for mt in Meeting.objects.filter(client__in=clients, active=True).select_related("client"):
+        meets += [(d, mt) for d in meeting_dates(mt, month, last)]
+    # Weeks of the month, Monday first.
+    start = month - timedelta(days=month.weekday())
+    weeks, d = [], start
+    today = timezone.localdate()
+    while d <= last or d.weekday() != 0:
+        if d.weekday() == 0:
+            weeks.append([])
+        weeks[-1].append({"date": d, "in": d.month == month.month, "today": d == today,
+                          "items": [i for i in items if i.due == d], "meetings": [(t, m) for t, m in meets if timezone.localtime(t).date() == d]})
+        d += timedelta(days=1)
+        if d > last and d.weekday() == 0:
+            break
+    progress = []
+    if client:
+        for cid, (done, total, what) in slots.progress(client, month).items():
+            progress.append({"what": what, "done": done, "total": total, "pct": round(100 * done / total) if total else 0})
+    late = sum(1 for i in items if i.due < today and not i.is_done)
+    prev = (month - timedelta(days=1)).replace(day=1)
+    nxt = (last + timedelta(days=1))
+    return render(request, "content/calendar.html", {
+        "site": site, "client": client, "all": not site_id, "month": month, "weeks": weeks, "prev": prev, "next": nxt,
+        "progress": progress, "late": late, "kinds": Item.KINDS, "kind_class": KIND_CLASS,
+    })
+
+
+@login_required
+@require_POST
+def move(request, item_id):
+    it = get_object_or_404(Item, id=item_id)
+    try:
+        it.due = date.fromisoformat(request.POST.get("due", ""))
+    except ValueError:
+        return HttpResponse("bad date", status=400)
+    it.updated_by = request.user.get_username()
+    it.save(update_fields=["due", "updated_by", "updated_at"])
+    return HttpResponse("ok")
+
+
+@login_required
+@require_POST
+def new_item(request, site_id):
+    site, client = _client(site_id)
+    kind = request.POST.get("kind") if request.POST.get("kind") in dict(Item.KINDS) else Item.BLOG
+    try:
+        due = date.fromisoformat(request.POST.get("due", ""))
+    except ValueError:
+        due = timezone.localdate()
+    it = Item.objects.create(client=client, kind=kind, title=request.POST.get("title", "").strip()[:300], due=due,
+                             assignee=request.user, updated_by=request.user.get_username())
+    return redirect("content:item", item_id=it.id)
+
+
+@login_required
+def item(request, item_id):
+    it = get_object_or_404(Item.objects.select_related("client", "assignee"), id=item_id)
+    client = it.client
+    site = client.main
+    if request.method == "POST":
+        do = request.POST.get("do", "save")
+        before = it.status
+        it.title = request.POST.get("title", it.title).strip()[:300]
+        it.brief = request.POST.get("brief", it.brief)
+        it.body = request.POST.get("body", it.body)
+        if request.POST.get("template", it.template) in TEMPLATES or request.POST.get("template") == "":
+            it.template = request.POST.get("template", it.template)
+        if request.POST.get("kind") in dict(Item.KINDS):
+            it.kind = request.POST["kind"]
+        it.platform = request.POST.get("platform", it.platform)[:20]
+        try:
+            it.due = date.fromisoformat(request.POST.get("due", "")) if request.POST.get("due") else it.due
+        except ValueError:
+            pass
+        uid = request.POST.get("assignee")
+        if uid is not None:
+            it.assignee = User.objects.filter(id=uid, is_active=True).first() if uid else None
+        if request.POST.get("status") in dict(Item.STATUSES):
+            it.status = request.POST["status"]
+        if do == "draft":
+            if not ai.ai_enabled():
+                messages.error(request, "Add the Anthropic key in Master setup first.")
+            else:
+                try:
+                    title, body = writer.draft(it)
+                    it.title, it.body = it.title or title, body
+                    if it.status == Item.IDEA:
+                        it.status = Item.DRAFT
+                    messages.success(request, "Drafted. Read it through, fill any [ADD: …] gaps, then mark it ready for review.")
+                except Exception as exc:
+                    messages.error(request, ai.explain_error(exc))
+        elif do == "wordpress":
+            target = site
+            if not connector._plugin_at_least(target, WP_MIN):
+                messages.error(request, f"Update the Query Rocket Connector plugin to {WP_MIN} or newer on {target.domain}.")
+            elif not it.body.strip():
+                messages.error(request, "Write it first.")
+            else:
+                try:
+                    r = connector.call(target, "POST", "/draft", {"title": it.title or "Draft", "html": md.to_html(it.body),
+                                                                  "type": "page" if it.kind == Item.PAGE else "post",
+                                                                  "post_id": it.wp_post_id or 0}, timeout=30)
+                    it.wp_post_id = r.get("post_id")
+                    it.published_url = r.get("edit_url", "")[:1000]
+                    messages.success(request, "Saved as a draft in WordPress. Review and publish it there.")
+                except connector.ConnectorError as exc:
+                    messages.error(request, str(exc))
+        elif do == "pdf":
+            if it.kind != Item.MAGNET or not it.body.strip():
+                messages.error(request, "Only a written lead magnet can become a PDF.")
+            else:
+                it.pdf_token = it.pdf_token or secrets.token_urlsafe(18)
+                messages.success(request, "The PDF link is ready. It shows the latest approved text.")
+        it.updated_by = request.user.get_username()
+        it.save()
+        if it.status != before or do in ("draft",):
+            slots.tick_checklist(client, it.due.replace(day=1))
+        return redirect("content:item", item_id=it.id)
+    return render(request, "content/item.html", {
+        "site": site, "client": client, "it": it, "templates": for_kind(it.kind), "kinds": Item.KINDS, "statuses": Item.STATUSES,
+        "people": User.objects.filter(is_active=True).order_by("first_name", "username"),
+        "pdf_url": request.build_absolute_uri(reverse("pub:magnet", args=[it.pdf_token])) if it.pdf_token else "",
+        "can_wp": it.kind in (Item.BLOG, Item.PAGE),
+    })
+
+
+@login_required
+def meetings(request, site_id):
+    site, client = _client(site_id)
+    if request.method == "POST":
+        do = request.POST.get("do")
+        if do == "add":
+            try:
+                first = timezone.make_aware(datetime.fromisoformat(request.POST.get("first", "")))
+            except ValueError:
+                messages.error(request, "Pick the date and time of the first meeting.")
+                return redirect("content:meetings", site_id=site.id)
+            mt = Meeting.objects.create(client=client, title=request.POST.get("title", "").strip()[:200] or "Content planning",
+                                        first=first, repeat=request.POST.get("repeat") if request.POST.get("repeat") in dict(Meeting.REPEATS) else Meeting.MONTHLY,
+                                        notes=request.POST.get("notes", "")[:2000])
+            mt.attendees.set(User.objects.filter(id__in=request.POST.getlist("attendees"), is_active=True))
+            messages.success(request, f"Added {mt.title}. It's on the calendar and in the weekly reminders.")
+        elif do == "remove":
+            Meeting.objects.filter(id=request.POST.get("meeting"), client=client).update(active=False)
+        return redirect("content:meetings", site_id=site.id)
+    today = timezone.localdate()
+    rows = []
+    for mt in Meeting.objects.filter(client=client, active=True).prefetch_related("attendees"):
+        nxt = meeting_dates(mt, today, today + timedelta(days=120))
+        rows.append({"m": mt, "next": nxt[0] if nxt else None})
+    return render(request, "content/meetings.html", {"site": site, "client": client, "rows": rows, "repeats": Meeting.REPEATS,
+                                                     "people": User.objects.filter(is_active=True).order_by("first_name", "username")})
+
+
+def magnet(request, token):
+    """Public: the lead magnet PDF, for the people who signed up for it. Only approved or published text is served."""
+    it = Item.objects.select_related("client").filter(pdf_token=token, kind=Item.MAGNET).first()
+    if not it or not it.is_done:
+        raise Http404
+    main = it.client.main
+    data = pdf.build(it.title or "Guide", it.body, it.client.name, main.domain if main else "")
+    resp = HttpResponse(data, content_type="application/pdf")
+    resp["Content-Disposition"] = f'inline; filename="{(it.title or "guide")[:60]}.pdf"'
+    return resp

@@ -62,6 +62,9 @@
         {% if 'crm' in user_areas and 'crm' in live_areas %}<a href="{% url 'crm:today_all' %}" class="{% if n == 'today_all' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>
           Today{% if nav_leads_waiting %}<span class="badge" title="New leads waiting for a reply">{{ nav_leads_waiting }}</span>{% endif %}</a>{% endif %}
+        {% if 'content' in user_areas and 'content' in live_areas %}<a href="{% url 'content:calendar_all' %}" class="{% if n == 'calendar_all' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/></svg>
+          Calendar</a>{% endif %}
         {% if 'seo' in user_areas %}
         <a href="{% url 'all_fixes' %}" class="{% if n == 'all_fixes' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>
