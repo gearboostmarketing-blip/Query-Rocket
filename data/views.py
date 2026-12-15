@@ -205,3 +205,79 @@ def setup(request, site_id):
                      "plugin_ok": push.plugin_supports(s), "plugin_version": conn.plugin_version if conn else ""})
     return render(request, "data/setup.html", {"site": site, "client": client, "rows": rows,
                                                "modes": Collector.CONSENT, "need": push.PLUGIN_MIN})
+
+
+# ------------------------------------------------------------------ the dashboard: every source in one place
+
+CHANNELS = [("organic", "Search"), ("ai", "AI answers"), ("cpc", "Paid search"), ("social", "Social"), ("email", "Email"),
+            ("referral", "Other sites"), ("direct", "Direct"), ("gbp", "Google Business Profile"), ("print", "Print and signs")]
+TILES = [("seo", "clicks"), ("web", "visitors"), ("web", "actions"), ("calls", "calls"), ("crm", "leads"),
+         ("crm", "won_value_cents"), ("web", "sales_cents"), ("aieo", "score")]
+
+
+def _spark(values, w=120, h=28):
+    if not values or max(values) == min(values) == 0:
+        return ""
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1
+    step = w / max(1, len(values) - 1)
+    pts = " ".join(f"{i * step:.1f},{h - 2 - (v - lo) / span * (h - 4):.1f}" for i, v in enumerate(values))
+    return f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="{pts}"/></svg>'
+
+
+@login_required
+def dashboard(request, site_id):
+    from . import metrics
+    site, client = _client_site(site_id)
+    if request.method == "POST" and request.user.is_staff:
+        today = timezone.localdate()
+        for i in range(1, 36):
+            metrics.rollup(client, today - timedelta(days=i))
+        metrics.rollup(client, today)
+        messages.success(request, "Numbers refreshed for the last 35 days.")
+        return redirect("data:dashboard", site_id=site.id)
+    days = _days(request)
+    end = timezone.localdate()
+    start = end - timedelta(days=days - 1)
+    p_end, p_start = start - timedelta(days=1), start - timedelta(days=days)
+    tiles = []
+    for source, metric in TILES:
+        now = metrics.total(client, source, metric, start, end)
+        if now is None:
+            continue
+        before = metrics.total(client, source, metric, p_start, p_end)
+        ser = metrics.series(client, source, metric, start, end)
+        values = [ser.get(start + timedelta(days=i), 0) for i in range(days)]
+        change = round(100 * (now - before) / before) if before else None
+        tiles.append({"label": metrics.LABELS.get((source, metric), metric), "now": now, "before": before, "change": change,
+                      "money": metric in metrics.MONEY, "avg": metric in metrics.AVERAGED, "spark": _spark(values)})
+    visits = metrics.by_dim(client, "web", "visits", start, end)
+    actions = metrics.by_dim(client, "web", "actions", start, end)
+    leads_ = metrics.by_dim(client, "crm", "leads", start, end)
+    won = metrics.by_dim(client, "crm", "won_value_cents", start, end)
+    calls_ = metrics.by_dim(client, "calls", "calls", start, end)
+    rows = []
+    for key, label in CHANNELS:
+        r = {"label": label, "visits": visits.get(key, 0), "actions": actions.get(key, 0), "leads": leads_.get(key, 0),
+             "calls": calls_.get(key, 0), "won": won.get(key, 0)}
+        if any(v for k, v in r.items() if k != "label"):
+            rows.append(r)
+    rows.sort(key=lambda r: (-r["won"], -r["leads"], -r["visits"]))
+    from .models import Metric
+    have = Metric.objects.filter(client=client).exists()
+    return render(request, "data/dashboard.html", {"site": site, "client": client, "days": days, "tiles": tiles, "rows": rows,
+                                                   "have": have, "start": start, "end": end})
+
+
+@login_required
+def export_metrics(request, site_id):
+    import csv
+    from .models import Metric
+    site, client = _client_site(site_id)
+    resp = HttpResponse(content_type="text/csv")
+    resp["Content-Disposition"] = f'attachment; filename="{site.domain}-metrics.csv"'
+    w = csv.writer(resp)
+    w.writerow(["date", "source", "metric", "breakdown", "value"])
+    for m in Metric.objects.filter(client=client).order_by("date", "source", "metric", "dim").iterator():
+        w.writerow([m.date.isoformat(), m.source, m.metric, m.dim, m.value])
+    return resp

@@ -91,7 +91,8 @@ SUBTABS = {
         ("site_checklist", "Checklist", False, ()),
     ],
     "data": [
-        ("data:overview", "Overview", False, ()),
+        ("data:dashboard", "Dashboard", False, ()),
+        ("data:overview", "Website", False, ()),
         ("data:people", "People", False, ("data:person",)),
         ("data:setup", "Setup", True, ()),
         ("site_checklist", "Checklist", False, ()),
@@ -108,7 +109,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:overview", "crm": "crm:today"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today"}
 
 
 def area_of(url_name):

@@ -16,3 +16,10 @@ def prune():
     n_events = old.delete()[0]
     n_vis = Visitor.objects.filter(person__isnull=True, last_seen__lt=now - timedelta(days=ANON_VISITOR_MONTHS * 31)).delete()[0]
     return f"pruned {n_events} events, {n_vis} visitors"
+
+
+@shared_task
+def nightly_metrics():
+    """Yesterday's numbers for every client, plus the two days before (late data from Google and Twilio)."""
+    from . import metrics
+    return metrics.rollup_all(days=3)

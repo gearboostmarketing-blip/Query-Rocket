@@ -729,6 +729,15 @@ Data shows each client's own website traffic and leads, collected by the Query R
 
 Logged-in editors are never counted. Browsers that send Global Privacy Control are marked "don't share".
 
+**Dashboard** (Data's first tab) is the one place every number lands, gathered every morning per client:
+- Google search clicks and impressions, organic visits and conversions (GA4).
+- Website visitors and actions, and online sales.
+- Calls and missed calls.
+- New leads, jobs won, won value, typical reply time.
+- AIEO score.
+
+Each tile shows the change against the period before and a small trend line. **Where results came from** lines up visits, site actions, calls, leads and won value by channel (Search, AI answers, Paid, Social, Email, Other sites, Direct, Google Business Profile, Print). **CSV** downloads every number. **Refresh** recalculates the last 35 days right away. Local, Social and Email numbers join the same dashboard as those areas are built.
+
 **What's measured:** page visits and where they came from (Search, AI answers like ChatGPT and Perplexity, social, email, paid, other sites), taps on the phone number, email and directions, forms sent, and WooCommerce orders (reported by the shop itself, so amounts can't be faked).
 
 **People:** when a visitor sends a form or places an order, they become a person, and their earlier visits on any of the client's sites join them. Open a person to see their whole journey. **Export** downloads their data. **Erase** deletes them and their activity (use it when someone asks to be forgotten). Emails and phones are stored encrypted. Activity older than 25 months is deleted automatically.

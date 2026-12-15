@@ -929,3 +929,8 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .checks-list li.ok::before { content: "✓"; color: var(--good); }
 .checks-list li.bad::before { content: "✕"; color: var(--bad); }
 .inline-suggest { display: inline-block; margin: 8px 6px 0 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.tile { display: grid; gap: 2px; }
+.tile .spark { color: var(--accent); opacity: .7; margin-top: 4px; height: 28px; }
+.good-text { color: var(--good); }
+@media (max-width: 800px) { .tiles { grid-template-columns: 1fr 1fr; } }

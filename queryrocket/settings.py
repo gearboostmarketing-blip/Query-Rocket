@@ -212,6 +212,7 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["data-metrics"] = {"task": "data.tasks.nightly_metrics", "schedule": crontab(hour=6, minute=20)}
 
 # Operator console: a health reading every 5 minutes (also the worker's heartbeat).
 CELERY_BEAT_SCHEDULE["collect-health"] = {"task": "core.tasks.collect_health", "schedule": crontab(minute="*/5")}
