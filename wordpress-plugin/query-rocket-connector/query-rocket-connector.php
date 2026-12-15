@@ -1275,6 +1275,7 @@ add_action('wp_footer', function () {
     var f=e.target;if(!f||!f.querySelectorAll)return;
     if(f.querySelector('input[type=password]')||f.getAttribute('role')==='search'||(f.querySelectorAll('input:not([type=hidden])').length===1&&f.querySelector('input[type=search],input[name=s]')))return;
     var ev={k:'form',u:location.href,p:{form:(f.getAttribute('id')||f.getAttribute('name')||'').slice(0,60)}};
+    var oc=f.querySelectorAll('input[type=checkbox]');for(var c=0;c<oc.length;c++){if(oc[c].checked&&/subscribe|newsletter|opt.?in|marketing|email.?me|consent/i.test((oc[c].name||'')+' '+(oc[c].id||''))){ev.p.optin='1';}}
     if(allowed()){
       var id={},ins=f.querySelectorAll('input,textarea');
       for(var i=0;i<ins.length;i++){var el=ins[i],n=((el.name||'')+' '+(el.id||'')+' '+(el.getAttribute('autocomplete')||'')).toLowerCase(),t=(el.type||'').toLowerCase(),v=(el.value||'').trim();

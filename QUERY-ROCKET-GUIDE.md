@@ -739,6 +739,23 @@ Each client's **Local** area has **Map pack**, **Reviews**, **Google profile** a
 - **Meetings:** each client's **Meetings** tab sets recurring meetings (weekly, every 2 weeks, monthly on the same weekday like "first Tuesday", quarterly) and who attends.
 - **Monday email:** everyone gets their week: late items, what's due, and their meetings.
 
+### 13b-4. Email (Mail Rocket)
+
+Each client's **Email** area sends from the client's own domain through Amazon SES. Clients never touch AWS.
+
+**Setup (once per client, Email → Setup):**
+1. An owner connects Amazon SES once for all clients (an IAM key that can only use SES; new SES accounts start in the sandbox until AWS grants production access).
+2. Add the business's **postal address**. US law requires it in every marketing email.
+3. **Add a domain**, ideally a subdomain like `mail.godscountrymaples.com`. Put the three DKIM records and the DMARC record shown into the domain's DNS, then press **Check** until it says Verified (DNS can take an hour). Set the From name, the address before the @, and an optional reply-to.
+
+**Who's on the list (Subscribers):** only people who said yes. They join from website forms that have an opt-in checkbox, or from forms named for a newsletter, signup or lead magnet. You can also add people (or import a CSV) by hand after confirming they asked. Unsubscribed, bounced and spam-complaint addresses are never emailed again and never re-added. Never import bought lists.
+
+**Campaigns:** **New campaign**, then build it from blocks (heading, text, button, image, two columns, divider, space) with a live preview. Text takes **bold**, *italic*, [links](https://…) and `{{first_name|there}}`. Pick who it goes to (everyone, customers, leads not yet customers, quiet 90+ days, or a tag), **Send me a test**, then **Schedule** or **Send now** (people who can change settings only). Every email gets the address, an unsubscribe link and one-click unsubscribe for Gmail and Yahoo. Opens, clicks, bounces and spam marks come back from SES. **Stop** halts a send midway without re-sending anyone.
+
+**Automations:** emails that send themselves when someone subscribes (optionally only from a named form, e.g. the winter checklist), orders online, or has a lead won, with a wait in days before each email. Good first ones: a welcome series that delivers the lead magnet PDF link; thanks plus a review ask a day after a job; a "time for your next service" email months after an order.
+
+**Safety:** if more than 5% of the last 1,000 emails bounce, or more than 0.1% are marked as spam, the client's sending pauses itself with the reason. Clean the list, then **Unpause** on Setup. Email numbers (sent, opened, clicked, unsubscribes, new subscribers) feed the Data dashboard.
+
 ### 13c. Data (first-party visitor data)
 
 Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.
@@ -976,7 +993,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing data crm aieo localrocket content
+docker compose exec web python manage.py test core billing data crm aieo localrocket content mailrocket
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).

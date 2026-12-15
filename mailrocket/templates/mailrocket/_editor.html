@@ -1,0 +1,21 @@
+{# The block editor: subject, preheader, blocks in order, with a live preview beside it. Posts with the parent form. #}
+<div class="mail-editor">
+  <div class="mail-blocks">
+    <div class="field"><label>Subject line</label><input type="text" name="subject" value="{{ design.subject }}" maxlength="200"{% if not editable %} disabled{% endif %}></div>
+    <div class="field"><label>Preview text <span class="muted small">(shown after the subject in inboxes)</span></label><input type="text" name="preheader" value="{{ design.preheader }}" maxlength="200"{% if not editable %} disabled{% endif %}></div>
+    {% for b in design.blocks %}
+    <fieldset class="mail-block"{% if not editable %} disabled{% endif %}>
+      <legend>{% for k, l in block_types %}{% if k == b.type %}{{ l }}{% endif %}{% endfor %}</legend>
+      <input type="hidden" name="b_type" value="{{ b.type }}">
+      {% if b.type == "heading" or b.type == "text" %}<textarea name="b_text" rows="{% if b.type == 'heading' %}1{% else %}4{% endif %}">{{ b.text }}</textarea>{% else %}<input type="hidden" name="b_text" value="">{% endif %}
+      {% if b.type == "button" %}<div class="form-grid"><input type="text" name="b_label" value="{{ b.label }}" placeholder="Button words"><input type="url" name="b_url" value="{{ b.url }}" placeholder="https://"></div>{% else %}<input type="hidden" name="b_label" value=""><input type="hidden" name="b_url" value="{% if b.type == 'image' %}{{ b.url }}{% endif %}">{% endif %}
+      {% if b.type == "image" %}<div class="form-grid"><input type="url" name="b_src" value="{{ b.src }}" placeholder="Image address (https://…)"><input type="text" name="b_alt" value="{{ b.alt }}" placeholder="Describe the image"></div>{% else %}<input type="hidden" name="b_src" value=""><input type="hidden" name="b_alt" value="">{% endif %}
+      {% if b.type == "columns" %}<div class="form-grid"><textarea name="b_left" rows="3">{{ b.left }}</textarea><textarea name="b_right" rows="3">{{ b.right }}</textarea></div>{% else %}<input type="hidden" name="b_left" value=""><input type="hidden" name="b_right" value="">{% endif %}
+      {% if editable %}<div class="block-tools"><button class="btn btn-sm btn-quiet" name="act" value="up:{{ forloop.counter0 }}" title="Move up">↑</button><button class="btn btn-sm btn-quiet" name="act" value="down:{{ forloop.counter0 }}" title="Move down">↓</button><button class="btn btn-sm btn-quiet btn-danger" name="act" value="del:{{ forloop.counter0 }}" title="Remove">✕</button></div>{% endif %}
+    </fieldset>
+    {% endfor %}
+    {% if editable %}<div class="add-blocks"><span class="muted small">Add:</span>{% for k, l in block_types %}<button class="btn btn-sm btn-quiet" name="act" value="add:{{ k }}">{{ l }}</button>{% endfor %}</div>
+    <p class="muted small">Write **bold**, *italic* and [link words](https://…). {{"{{"}}first_name|there{{"}}"}} puts in their first name, or "there" if it's unknown. The footer with the business's address and an unsubscribe link is added to every email.</p>{% endif %}
+  </div>
+  <div class="mail-preview"><div class="muted small">Preview</div><iframe title="Preview" sandbox srcdoc="{{ preview }}"></iframe></div>
+</div>

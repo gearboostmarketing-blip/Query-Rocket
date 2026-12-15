@@ -70,6 +70,12 @@ def set_stage(lead, stage, by=None, value_cents=None, lost_reason=""):
     lead.save(update_fields=fields)
     if stage != Lead.NEW and by is not None:
         responded(lead)
+    if stage == Lead.WON:
+        try:
+            from mailrocket.hooks import lead_won
+            lead_won(lead.person)
+        except ImportError:
+            pass
     log(lead.person, Activity.STAGE, f"{old} → {lead.get_stage_display()}", lead=lead, by=by)
     return True
 

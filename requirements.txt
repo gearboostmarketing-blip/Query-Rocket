@@ -14,3 +14,5 @@ cryptography>=43
 packaging>=24
 django-anymail>=12
 reportlab>=4.0
+mjml>=0.12
+boto3>=1.34
