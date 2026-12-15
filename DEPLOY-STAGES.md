@@ -115,7 +115,10 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 3. Optional: set `SES_RATE` in `.env` to your Amazon SES maximum send rate (default 10 a second).
 4. Sign in: owners land on **Rocket HQ** (the scorecard; press *Set targets*). Everyone else lands in their first app. Each app has its own menu, colour and all-clients page; the switcher is the logo at the top left.
 5. Social posts now live in **Post Rocket** (calendar and composer). Existing social and Google posts move there automatically.
-6. To give a business owner their own login: **Lead Rocket → a client → Setup → Access for the client**. They only ever see their own leads, follow-ups and calls.
+6. To give a business owner their own login: **Lead Rocket → a client → Setup → Access for the client**. They only ever see their own leads, follow-ups, calls and the monthly reports you've sent them.
+7. New-lead alerts (email and text to the business) are set per client under **Lead Rocket → Setup → Alerts**.
+8. Review requests are never automatic. **Local Rocket → a client → Review requests** lists won jobs not asked yet; a marketer presses Email or Text, or the business does it from its own login. To show Google reviews on the client's website, tick *Show Google reviews*, then put `[query_rocket_reviews]` on any page (needs plugin 1.6.0).
+9. Monthly client reports: **Data Rocket → a client → Client reports**. Choose sections, numbers and who gets it. A draft for last month is made at 6:20 on the day you set; it waits there until someone adds a note and presses Send. Celery beat must be running for drafts (it already runs the other schedules).
 
 ## If a stage misbehaves
 
