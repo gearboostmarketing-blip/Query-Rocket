@@ -147,8 +147,8 @@ export function mountMail(opts) {
   /* ------------------------------------------------------------ inline text editing */
   function closeInline() {
     if (inline) { inline.destroy(); inline = null; }
-    const bar = host.querySelector(".mb-ibar");
-    if (bar) bar.remove();
+    host.querySelectorAll(".mb-ibar").forEach((b) => b.remove());
+    const hint = host.querySelector(".mb-hint"); if (hint) hint.hidden = false;
   }
   function openInline(id) {
     closeInline();
@@ -177,10 +177,11 @@ export function mountMail(opts) {
     });
     const bar = document.createElement("div");
     bar.className = "mb-ibar";
+    const hint = host.querySelector(".mb-hint"); if (hint) hint.hidden = true;
     bar.innerHTML = '<button type="button" data-i="bold"><b>B</b></button><button type="button" data-i="italic"><i>I</i></button><button type="button" data-i="underline"><u>U</u></button><button type="button" data-i="link">Link</button>' +
       (rich ? '<button type="button" data-i="bullet">• List</button><button type="button" data-i="ordered">1. List</button>' : "") +
       '<select data-i="merge" aria-label="Insert personal detail"><option value="">Personalize</option>' + (opts.mergeTags || []).map(([k, l]) => '<option value="' + k + '">' + esc(l) + "</option>").join("") + "</select>";
-    el.closest(".mb-block").appendChild(bar);
+    host.querySelector(".mb-top").appendChild(bar);  // in the builder's own toolbar, never covering the email
     bar.addEventListener("mousedown", (e) => { if (e.target.tagName === "BUTTON" || e.target.closest("button")) e.preventDefault(); });
     bar.addEventListener("click", (e) => {
       const k = (e.target.closest("button") || {}).dataset; if (!k || !k.i) return;

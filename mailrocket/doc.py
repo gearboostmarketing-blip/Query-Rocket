@@ -80,8 +80,8 @@ def clean_block(b):
         out.update(html=clean_html(b.get("html"), inline_only=True), level=1 if b.get("level") == 1 else 2, align=align or "left",
                    color=_color(b.get("color"), ""))
     elif t == "text":
-        out.update(html=clean_html(b.get("html")), align=align or "left", color=_color(b.get("color"), ""),
-                   size=_num(b.get("size"), 12, 22, 0))
+        size = _num(b.get("size"), 0, 22, 0)  # 0 means "the email's text size"
+        out.update(html=clean_html(b.get("html")), align=align or "left", color=_color(b.get("color"), ""), size=size if size >= 12 else 0)
     elif t == "button":
         out.update(label=str(b.get("label") or "")[:80], url=safe_url(b.get("url")), align=align or "center", full=bool(b.get("full")),
                    color=_color(b.get("color"), ""), text_color=_color(b.get("text_color"), ""))
