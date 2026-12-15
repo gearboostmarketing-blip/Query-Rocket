@@ -49,6 +49,10 @@ FIELDS = {
     "AWS_ACCESS_KEY_ID": ("aws_key_id", False),
     "AWS_SECRET_ACCESS_KEY": ("aws_secret_enc", True),
     "AWS_REGION": ("aws_region", False),
+    "META_APP_ID": ("meta_app_id", False),
+    "META_APP_SECRET": ("meta_app_secret_enc", True),
+    "LINKEDIN_CLIENT_ID": ("linkedin_client_id", False),
+    "LINKEDIN_CLIENT_SECRET": ("linkedin_secret_enc", True),
 }
 
 

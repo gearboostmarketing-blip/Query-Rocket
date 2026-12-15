@@ -548,6 +548,11 @@ class AppSettings(models.Model):
     aws_key_id = models.CharField(max_length=40, blank=True)
     aws_secret_enc = models.TextField(blank=True)
     aws_region = models.CharField(max_length=20, blank=True)
+    # Social publishing apps (social app).
+    meta_app_id = models.CharField(max_length=40, blank=True)
+    meta_app_secret_enc = models.TextField(blank=True)
+    linkedin_client_id = models.CharField(max_length=60, blank=True)
+    linkedin_secret_enc = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 

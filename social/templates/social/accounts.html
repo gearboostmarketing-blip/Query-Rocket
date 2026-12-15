@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% block title %}Social accounts · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Accounts</h1><p class="sub">Where {{ client.name }}'s approved posts go. Posts are written and approved on the content calendar, then scheduled from the post itself.</p></div></div>
+{% if picks %}
+<section class="panel">
+  <div class="panel-head"><h2>Which of these are {{ client.name }}'s?</h2></div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="pick">
+    <fieldset class="checks">{% for c in picks.choices %}<label class="check"><input type="checkbox" name="choice" value="{{ c.key }}"> {{ c.name }} <span class="muted small">{{ c.platform|title }}</span></label>{% empty %}<p class="muted">Nothing came back. Check the account has a page and the right permissions.</p>{% endfor %}</fieldset>
+    <button class="btn btn-primary" type="submit">Connect these</button></form>
+</section>
+{% endif %}
+<section class="panel">
+  {% for a in accounts %}<div class="call-row"><b>{{ a.name }}</b><span>{{ a.get_platform_display }}</span><span class="muted small">{% if a.expires_at %}Sign-in renews by {{ a.expires_at|date:"M j" }}{% endif %}{% if a.error %} · {{ a.error }}{% endif %}</span>
+    {% if request.user.is_staff and a.platform != "gbp" %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="remove"><input type="hidden" name="id" value="{{ a.id }}"><button class="btn btn-sm btn-quiet" type="submit">Disconnect</button></form>{% endif %}</div>
+  {% empty %}<p class="muted">Nothing connected yet.</p>{% endfor %}
+  <p class="muted small">The Google Business Profile appears here once it's linked under Local → Google profile.</p>
+</section>
+{% if request.user.is_staff %}
+<section class="panel"><div class="panel-head"><h2>Connect</h2></div>
+  <div class="log-form">
+    {% if meta_ready %}<a class="btn" href="{% url 'social:connect' site.id 'meta' %}">Facebook and Instagram</a>{% else %}<span class="muted small">Facebook and Instagram need the Meta app ID and secret in .env (see the guide).</span>{% endif %}
+    {% if li_ready %}<a class="btn" href="{% url 'social:connect' site.id 'linkedin' %}">LinkedIn</a>{% else %}<span class="muted small">LinkedIn needs the LinkedIn app's client ID and secret in .env.</span>{% endif %}
+  </div>
+  <p class="muted small">Sign in as someone who manages the client's page. Instagram must be a professional account linked to the Facebook page. LinkedIn company pages need LinkedIn's Community Management API approval for your app; until then you can post to a personal profile. LinkedIn sign-ins last about 60 days, then reconnect.</p>
+</section>
+{% endif %}
+{% endblock %}
