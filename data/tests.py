@@ -149,7 +149,7 @@ class CollectTests(TestCase):
                               {"k": "form", "v": "visitor0001", "s": "s1", "u": "https://godscountrymaples.com/contact/",
                                "id": {"email": "mary@example.com", "name": "Mary"}}])
         self.client.force_login(self.owner)
-        r = self.client.get(f"/data/sites/{self.shop.id}/")
+        r = self.client.get(f"/data/sites/{self.shop.id}/website/")
         self.assertContains(r, "Where visits come from")
         self.assertContains(r, "Tapped to call")
         r = self.client.get(f"/data/sites/{self.main.id}/people/?q=mary@example.com")
@@ -197,3 +197,83 @@ class CollectTests(TestCase):
         SiteConnector.objects.filter(site=self.main).update(plugin_version="1.3.0")
         r = self.client.post(f"/data/sites/{self.main.id}/setup/", {"site": self.main.id, "do": "on"}, follow=True)
         self.assertContains(r, "Update the Query Rocket Connector plugin to 1.4.0")
+
+
+@override_settings(STORAGES=STATIC)
+class MetricHubTests(TestCase):
+    def setUp(self):
+        from datetime import date
+        self.day = timezone.localdate() - timedelta(days=1)
+        gb = Agency.objects.get_or_create(name="GearBoost Marketing")[0]
+        self.joe = Client.objects.create(name="Joe's Auto", agency=gb, areas=["seo", "data", "crm"])
+        self.site = Site.objects.create(name="Joe's", url="https://joesauto.com/", client=self.joe)
+        self.joe.main_site = self.site
+        self.joe.save()
+        self.owner = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+
+    def _at(self, hour=12):
+        from datetime import datetime, time as t
+        return timezone.make_aware(datetime.combine(self.day, t(hour, 0)))
+
+    def fill(self):
+        from core.models import AIAnswer, AIScan, AnalyticsDaily, PageDaily
+        from crm.models import Call, Lead, TrackingNumber
+        PageDaily.objects.create(site=self.site, url="https://joesauto.com/", date=self.day, clicks=40, impressions=900)
+        AnalyticsDaily.objects.create(site=self.site, path="/", date=self.day, sessions=55, key_events=3)
+        v = Visitor.objects.create(client=self.joe, vid="visitor0001", first_seen=self._at(), last_seen=self._at(), first_medium="ai", first_source="chatgpt")
+        Event.objects.create(client=self.joe, site=self.site, visitor=v, ts=self._at(), kind="pageview", session="s1", medium="ai", source="chatgpt")
+        Event.objects.create(client=self.joe, site=self.site, visitor=v, ts=self._at(), kind="call_click", session="s1")
+        p = Person.objects.create(client=self.joe, first_seen=self._at(), last_seen=self._at(), name="Mary")
+        Lead.objects.create(client=self.joe, person=p, stage="won", value_cents=64000, medium="ai", created_at=self._at(9),
+                            first_response_at=self._at(9).replace(minute=12), closed_at=self._at(15))
+        tn = TrackingNumber.objects.create(client=self.joe, number="+15705550111", source="organic")
+        Call.objects.create(client=self.joe, tracking=tn, call_sid="CA1", started_at=self._at(), status="missed", first_time=True)
+        scan = AIScan.objects.create(site=self.site, status=AIScan.DONE, finished_at=self._at())
+        AIAnswer.objects.create(scan=scan, prompt_text="q", engine="chatgpt", mentioned=True, cited=True, position=1)
+
+    def test_rollup_pulls_every_source_into_one_place(self):
+        from . import metrics
+        from .models import Metric
+        self.fill()
+        metrics.rollup(self.joe, self.day)
+        m = {(x.source, x.metric, x.dim): x.value for x in Metric.objects.filter(client=self.joe, date=self.day)}
+        self.assertEqual(m[("seo", "clicks", "")], 40)
+        self.assertEqual(m[("seo", "organic_sessions", "")], 55)
+        self.assertEqual(m[("web", "visits", "ai")], 1)
+        self.assertEqual(m[("web", "actions", "ai")], 1)
+        self.assertEqual(m[("crm", "won_value_cents", "ai")], 64000)
+        self.assertEqual(m[("crm", "response_minutes", "")], 12)
+        self.assertEqual(m[("calls", "missed", "")], 1)
+        self.assertEqual(m[("calls", "calls", "organic")], 1)
+        self.assertEqual(m[("aieo", "score", "")], 100)
+        n = Metric.objects.count()
+        metrics.rollup(self.joe, self.day)
+        self.assertEqual(Metric.objects.count(), n, "running again replaces, never duplicates")
+
+    def test_one_broken_collector_doesnt_stop_the_rest(self):
+        from . import metrics
+        from .models import Metric
+        def broken(client, day):
+            raise RuntimeError("boom")
+        metrics.COLLECTORS.append(broken)
+        try:
+            self.fill()
+            metrics.rollup(self.joe, self.day)
+        finally:
+            metrics.COLLECTORS.remove(broken)
+        self.assertTrue(Metric.objects.filter(source="seo", metric="clicks").exists())
+
+    def test_dashboard_and_csv(self):
+        from . import metrics
+        self.fill()
+        metrics.rollup(self.joe, self.day)
+        self.client.force_login(self.owner)
+        r = self.client.get(f"/data/sites/{self.site.id}/")
+        self.assertContains(r, "Google search clicks")
+        self.assertContains(r, "Won value")
+        self.assertContains(r, "$640.00")
+        self.assertContains(r, "AI answers")
+        csv_text = self.client.get(f"/data/sites/{self.site.id}/export.csv").content.decode()
+        self.assertIn("seo,clicks,,40.0", csv_text)
+        r = self.client.post(f"/data/sites/{self.site.id}/", follow=True)
+        self.assertContains(r, "Numbers refreshed")

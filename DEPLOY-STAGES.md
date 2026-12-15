@@ -11,11 +11,11 @@ on under **Clients → Areas on this server**, so deploying never changes what c
 | 2 | Data Rocket: first-party tracker in the WordPress plugin, consent, visitors joined to contacts | Data |
 | 3 | Lead Rocket: CRM (contacts, timeline, pipeline, Today) and call tracking (Twilio) | CRM |
 | 4 | Query Rocket additions: AIEO gap report and score, agent-readiness checks and test runs | none (inside SEO) |
-| 5 | Local Rocket: Google Business Profile, reviews, listings | Local (already on) |
-| 6 | Copy Rocket: content calendar and schedule, commitments and reminders, templates, AI drafts, lead magnets | Content |
-| 7 | Mail Rocket: block email builder (MJML), SES sending domains, campaigns, automations | Email |
-| 8 | Post Rocket: GBP, Facebook, Instagram and LinkedIn publishing from the calendar | Social |
-| 9 | Data Rocket reports: dashboards, report builder, benchmarks | Data |
+| 5 | Data Rocket hub: one daily metrics store fed by every area (SEO, website, CRM, calls, AIEO), client dashboard with trends and "where results came from", CSV export | Data (already on) |
+| 6 | Local Rocket: Google Business Profile, reviews, listings (writes GBP numbers into the hub) | Local (already on) |
+| 7 | Copy Rocket: content calendar and schedule, commitments and reminders, templates, AI drafts, lead magnets | Content |
+| 8 | Mail Rocket: block email builder (MJML), SES sending domains, campaigns, automations (writes email numbers into the hub) | Email |
+| 9 | Post Rocket: GBP, Facebook, Instagram and LinkedIn publishing from the calendar (writes social numbers into the hub) | Social |
 | 10 | Success Rocket: client health, snapshots, touchpoints, client requests | Client success |
 
 ## Deploying one stage
@@ -62,6 +62,16 @@ should see it (**Settings → Team → Edit**).
 2. **CRM → Setup**: connect Twilio, set the ring-to and website numbers, buy numbers. Update the plugin settings by pressing **Save** once on **Data → Setup** if numbers don't swap within a minute.
 3. Call the Search number from your phone: you should hear the recording notice, the business phone should ring, and the call should appear under **Calls** and as a lead on **Today**.
 4. Register each client for business texting (A2P 10DLC) in Twilio before ticking **Texting is registered**.
+
+## Stage 5 specifically (Data hub)
+
+After deploying, fill in history once (it reads what's already stored, so it's quick):
+
+```bash
+docker compose exec web python manage.py rollup_metrics --days 365
+```
+
+After that it runs every morning at 6:20 for the last three days (late Google and phone data gets picked up).
 
 ## If a stage misbehaves
 

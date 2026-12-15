@@ -120,3 +120,24 @@ class Event(models.Model):
     @property
     def is_conversion(self):
         return self.kind in self.CONVERSIONS
+
+
+class Metric(models.Model):
+    """One number for one client on one day: the shared shape every area writes into (SEO, first-party, CRM, calls,
+    AIEO, and later Local, Social, Email and Ads). Reports, dashboards and benchmarks read only from here.
+
+    source: seo, web, crm, calls, aieo, local, social, email, ads
+    metric: e.g. clicks, impressions, sessions, visitors, leads, won_value_cents, calls, missed_calls, score
+    dim:    an optional breakdown: a channel (organic, ai, social...), a platform (facebook, linkedin), or "" for the total
+    """
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="metrics")
+    date = models.DateField()
+    source = models.CharField(max_length=12)
+    metric = models.CharField(max_length=40)
+    dim = models.CharField(max_length=60, blank=True, default="")
+    value = models.FloatField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["client", "date", "source", "metric", "dim"], name="one_metric_per_day")]
+        indexes = [models.Index(fields=["client", "source", "metric", "date"])]
