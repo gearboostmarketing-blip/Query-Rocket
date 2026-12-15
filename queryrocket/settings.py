@@ -190,6 +190,8 @@ META_APP_ID = os.environ.get("META_APP_ID", "")
 META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
 LINKEDIN_CLIENT_ID = os.environ.get("LINKEDIN_CLIENT_ID", "")
 LINKEDIN_CLIENT_SECRET = os.environ.get("LINKEDIN_CLIENT_SECRET", "")
+INBOUND_EMAIL_DOMAIN = os.environ.get("INBOUND_EMAIL_DOMAIN", "")   # e.g. replies.gearboostmarketing.com (SES receiving)
+SERP_API_KEY = os.environ.get("SERP_API_KEY", "")
 GRAPH_VERSION = os.environ.get("GRAPH_VERSION", "v26.0")         # Meta Graph API; bump when Meta retires it
 LINKEDIN_VERSION = os.environ.get("LINKEDIN_VERSION", "202609")   # LinkedIn's YYYYMM API version
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
@@ -226,6 +228,8 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["lead-follow-ups"] = {"task": "crm.automation.process_due", "schedule": 60.0}
+CELERY_BEAT_SCHEDULE["booking-reminders"] = {"task": "crm.booking.send_reminders", "schedule": crontab(minute="*/10")}
 CELERY_BEAT_SCHEDULE["report-drafts"] = {"task": "data.tasks_reports.make_report_drafts", "schedule": crontab(hour=6, minute=20)}
 CELERY_BEAT_SCHEDULE["success-digest"] = {"task": "success.tasks.morning_digest", "schedule": crontab(hour=7, minute=40)}
 CELERY_BEAT_SCHEDULE["social-due"] = {"task": "social.tasks.publish_due", "schedule": crontab(minute="*/5")}

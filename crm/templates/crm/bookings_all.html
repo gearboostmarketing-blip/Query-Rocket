@@ -1,0 +1,7 @@
+{% extends "core/base.html" %}
+{% block title %}Bookings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Bookings</h1><p class="sub">What's coming up for every client.</p></div></div>
+<section class="panel">{% for a in rows %}<div class="call-row"><span style="width:150px">{{ a.starts_at|date:"D M j, g:i a" }}</span><b>{{ a.person.name|default:a.person.phone }}</b><span class="muted small">{{ a.service.name }}</span><span class="badge-soft">{{ a.client.name }}</span><span class="mb-gap"></span><a class="btn btn-sm btn-quiet" href="{% url 'crm:bookings' a.client.main.id %}?week={{ a.starts_at|date:'Y-m-d' }}">Open</a></div>
+{% empty %}<p class="muted">Nothing booked yet.</p>{% endfor %}</section>
+{% endblock %}

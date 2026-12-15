@@ -1,0 +1,55 @@
+{% extends "crm/w/_base.html" %}
+{% block title %}{{ form.name }} · {{ client.name }}{% endblock %}
+{% block body %}<div class="wrap">
+{% if standalone %}<h1>{{ form.name }}</h1><p class="sub">{{ client.name }}</p>{% endif %}
+<form id="qf" novalidate>
+  <div class="grid">
+  {% for f in fields %}
+    <div class="{% if f.width == 'half' %}half{% else %}full{% endif %}" data-id="{{ f.id }}">
+    {% if f.type == "heading" %}<p style="font-weight:700;margin:6px 0 0">{{ f.label }}</p>{% if f.help %}<p class="help">{{ f.help }}</p>{% endif %}
+    {% elif f.type == "radio" or f.type == "checkbox" %}
+      <fieldset class="choices" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:14px;margin-bottom:4px">{{ f.label }}{% if f.required %}<span class="req" aria-hidden="true">*</span>{% endif %}</legend>
+      {% for o in f.options %}<label><input type="{{ f.type }}" name="{{ f.id }}" value="{{ o }}"> {{ o }}</label>{% endfor %}</fieldset>
+    {% else %}
+      <label for="q-{{ f.id }}">{{ f.label }}{% if f.required %}<span class="req" aria-hidden="true">*</span>{% endif %}</label>
+      {% if f.type == "textarea" %}<textarea id="q-{{ f.id }}" name="{{ f.id }}" placeholder="{{ f.placeholder }}"{% if f.required %} required{% endif %}></textarea>
+      {% elif f.type == "select" %}<select id="q-{{ f.id }}" name="{{ f.id }}"{% if f.required %} required{% endif %}><option value="">Choose…</option>{% for o in f.options %}<option>{{ o }}</option>{% endfor %}</select>
+      {% else %}<input id="q-{{ f.id }}" name="{{ f.id }}" placeholder="{{ f.placeholder }}"{% if f.required %} required{% endif %}
+        type="{% if f.type == 'email' %}email{% elif f.type == 'phone' %}tel{% elif f.type == 'date' %}date{% elif f.type == 'number' %}number{% else %}text{% endif %}"
+        autocomplete="{% if f.type == 'email' %}email{% elif f.type == 'phone' %}tel{% elif f.role == 'name' %}name{% elif f.type == 'address' %}street-address{% else %}off{% endif %}">{% endif %}
+    {% endif %}
+    {% if f.help and f.type != "heading" %}<div class="help">{{ f.help }}</div>{% endif %}
+    <div class="err" hidden></div></div>
+  {% endfor %}
+  {% if form.optin_label %}<div class="full optin"><label><input type="checkbox" name="__optin"> {{ form.optin_label }}</label></div>{% endif %}
+  </div>
+  <div class="trap" aria-hidden="true"><label>Website <input name="website_url" tabindex="-1" autocomplete="off"></label></div>
+  <div style="margin-top:16px;display:flex;gap:12px;align-items:center"><button class="btn" type="submit">{{ form.submit_label }}</button><span class="err" id="qf-err" role="alert"></span></div>
+</form>
+<div class="ok" id="qf-ok" hidden role="status"></div>
+</div>{% endblock %}
+{% block js %}<script>
+(function(){
+var F=document.getElementById('qf'),T0=Date.now(),URL_='{{ request.path|escapejs }}submit/';
+F.addEventListener('submit',function(e){
+  e.preventDefault();var b=F.querySelector('button[type=submit]'),vals={};
+  {% if preview %}document.getElementById('qf-err').textContent='Preview only: nothing was sent.';return;{% endif %}
+  F.querySelectorAll('.err').forEach(function(x){x.hidden=true;x.textContent='';});
+  F.querySelectorAll('[data-id]').forEach(function(box){var id=box.getAttribute('data-id'),ins=box.querySelectorAll('input,select,textarea');if(!ins.length)return;
+    if(ins[0].type==='checkbox'){vals[id]=[].filter.call(ins,function(i){return i.checked;}).map(function(i){return i.value;});}
+    else if(ins[0].type==='radio'){var c=[].filter.call(ins,function(i){return i.checked;})[0];vals[id]=c?c.value:'';}
+    else vals[id]=ins[0].value;});
+  var opt=F.querySelector('[name=__optin]');
+  b.disabled=true;
+  qrJSON(URL_,{fields:vals,optin:opt&&opt.checked?1:0,website_url:F.website_url.value,ms:Date.now()-T0,vid:'{{ vid|escapejs }}',page:'{{ page|escapejs }}'}).then(function(j){
+    b.disabled=false;
+    if(j.ok){F.hidden=true;var ok=document.getElementById('qf-ok');ok.textContent=j.message||'Thanks!';ok.hidden=false;
+      try{parent.postMessage({qr:'event',kind:'form',props:{form:'{{ form.name|escapejs }}'}},'*');}catch(_){}
+      if(j.redirect){try{parent.postMessage({qr:'redirect',url:j.redirect},'*');}catch(_){} if(parent===window)location.href=j.redirect;}
+      return;}
+    if(j.errors){var first=null;Object.keys(j.errors).forEach(function(id){var box=F.querySelector('[data-id="'+id+'"]');if(!box)return;var er=box.querySelector('.err');er.textContent=j.errors[id];er.hidden=false;first=first||box.querySelector('input,select,textarea');});if(first)first.focus();}
+    else document.getElementById('qf-err').textContent=j.error||'Something went wrong. Please try again.';
+  }).catch(function(){b.disabled=false;document.getElementById('qf-err').textContent='No connection. Please try again.';});
+});
+})();
+</script>{% endblock %}

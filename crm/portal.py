@@ -169,3 +169,58 @@ def recording(request, call_id):
     resp = HttpResponse(data, content_type="audio/mpeg")
     resp["Cache-Control"] = "private, no-store"
     return resp
+
+
+# ------------------------------------------------------------------ the business answers its own website chats and sees bookings
+
+@login_required
+def inbox(request):
+    from .models import ChatThread
+    from .views_growth import _thread_ctx
+    acc, client = _me(request)
+    qs = ChatThread.objects.filter(client=client).select_related("person", "lead")
+    if request.GET.get("show") != "all":
+        qs = qs.filter(closed=False)
+    threads = list(qs[:100])
+    want = request.GET.get("chat")
+    t = next((x for x in threads if str(x.id) == want), None) if want else (threads[0] if threads else None)
+    if want and not t:
+        t = ChatThread.objects.filter(client=client, id=want if str(want).isdigit() else 0).first()
+    if t:
+        ChatThread.objects.filter(id=t.id).update(staff_read_at=timezone.now())
+    return _render(request, "portal/inbox.html", {"threads": threads, "t": t, "show_all": request.GET.get("show") == "all",
+                                                  **(_thread_ctx(t) if t else {})})
+
+
+@login_required
+def chat_thread(request, thread_id):
+    from .models import ChatThread
+    from .views_growth import chat_json
+    acc, client = _me(request)
+    t = get_object_or_404(ChatThread.objects.select_related("client", "person", "lead"), id=thread_id, client=client)
+    if request.method == "POST" and not acc.can_edit:
+        from django.http import JsonResponse
+        return JsonResponse({"ok": False, "error": "Your login can look but not reply."}, status=403)
+    return chat_json(request, t, request.user)
+
+
+@login_required
+def bookings(request):
+    from . import booking
+    from .models import Appointment
+    acc, client = _me(request)
+    if request.method == "POST" and acc.can_edit:
+        a = get_object_or_404(Appointment, id=request.POST.get("appt"), client=client)
+        do = request.POST.get("do")
+        if do in ("done", "no_show"):
+            a.status = Appointment.DONE if do == "done" else Appointment.NO_SHOW
+            a.save(update_fields=["status"])
+        elif do == "cancel":
+            booking.cancel(a, by=request.user, why=request.POST.get("why", "")[:300], notify_them=True)
+        return redirect("portal:bookings")
+    s = booking.settings_for(client)
+    now = timezone.now()
+    upcoming = Appointment.objects.filter(client=client, status=Appointment.BOOKED, starts_at__gte=now - timedelta(hours=2)).select_related("person", "service")[:100]
+    past = Appointment.objects.filter(client=client, starts_at__lt=now).exclude(status=Appointment.BOOKED).select_related("person", "service").order_by("-starts_at")[:30]
+    return _render(request, "portal/bookings.html", {"upcoming": upcoming, "past": past, "s": s, "label": booking.local_label,
+                                                     "feed": request.build_absolute_uri(f"/w/feed/{s.feed_token}.ics")})

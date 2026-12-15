@@ -1,0 +1,5 @@
+<div class="hours-edit" role="group" aria-label="Opening hours">{% for d, name, open, a, b, a2, b2 in hours %}
+  <div class="hours-row"><label class="check"><input type="checkbox" name="h_{{ d }}_open" value="1"{% if open %} checked{% endif %}> {{ name }}</label>
+    <input type="time" name="h_{{ d }}_from" value="{{ a }}" aria-label="{{ name }} from"><span>to</span><input type="time" name="h_{{ d }}_to" value="{{ b }}" aria-label="{{ name }} to">
+    <details class="hours-more"{% if a2 %} open{% endif %}><summary class="small muted">+ split</summary><input type="time" name="h_{{ d }}_from2" value="{{ a2 }}" aria-label="{{ name }} second from"><span>to</span><input type="time" name="h_{{ d }}_to2" value="{{ b2 }}" aria-label="{{ name }} second to"></details></div>
+{% endfor %}</div>

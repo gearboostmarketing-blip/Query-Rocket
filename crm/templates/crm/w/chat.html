@@ -1,0 +1,77 @@
+{% extends "crm/w/_base.html" %}
+{% block title %}Chat · {{ client.name }}{% endblock %}
+{% block css %}
+html,body{height:100%;overflow:hidden}
+.launch{position:absolute;bottom:10px;{{ w.chat_position }}:10px;width:60px;height:60px;border-radius:50%;background:var(--c);color:#fff;border:0;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.22);display:grid;place-items:center}
+.launch svg{width:28px;height:28px}.badge{position:absolute;top:-2px;right:-2px;background:#d92d20;color:#fff;border-radius:10px;font:700 11px/18px sans-serif;min-width:18px;text-align:center;padding:0 4px}
+.panel{position:absolute;inset:0;display:flex;flex-direction:column;background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);overflow:hidden}
+@media(max-width:520px){.panel{border-radius:0}}
+.head{background:var(--c);color:#fff;padding:16px 16px 14px;display:flex;gap:10px;align-items:flex-start}
+.head h2{font-size:16px;margin:0}.head p{margin:2px 0 0;font-size:13px;opacity:.9}.x{margin-left:auto;background:none;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px}
+.status{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--soft)}
+.m{max-width:82%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;font-size:14.5px}
+.m.them{background:#fff;border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
+.m.me{background:var(--c);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.who{font-size:11.5px;color:var(--muted);margin:2px 4px -4px}
+.ask{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
+.ask input{padding:8px 10px;font-size:14px}.ask .btn{padding:9px 14px;font-size:14px}
+.compose{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);background:#fff}
+.compose textarea{min-height:42px;max-height:120px;height:42px;padding:10px 12px;font-size:14.5px;resize:none}
+.compose .btn{padding:0 14px}.foot{font-size:11px;color:var(--muted);text-align:center;padding:0 0 8px;background:#fff}
+{% endblock %}
+{% block body %}
+<button class="launch" id="open" aria-label="Chat with {{ client.name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="badge" id="badge" hidden>1</span></button>
+<section class="panel" id="panel" hidden aria-label="Chat with {{ client.name }}">
+  <div class="head"><div><h2>{{ w.chat_title }}</h2><p><span class="status" style="background:{% if staffed %}#4ade80{% else %}#d1d5db{% endif %}"></span>{% if staffed %}We usually reply in a few minutes{% else %}We'll get back to you soon{% endif %}</p></div><button class="x" id="close" aria-label="Close chat">×</button></div>
+  <div class="log" id="log" aria-live="polite"><div class="m them">{{ w.chat_greeting }}</div></div>
+  <form class="compose" id="send"><label class="trap">Website <input name="website_url" tabindex="-1" autocomplete="off"></label><textarea id="msg" placeholder="Type a message…" aria-label="Message" maxlength="2000"></textarea><button class="btn" type="submit" aria-label="Send">➤</button></form>
+  <div class="foot">{{ client.name }}</div>
+</section>
+{% endblock %}
+{% block js %}<script>
+(function(){
+var BASE='{{ request.path|escapejs }}'.replace(/chat\/$/,'chat/'),KEY='qrchat:{{ w.key|escapejs }}',tok='',after=0,open=false,timer=null,unread=0,known=false,asking=false;
+try{tok=localStorage.getItem(KEY)||'';}catch(e){}
+var log=document.getElementById('log'),panel=document.getElementById('panel'),btn=document.getElementById('open'),badge=document.getElementById('badge');
+function tell(){try{parent.postMessage({qr:'chat',open:open,w:84,h:84},'*');}catch(e){}}
+function add(m){var d=document.createElement('div');d.className='m '+(m.who==='me'?'me':'them');d.textContent=m.body;if(m.name&&m.who!=='me'){var n=document.createElement('div');n.className='who';n.textContent=m.name;log.appendChild(n);}log.appendChild(d);log.scrollTop=log.scrollHeight;}
+function askForm(){
+  if(asking||known)return;asking=true;var f=document.createElement('form');f.className='ask';
+  f.innerHTML='<input name="name" placeholder="Your name" autocomplete="name" aria-label="Your name"><input name="phone" placeholder="Phone" autocomplete="tel" inputmode="tel" aria-label="Phone"><input name="email" placeholder="Email" autocomplete="email" type="email" aria-label="Email"><button class="btn" type="submit">Send my details</button>';
+  f.addEventListener('submit',function(e){e.preventDefault();qrJSON(BASE+'contact/',{token:tok,name:f.name.value,phone:f.phone.value,email:f.email.value}).then(function(j){if(j.ok){f.remove();known=true;poll();}else alert(j.error||'Please check your details.');});});
+  log.appendChild(f);log.scrollTop=log.scrollHeight;
+}
+function poll(){
+  if(!tok)return;
+  qrJSON(BASE+'poll/?token='+encodeURIComponent(tok)+'&after='+after).then(function(j){
+    if(!j.ok){if(j._status===404){tok='';try{localStorage.removeItem(KEY);}catch(e){}}return;}
+    known=j.known;
+    j.messages.forEach(function(m){if(m.id>after){after=m.id;add(m);if(!open&&m.who!=='me')unread++;}});
+    badge.hidden=!unread;badge.textContent=unread;
+    if(j.ask&&!known)askForm();
+  });
+}
+function schedule(){clearInterval(timer);if(tok)timer=setInterval(poll,open?3000:20000);}
+btn.onclick=function(){open=true;unread=0;badge.hidden=true;btn.hidden=true;panel.hidden=false;tell();schedule();poll();setTimeout(function(){document.getElementById('msg').focus();},50);};
+document.getElementById('close').onclick=function(){open=false;panel.hidden=true;btn.hidden=false;tell();schedule();};
+var ta=document.getElementById('msg');
+ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();document.getElementById('send').requestSubmit();}});
+document.getElementById('send').addEventListener('submit',function(e){
+  e.preventDefault();var body=ta.value.trim();if(!body)return;ta.value='';
+  if(!tok){
+    log.innerHTML='';
+    qrJSON(BASE+'start/',{body:body,vid:'{{ vid|escapejs }}',page:'{{ page|escapejs }}',website_url:this.website_url.value}).then(function(j){
+      if(!j.ok){ta.value=body;alert(j.error||'Please try again.');return;}
+      tok=j.token;try{localStorage.setItem(KEY,tok);}catch(e){}
+      j.messages.forEach(function(m){after=Math.max(after,m.id);add(m);});schedule();
+      try{parent.postMessage({qr:'event',kind:'chat',props:{}},'*');}catch(_){}
+    });
+  } else {
+    qrJSON(BASE+'send/',{token:tok,body:body}).then(function(j){if(!j.ok){ta.value=body;if(j.error)alert(j.error);}else poll();});
+  }
+});
+if(tok){log.innerHTML='';poll();schedule();}
+tell();
+})();
+</script>{% endblock %}

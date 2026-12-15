@@ -27,11 +27,11 @@ DEFAULTS = {  # what .env (or the built-in default) gives, shown as placeholders
     "crawl_interval_days": "CRAWL_INTERVAL_DAYS", "crawl_delay_seconds": "CRAWL_DELAY_SECONDS",
     "default_max_pages": "CRAWL_MAX_PAGES", "fix_max_per_run": "FIX_MAX_PER_RUN",
     "openai_model": "OPENAI_MODEL", "perplexity_model": "PERPLEXITY_MODEL", "gemini_model": "GEMINI_MODEL",
-    "ai_visibility_runs": "AI_VISIBILITY_RUNS",
+    "ai_visibility_runs": "AI_VISIBILITY_RUNS", "inbound_email_domain": "INBOUND_EMAIL_DOMAIN",
 }
 SECRETS = {  # form field -> AppSettings field, for keys that are never shown back
     "google_maps_key": "google_maps_key_enc", "openai_key": "openai_key_enc",
-    "perplexity_key": "perplexity_key_enc", "gemini_key": "gemini_key_enc",
+    "perplexity_key": "perplexity_key_enc", "gemini_key": "gemini_key_enc", "serp_key": "serp_key_enc",
 }
 
 
@@ -178,7 +178,7 @@ def _save_section(request, app, section, form):
             app.email_api_key_enc = encrypt(d["email_api_key"].strip())
         app.smtp_tls = d["smtp_tls"]
         changed = ["report_email_to", "email_from", "smtp_host", "smtp_port", "smtp_user", "smtp_password_enc", "smtp_tls",
-                   "email_provider", "email_api_key_enc"]
+                   "email_provider", "email_api_key_enc", "inbound_email_domain"]
     elif section == "crawl":
         changed = ["crawl_interval_days", "crawl_delay_seconds", "default_max_pages", "fix_max_per_run"]
     elif section in ("maps", "engines"):

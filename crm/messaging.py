@@ -60,7 +60,8 @@ def send_email(lead, subject, body, by=None):
     text = f"{body}\n\n{signer}\n{lead.client.name}"
     html = ('<div style="font:15px/1.6 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#222">' +
             "".join(f"<p>{escape(p).replace(chr(10), '<br>')}</p>" for p in re.split(r"\n\s*\n", text)) + "</div>")
-    reply_to = dom.reply_to or (by.email if by and by.email else "")
+    from . import notify
+    reply_to = notify.reply_address(lead.person, dom.reply_to or (by.email if by and by.email else ""))
     # One-to-one replies aren't marketing: no list, no unsubscribe link; the reply goes to the business.
     ses.client().send_email(FromEmailAddress=f"{signer} at {lead.client.name} <{dom.from_address}>", Destination={"ToAddresses": [to]},
                             ReplyToAddresses=[reply_to] if reply_to else [],

@@ -554,6 +554,8 @@ class AppSettings(models.Model):
     meta_app_secret_enc = models.TextField(blank=True)
     linkedin_client_id = models.CharField(max_length=60, blank=True)
     linkedin_secret_enc = models.TextField(blank=True)
+    inbound_email_domain = models.CharField(max_length=200, blank=True)   # replies to lead emails come back through SES here
+    serp_key_enc = models.TextField(blank=True)                           # Serper.dev key for Copy Rocket's briefs
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.CharField(max_length=150, blank=True)
 

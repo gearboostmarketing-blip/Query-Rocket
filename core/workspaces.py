@@ -14,7 +14,8 @@ WORKSPACES = {
     "content": ("content:home", [("All clients", "content:home", ""), ("Calendar", "content:calendar_all", ""), ("Checklists", "checklists_home", "?area=content")]),
     "social": ("social:home", [("All clients", "social:home", ""), ("Calendar", "social:calendar_all", ""), ("Post queue", "social:queue_all", ""), ("Checklists", "checklists_home", "?area=social")]),
     "email": ("email:all", [("All clients", "email:all", ""), ("Checklists", "checklists_home", "?area=email")]),
-    "crm": ("crm:home", [("All clients", "crm:home", ""), ("Today", "crm:today_all", ""), ("Checklists", "checklists_home", "?area=crm")]),
+    "crm": ("crm:home", [("All clients", "crm:home", ""), ("Today", "crm:today_all", ""), ("Inbox", "crm:inbox_all", ""),
+                         ("Bookings", "crm:bookings_all", ""), ("Checklists", "checklists_home", "?area=crm")]),
     "data": ("data:home", [("All clients", "data:home", ""), ("Checklists", "checklists_home", "?area=data")]),
     "success": ("success:home", [("All clients", "success:home", ""), ("Calendar", "success:calendar", ""), ("Checklists", "checklists_home", "?area=success")]),
 }

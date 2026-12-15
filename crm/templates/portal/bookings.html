@@ -1,0 +1,11 @@
+{% extends "portal/base.html" %}
+{% block title %}Bookings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Bookings</h1><p class="sub">Appointments booked online or by your marketing team.{% if s.on %} Times are {{ s.tz }}.{% endif %}</p></div></div>
+<section class="panel"><div class="panel-head"><h2>Coming up</h2></div>
+{% for a in upcoming %}<div class="call-row"><b style="min-width:190px">{{ a.starts_at|date:"D M j, g:i a" }}</b><span>{{ a.person.name|default:a.person.phone }}{% if a.person.phone %} · {{ a.person.phone }}{% endif %}</span><span class="muted small">{{ a.service.name }}{% if a.address %} · {{ a.address }}{% endif %}</span><span class="mb-gap"></span>
+  {% if acc.can_edit %}<form method="post" class="row-actions">{% csrf_token %}<input type="hidden" name="appt" value="{{ a.id }}"><button class="btn btn-sm" name="do" value="done">Done</button><button class="btn btn-sm btn-quiet" name="do" value="no_show">No-show</button><button class="btn btn-sm btn-quiet btn-danger" name="do" value="cancel" onclick="return confirm('Cancel and let them know?')">Cancel</button></form>{% endif %}</div>
+{% empty %}<p class="muted">Nothing booked.</p>{% endfor %}</section>
+{% if past %}<section class="panel"><div class="panel-head"><h2>Recent</h2></div>{% for a in past %}<div class="call-row small"><span>{{ a.starts_at|date:"M j, g:i a" }}</span><span>{{ a.person.name|default:a.person.phone }}</span><span class="muted">{{ a.get_status_display }}</span></div>{% endfor %}</section>{% endif %}
+<p class="small muted">Add your bookings to Google or Apple Calendar: subscribe to <code>{{ feed }}</code></p>
+{% endblock %}

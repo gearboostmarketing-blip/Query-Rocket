@@ -24,7 +24,8 @@ def recipients(client):
 def message(lead, base):
     p = lead.person
     who = p.name or p.phone or p.email or "Someone"
-    how = {"form": "filled in a form", "call": "called", "text": "texted", "order": "ordered online", "manual": "was added"}.get(lead.came_by, "reached out")
+    how = {"form": "filled in a form", "call": "called", "text": "texted", "order": "ordered online", "manual": "was added",
+           "chat": "chatted on the website", "booking": "booked a time online"}.get(lead.came_by, "reached out")
     lines = [f"New lead for {lead.client.name}: {who} {how}."]
     if lead.summary:
         lines.append(f"“{lead.summary[:300]}”")
@@ -77,3 +78,45 @@ def queue(lead):
         send_lead_alert.delay(lead.id)
     except Exception:
         send_lead_alert(lead.id)
+
+
+def _team_email(client, subject, body):
+    emails, _ = recipients(client)
+    if not emails or not conf.email_configured():
+        return 0
+    try:
+        EmailMessage(subject, body, conf.get("DEFAULT_FROM_EMAIL"), emails, connection=conf.mail_connection()).send()
+    except Exception:
+        return 0
+    return len(emails)
+
+
+def booking_alert(appt, cancelled=False):
+    """Tell the business about a booking or a cancellation made by the customer."""
+    from django.conf import settings
+    from .booking import local_label
+    base = f"https://{settings.DOMAIN}" if settings.DOMAIN else ""
+    p = appt.person
+    what = appt.service.name if appt.service else "an appointment"
+    head = f"{'Cancelled' if cancelled else 'New booking'}: {p.name or p.phone or p.email} · {what} · {local_label(appt)}"
+    lines = [head, "", *(x for x in [p.phone and f"Phone: {p.phone}", p.email and f"Email: {p.email}",
+                                      appt.address and f"Address: {appt.address}", appt.notes and f"Notes: {appt.notes}"] if x)]
+    if base:
+        lines += ["", f"See it: {base}{reverse('crm:bookings_all')}"]
+    return _team_email(appt.client, f"{head} ({appt.client.name})", "\n".join(lines))
+
+
+@shared_task
+def chat_alert(thread_id):
+    """Someone started a chat: email the team once, with a link to answer it."""
+    from django.conf import settings
+    from .models import ChatThread
+    t = ChatThread.objects.select_related("client").filter(id=thread_id).first()
+    if not t:
+        return 0
+    first = t.messages.filter(who="visitor").first()
+    base = f"https://{settings.DOMAIN}" if settings.DOMAIN else ""
+    body = (f"Someone is chatting on {t.client.name}'s website{(' (' + t.page + ')') if t.page else ''}:\n\n"
+            f"“{first.body[:400] if first else ''}”\n\nAnswer now: {base}{reverse('crm:inbox_all')}?chat={t.id}\n"
+            f"Business login: {base}{reverse('portal:inbox')}?chat={t.id}")
+    return _team_email(t.client, f"New chat on {t.client.name}'s website", body)

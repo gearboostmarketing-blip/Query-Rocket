@@ -79,8 +79,12 @@ def dial_done(request):
             leads.responded(call.lead)
     if answered:
         return _xml(twilio.twiml("<Hangup/>"))
+    started = []
+    if call.person:
+        from . import automation
+        started = automation.fire("missed_call", lead=call.lead, person=call.person)
     ps = PhoneSettings.objects.filter(client=call.client).first()
-    if ps and ps.text_back and ps.texting_registered and call.caller and call.tracking and not call.texted_back_at:
+    if not started and ps and ps.text_back and ps.texting_registered and call.caller and call.tracking and not call.texted_back_at:
         try:
             twilio.send_text(call.tracking.number, call.caller, ps.text_back_message)
             call.texted_back_at = timezone.now()
@@ -114,9 +118,28 @@ def sms(request):
     tn = TrackingNumber.objects.select_related("client").filter(number=to).first()
     body = (request.POST.get("Body") or "")[:1600]
     if tn and sender:
+        from . import automation
         person = find_or_create_person(tn.client, phone=sender, how="text")
+        word = body.strip().upper()
+        if word in STOP_WORDS:
+            # Twilio blocks further texts on its side too; we remember it so nothing even tries.
+            if not person.texts_off:
+                person.texts_off = True
+                person.save(update_fields=["texts_off"])
+            automation.stop(person, "Replied STOP")
+            leads.log(person, Activity.TEXT, "They texted: " + body + " (opted out of texts)", lead=leads.open_lead(person))
+            return _xml(twilio.twiml())
+        if word in START_WORDS and person.texts_off:
+            person.texts_off = False
+            person.save(update_fields=["texts_off"])
         lead = None
         if "crm" in (tn.client.areas or []):
             lead, _ = leads.ensure_lead(person, "text", summary=body, source=tn.get_source_display(), medium=tn.source)
         leads.log(person, Activity.TEXT, "They texted: " + body, lead=lead)
-    return _xml(twilio.twiml())  # no auto-reply
+        automation.they_replied(person, "text")
+        automation.fire("texted", lead=lead, person=person)
+    return _xml(twilio.twiml())  # replies come from people or from Automations, never from here
+
+
+STOP_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"}
+START_WORDS = {"START", "UNSTOP", "YES"}
