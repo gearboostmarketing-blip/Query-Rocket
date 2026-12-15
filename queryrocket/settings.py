@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "django.contrib.humanize",
     "core",
     "billing",
+    "data",
 ]
 
 MIDDLEWARE = [
@@ -204,6 +205,9 @@ CELERY_BEAT_SCHEDULE["find-lessons"] = {"task": "core.tasks.find_lessons", "sche
 CELERY_BEAT_SCHEDULE["evaluate-outcomes"] = {"task": "core.tasks_autopilot.evaluate_outcomes", "schedule": crontab(hour=6, minute=0)}
 CELERY_BEAT_SCHEDULE["send-waiting-fixes"] = {"task": "core.tasks_autopilot.send_waiting_fixes", "schedule": crontab(minute=30)}
 CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_report", "schedule": crontab(hour=7, minute=0, day_of_week=1)}
+
+# Data Rocket: delete old first-party activity nightly.
+CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
 
 # Operator console: a health reading every 5 minutes (also the worker's heartbeat).
 CELERY_BEAT_SCHEDULE["collect-health"] = {"task": "core.tasks.collect_health", "schedule": crontab(minute="*/5")}

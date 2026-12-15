@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% block title %}Data setup · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Collection</h1>
+    <p class="sub">The Query Rocket Connector plugin collects on each site, from the client's own domain: page visits with where they came from, taps on the phone number, email and directions, forms sent and WooCommerce orders. It uses no fingerprinting and stores nothing from visitors who say no thanks.</p>
+  </div>
+</div>
+{% for r in rows %}
+<section class="panel">
+  <div class="panel-head"><h2>{{ r.site.domain }}</h2>
+    <span class="small muted">{% if r.col.enabled %}On{% if r.col.last_event_at %} · last activity {{ r.col.last_event_at|timesince }} ago{% else %} · waiting for the first visit{% endif %}{% else %}Off{% endif %}</span></div>
+  {% if not r.connected %}
+    <p class="muted">Connect the WordPress plugin first, on the site's <a href="{% url 'site_connect' r.site.id %}">WordPress tab</a>.</p>
+  {% elif not r.plugin_ok %}
+    <p class="muted">Update the Query Rocket Connector plugin to {{ need }} or newer (this site has {{ r.plugin_version|default:"an older one" }}). Upload the new zip under Plugins → Add New → Upload.</p>
+  {% else %}
+  <form method="post" class="collect-form">{% csrf_token %}<input type="hidden" name="site" value="{{ r.site.id }}">
+    <div class="field"><label for="cm{{ r.site.id }}">Consent</label>
+      <select id="cm{{ r.site.id }}" name="consent_mode">{% for k, l in modes %}<option value="{{ k }}"{% if r.col.consent_mode == k or not r.col and k == "notice" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <span class="help">Visitors whose browser sends Global Privacy Control are always marked "don't share", whichever you pick.</span></div>
+    <div class="form-actions">
+      {% if r.col.enabled %}<button class="btn" name="do" value="save" type="submit">Save</button><button class="btn btn-quiet btn-danger" name="do" value="off" type="submit">Turn off</button>
+      {% else %}<button class="btn btn-primary" name="do" value="on" type="submit">Turn on collection</button>{% endif %}
+    </div>
+  </form>
+  {% if r.col.push_error %}<p class="small err">{{ r.col.push_error }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+<p class="muted small">Add a line to the client's privacy policy saying the site measures visits and form submissions to improve its marketing, and how to ask for their data to be erased (People → a person → Erase).</p>
+{% endblock %}

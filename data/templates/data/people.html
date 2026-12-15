@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}People · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>People</h1><p class="sub">Visitors who told {{ client.name }} who they are, by a form or an order. Their earlier visits are joined to them.</p></div>
+  <form method="get" class="search-inline"><input type="search" name="q" value="{{ q }}" placeholder="Name, email or phone" aria-label="Search people"></form>
+</div>
+<section class="panel">
+  {% for p in people %}
+  <a class="plan-card" href="{% url 'data:person' p.id %}">
+    <div><b>{{ p.name|default:"No name given" }}</b> {% if p.do_not_sell %}<span class="tag" title="Asked not to have their data sold or shared">Don't share</span>{% endif %}
+      <div class="muted small">{{ p.email|default:p.phone }} · first came from {{ p.first_source|default:"unknown" }} · {{ p.n_conv }} action{{ p.n_conv|pluralize }} · last seen {{ p.last_seen|timesince }} ago</div></div>
+    <span class="muted" aria-hidden="true">→</span>
+  </a>
+  {% empty %}<p class="muted">{% if q %}No one matches.{% else %}No one yet. People appear when a visitor sends a form or places an order.{% endif %}</p>{% endfor %}
+</section>
+{% endblock %}

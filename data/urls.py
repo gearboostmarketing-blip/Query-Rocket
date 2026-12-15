@@ -1,0 +1,12 @@
+from django.urls import path
+
+from . import views
+
+app_name = "data"
+urlpatterns = [
+    path("collect/", views.collect, name="collect"),
+    path("sites/<int:site_id>/", views.overview, name="overview"),
+    path("sites/<int:site_id>/people/", views.people, name="people"),
+    path("sites/<int:site_id>/setup/", views.setup, name="setup"),
+    path("people/<int:person_id>/", views.person, name="person"),
+]

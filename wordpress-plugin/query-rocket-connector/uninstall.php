@@ -4,3 +4,4 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 delete_option('qr_secret');
+delete_option('qr_collect');

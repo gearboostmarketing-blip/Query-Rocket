@@ -692,6 +692,23 @@ On a client's pages, the bar at the top shows the client, a site picker (for cli
 
 **Setting up Stripe** (once): in Stripe, **Developers → API keys**, copy the secret key (start with the test key, `sk_test_…`). In **Developers → Webhooks**, add the endpoint shown on **Prices & setup** and pick the invoice events listed there, then copy its signing secret (`whsec_…`). Paste both into **Prices & setup → Stripe**. Test mode shows a yellow banner on the Billing page.
 
+### 13c. Data (first-party visitor data)
+
+Data shows each client's own website traffic and leads, collected by the Query Rocket Connector plugin (1.4.0 or newer) on the client's own domain. It stays with that client and is never shared.
+
+**Turn it on:** owners switch on **Data** under **Clients → Areas on this server**, tick Data on the client's **Plan**, and give team members Data access if they need it. Then open the client's **Data → Setup** and press **Turn on collection** for each site. Choose how consent is asked:
+- **Notice** (default): visits are measured, with a small "This site measures visits" bar offering **No thanks**.
+- **Ask first**: visitors stay anonymous until they press **Yes**.
+- **No banner**: the site already has its own consent tool (it sets `window.qrConsent = false` to opt someone out).
+
+Logged-in editors are never counted. Browsers that send Global Privacy Control are marked "don't share".
+
+**What's measured:** page visits and where they came from (Search, AI answers like ChatGPT and Perplexity, social, email, paid, other sites), taps on the phone number, email and directions, forms sent, and WooCommerce orders (reported by the shop itself, so amounts can't be faked).
+
+**People:** when a visitor sends a form or places an order, they become a person, and their earlier visits on any of the client's sites join them. Open a person to see their whole journey. **Export** downloads their data. **Erase** deletes them and their activity (use it when someone asks to be forgotten). Emails and phones are stored encrypted. Activity older than 25 months is deleted automatically.
+
+Add a line to the client's privacy policy: the site measures visits and form submissions to improve its marketing, and people can ask to have their data erased.
+
 ### 14. Monthly client reports
 
 On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
@@ -886,7 +903,7 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core billing
+docker compose exec web python manage.py test core billing data
 ```
 
 The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).

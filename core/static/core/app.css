@@ -876,3 +876,17 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
 .closeout.is-closed { background: var(--good-soft); border-color: transparent; }
 .closeout-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .bill .held { color: var(--warn); margin: 6px 0 0; }
+
+/* ---------- Data */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.bar-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 50px; gap: 10px; align-items: center; padding: 5px 0; font-size: 13.5px; }
+.bar-row .health-bar { height: 6px; }
+.kv { display: flex; justify-content: space-between; padding: 5px 0; font-size: 13.5px; border-top: 1px solid var(--border); }
+.kv:first-of-type { border-top: 0; }
+.month-nav .btn.on { background: var(--bg-active); color: var(--text-strong); }
+.search-inline input { min-width: 240px; }
+.journey { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.journey li.conv b { color: var(--accent); }
+.collect-form { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
+.collect-form .field { margin: 0; min-width: 320px; flex: 1; }
+@media (max-width: 800px) { .grid-2 { grid-template-columns: 1fr; } }
