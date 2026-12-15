@@ -19,6 +19,8 @@ urlpatterns = [
     path("p/", include("content.public_urls")),
     path("email/", include("mailrocket.urls")),
     path("social/", include("social.urls")),
+    path("success/", include("success.urls")),
+    path("s/", include("success.public_urls")),
     path("e/", include("mailrocket.public_urls")),
     path("", include("core.urls")),
 ]

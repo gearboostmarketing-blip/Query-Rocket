@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "content",
     "mailrocket",
     "social",
+    "success",
 ]
 
 MIDDLEWARE = [
@@ -225,6 +226,7 @@ CELERY_BEAT_SCHEDULE["weekly-report"] = {"task": "core.tasks_autopilot.weekly_re
 
 # Data Rocket: delete old first-party activity nightly.
 CELERY_BEAT_SCHEDULE["data-prune"] = {"task": "data.tasks.prune", "schedule": crontab(hour=3, minute=5)}
+CELERY_BEAT_SCHEDULE["success-digest"] = {"task": "success.tasks.morning_digest", "schedule": crontab(hour=7, minute=40)}
 CELERY_BEAT_SCHEDULE["social-due"] = {"task": "social.tasks.publish_due", "schedule": crontab(minute="*/5")}
 CELERY_BEAT_SCHEDULE["email-due"] = {"task": "mailrocket.tasks.every_few_minutes", "schedule": crontab(minute="*/5")}
 CELERY_BEAT_SCHEDULE["content-reminders"] = {"task": "content.tasks.weekly_reminders", "schedule": crontab(hour=7, minute=10, day_of_week=1)}

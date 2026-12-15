@@ -62,6 +62,9 @@
         {% if 'crm' in user_areas and 'crm' in live_areas %}<a href="{% url 'crm:today_all' %}" class="{% if n == 'today_all' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>
           Today{% if nav_leads_waiting %}<span class="badge" title="New leads waiting for a reply">{{ nav_leads_waiting }}</span>{% endif %}</a>{% endif %}
+        {% if 'success' in user_areas and 'success' in live_areas %}<a href="{% url 'success:home' %}" class="{% if request.resolver_match.namespace == 'success' and n == 'home' %}on{% endif %}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.8S2 10.3 2 6.2A3 3 0 0 1 8 4.6a3 3 0 0 1 6 1.6c0 4.1-6 7.6-6 7.6z"/></svg>
+          Client success{% if nav_success %}<span class="badge" title="Late client requests">{{ nav_success }}</span>{% endif %}</a>{% endif %}
         {% if 'content' in user_areas and 'content' in live_areas %}<a href="{% url 'content:calendar_all' %}" class="{% if n == 'calendar_all' %}on{% endif %}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/></svg>
           Calendar</a>{% endif %}
@@ -108,7 +111,7 @@
 
         {% if nav_clients %}<div class="nav-label">Clients</div>{% endif %}
         {% for c in nav_clients %}
-          <a class="site-link {% if site and site.id in c.site_ids %}on{% endif %}" href="{% url 'site_detail' c.site_id %}" data-jump="{{ c.name }}" data-jump-sub="{{ c.domains }}">
+          <a class="site-link {% if site and site.id in c.site_ids %}on{% endif %}" href="{% if 'seo' not in user_areas and 'success' in user_areas and 'success' in live_areas %}{% url 'success:client' c.site_id %}{% else %}{% url 'site_detail' c.site_id %}{% endif %}" data-jump="{{ c.name }}" data-jump-sub="{{ c.domains }}">
             <span class="initial" aria-hidden="true">{{ c.name|first|upper }}</span><span class="nm">{{ c.name }}</span>
             {% if c.waiting and 'seo' in user_areas %}<span class="nav-count" title="Fixes waiting for you">{{ c.waiting }}</span>{% endif %}
           </a>

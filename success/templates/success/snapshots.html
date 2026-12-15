@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% block title %}Share an update · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Share an update</h1><p class="sub">A read-only page for {{ client.name }} showing the work done, what was planned and delivered, results and what's next. It never shows health scores, billing or your notes. Links stop working after 90 days or when you turn them off.</p></div></div>
+
+<section class="panel">
+  <div class="panel-head"><h2>New update link</h2></div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="make">
+    <div class="field"><label>A note to them (optional)</label><textarea name="note" rows="3" placeholder="Quick update on where things stand this month…"></textarea></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Make the link</button></div>
+  </form>
+  <p class="muted small">What they'll see right now: {{ preview.progress.done }} of {{ preview.progress.total }} tasks done this month, {{ preview.done|length }} area{{ preview.done|length|pluralize }} of work, {{ preview.results|length }} result{{ preview.results|length|pluralize }}, {{ preview.upcoming|length }} upcoming piece{{ preview.upcoming|length|pluralize }}.</p>
+</section>
+
+<section class="panel">
+  {% for s in snaps %}
+  <div class="call-row{% if s.id == new_id %} highlight{% endif %}">
+    <span class="muted small">{{ s.created_at|date:"M j, g:i a" }}</span>
+    <b>{{ s.month|date:"F Y" }}</b>
+    {% if s.live %}<input class="input-sm" readonly value="{{ s.link }}" onclick="this.select()" aria-label="Update link" style="min-width:260px">
+      <a class="small" href="{{ s.link }}" target="_blank" rel="noopener">Open ↗</a>{% else %}<span class="badge-soft">{% if s.revoked_at %}Turned off{% else %}Expired{% endif %}</span>{% endif %}
+    <span class="muted small">{{ s.views }} view{{ s.views|pluralize }}{% if s.last_viewed_at %}, last {{ s.last_viewed_at|date:"M j" }}{% endif %}</span>
+    {% if s.live %}<form method="post">{% csrf_token %}<input type="hidden" name="do" value="revoke"><input type="hidden" name="id" value="{{ s.id }}"><button class="btn btn-sm btn-quiet" type="submit">Turn off</button></form>{% endif %}
+  </div>
+  {% empty %}<p class="muted">No update links yet.</p>{% endfor %}
+</section>
+{% endblock %}
