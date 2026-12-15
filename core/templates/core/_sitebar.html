@@ -11,6 +11,7 @@
     </details>
     {% else %}<span class="muted">{{ site.domain }}</span>{% endif %}
     <a class="muted visit" href="{{ site.url }}" target="_blank" rel="noopener" title="Open the site">↗</a>
+    {% if client and request.user.is_staff %}<a class="plan-link muted" href="{% url 'client_plan' client.id %}">Plan</a>{% endif %}
   </div>
   {% if area_tabs %}
   <nav class="areas" aria-label="Areas">

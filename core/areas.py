@@ -28,6 +28,7 @@ AREAS = [
     Area("content", "Content", "Copy Rocket", False, "Content plans, templates, drafts, lead magnets"),
     Area("email", "Email", "Mail Rocket", False, "Email builder, campaigns, automations"),
     Area("social", "Social", "Post Rocket", False, "GBP, Facebook, Instagram and LinkedIn posts"),
+    Area("success", "Client success", "Success Rocket", False, "Client health, snapshots, touchpoints, requests"),
 ]
 BY_KEY = {a.key: a for a in AREAS}
 ALWAYS_ON = {"seo"}
@@ -86,8 +87,11 @@ SUBTABS = {
     ],
     "local": [
         ("site_local", "Map pack", False, ()),
+        ("site_checklist", "Checklist", False, ()),
     ],
 }
+# Every area that's built later gets its own monthly checklist tab too (site_checklist?area=<key>).
+CHECKLIST_PAGE = "site_checklist"
 # Where an area's tab goes on a site.
 AREA_HOME = {"seo": "site_detail", "local": "site_local"}
 
@@ -104,6 +108,10 @@ NEUTRAL_PAGES = {
     "settings_test", "user_add", "user_remove", "user_edit", "user_restore", "user_delete", "invite_send",
     "invite_action", "invite_accept", "account", "learning", "lessons_find", "lesson_action", "login", "logout",
     "ops_health", "ops_health_check", "ops_security", "ops_security_action",
+    # Checklists span every area; the views show and allow only the areas a person has.
+    "site_checklist", "checklist_closeout", "checklist_action", "checklists_home", "checklist_template",
+    # Marketing plans cover every area (staff only).
+    "client_plan", "plan_templates", "plan_template_edit",
 }
 NEUTRAL_NAMESPACES = {"admin", "billing"}
 
@@ -137,3 +145,9 @@ def set_user_areas(user, keys):
     clean = [a.key for a in AREAS if a.key in set(keys or [])]
     TeamAccess.objects.update_or_create(user=user, defaults={"areas": clean})
     return clean
+
+
+def checklist_area(request):
+    """The area a checklist page is showing (?area=), SEO when not given or unknown."""
+    a = (request.GET.get("area") or request.POST.get("area") or "seo").strip()
+    return a if a in BY_KEY else "seo"

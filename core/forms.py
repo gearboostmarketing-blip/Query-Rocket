@@ -10,13 +10,16 @@ class SiteForm(forms.ModelForm):
         widget=forms.TextInput(attrs={"list": "client-names", "placeholder": "Same as the site name"}))
     agency = forms.ModelChoiceField(label="Agency", required=False, queryset=None, empty_label="No agency",
                                     help_text="Only used when this creates a new client.")
+    plan = forms.ModelChoiceField(label="Marketing plan", required=False, queryset=None, empty_label="Set it up later",
+                                  help_text="Only used when this creates a new client. You can tailor it afterwards.")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         from . import conf
-        from .models import Agency
+        from .models import Agency, PlanTemplate
         self.fields["max_pages"].initial = conf.get("CRAWL_MAX_PAGES")
         self.fields["agency"].queryset = Agency.objects.all()
+        self.fields["plan"].queryset = PlanTemplate.objects.filter(active=True)
 
     def save(self, commit=True):
         from .models import Client
@@ -25,13 +28,17 @@ class SiteForm(forms.ModelForm):
             return site
         name = " ".join((self.cleaned_data.get("client_name") or "").split())[:200]
         client = Client.objects.filter(name=name).first() if name else None
-        if not client:
+        new_client = client is None
+        if new_client:
             client = Client.objects.create(name=Client.unique_name(name or site.name), agency=self.cleaned_data.get("agency"),
                                            main_site=site)
         site.client = client
         if client.sites.exists():
             site.seo_tier = client.main.seo_tier  # one plan per client
         site.save(update_fields=["client", "seo_tier"])
+        if new_client and self.cleaned_data.get("plan"):
+            from . import plans
+            plans.apply_template(client, self.cleaned_data["plan"])
         return site
 
     class Meta:

@@ -24,6 +24,8 @@ def sitebar(context, site):
     mine = context.get("user_areas") or areas.user_keys(user)
     shown = [k for k in areas.client_keys(client) if k in mine]
     current = areas.page_area(match) or "seo"
+    if n == areas.CHECKLIST_PAGE:
+        current = areas.checklist_area(request)
     main = site.client_main
 
     area_tabs = []
@@ -41,6 +43,8 @@ def sitebar(context, site):
         if staff_only and not user.is_staff:
             continue
         href = _url(name, site.id)
+        if name == areas.CHECKLIST_PAGE:
+            href = _url(name, main.id) + (f"?area={current}" if current != "seo" else "")
         if href:
             subtabs.append({"label": label, "href": href, "on": n == name or n in also, "name": name})
     if current == "seo" and "seo" in shown:
@@ -51,5 +55,5 @@ def sitebar(context, site):
         "site": site, "client": client, "sites": sites if len(sites) > 1 else [],
         "area_tabs": area_tabs if len(area_tabs) > 1 else [],
         "subtabs": subtabs, "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
-        "here": n,
+        "here": n, "request": request,
     }

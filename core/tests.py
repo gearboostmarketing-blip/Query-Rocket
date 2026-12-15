@@ -2539,3 +2539,146 @@ class AreaAccessTests(Base):
         self.assertIsNone(areas.page_area(SimpleNamespace(namespace="billing", url_name="home")))
         self.assertIsNone(areas.page_area(SimpleNamespace(namespace="", url_name="settings")))
         self.assertEqual(areas.page_area(SimpleNamespace(namespace="", url_name="site_fixes")), "seo")
+
+
+class PlansAndAreaChecklistTests(Base):
+    """Marketing plans (templates and each client's copy), checklists per area, and closing out a month."""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import Agency, ChecklistTemplateItem, Client
+        ChecklistTemplateItem.objects.all().delete()
+        ChecklistTemplateItem.objects.create(title="Check redirects", category="technical", order=10)
+        ChecklistTemplateItem.objects.create(title="Reply to new reviews", area="local", category="general", order=20)
+        self.cc = Agency.objects.get_or_create(name="Cache Copy & SEO")[0]
+        self.gcm = Client.objects.create(name="God's Country Maples", agency=self.cc)
+        self.main = Site.objects.create(name="GCM", url="https://godscountrymaples.test/", client=self.gcm)
+        self.shop = Site.objects.create(name="GCM Shop", url="https://shop.godscountrymaples.test/", client=self.gcm)
+        self.gcm.main_site = self.main
+        self.gcm.save()
+        self.owner = User.objects.create_superuser("jared", "j@test.com", "pw-12345-long")
+        self.tristan = User.objects.create_user("tristan", "t@test.com", "pw-12345-long", is_staff=True)
+        self.client.force_login(self.owner)
+
+    def entries(self, site, **kw):
+        from core import checklists
+        return list(checklists.for_month(site).entries.filter(**kw).values_list("title", flat=True))
+
+    def test_each_area_has_its_own_checklist_and_local_lives_on_the_main_site(self):
+        self.assertEqual(sorted(self.entries(self.main)), ["Check redirects", "Reply to new reviews"])
+        self.assertEqual(self.entries(self.shop), ["Check redirects"])
+        seo = self.client.get(f"/sites/{self.main.id}/checklist/").content.decode()
+        self.assertIn("Check redirects", seo)
+        self.assertNotIn("Reply to new reviews", seo)
+        local = self.client.get(f"/sites/{self.main.id}/checklist/?area=local").content.decode()
+        self.assertIn("Reply to new reviews", local)
+        self.assertIn("Monthly Local checklist", local)
+        # Tristan (SEO only) can't open or tick Local tasks.
+        from core import areas
+        from core.models import ChecklistEntry
+        areas.set_user_areas(self.tristan, ["seo"])
+        self.client.force_login(self.tristan)
+        self.assertEqual(self.client.get(f"/sites/{self.main.id}/checklist/?area=local").status_code, 403)
+        e = ChecklistEntry.objects.get(title="Reply to new reviews")
+        self.assertEqual(self.client.post(f"/checklist/item/{e.id}/", {"do": "toggle"}).status_code, 403)
+        e.refresh_from_db()
+        self.assertIsNone(e.done_at)
+        home = self.client.get("/checklists/").content.decode()
+        self.assertNotIn("Local 0/1", home)
+
+    def test_removing_an_area_from_the_plan_drops_its_open_tasks(self):
+        from core import plans
+        self.entries(self.main)
+        self.gcm.areas = ["seo"]
+        self.gcm.save()
+        plans.sync_client(self.gcm)
+        self.assertEqual(self.entries(self.main), ["Check redirects"])
+
+    def test_template_applied_to_a_client_becomes_tasks_and_edits_follow(self):
+        from core.models import ChecklistEntry, PlanTemplate
+        from billing.models import ClientBilling
+        r = self.client.post("/plans/", {"name": "Growth + Social"})
+        t = PlanTemplate.objects.get(name="Growth + Social")
+        self.assertRedirects(r, f"/plans/{t.id}/", fetch_redirect_response=False)
+        self.client.post(f"/plans/{t.id}/", {
+            "name": "Growth + Social", "price": "600", "tier": "growth", "areas": ["local", "social"],
+            "c_id": ["", ""], "c_area": ["local", "seo"], "c_what": ["Google Business Profile posts", "Blog posts"],
+            "c_count": ["1", "2"], "c_per": ["week", "month"], "c_who": ["", str(self.tristan.id)]})
+        t.refresh_from_db()
+        self.assertEqual(t.price_cents, 60000)
+        self.assertEqual([c["what"] for c in t.commitments], ["Google Business Profile posts", "Blog posts"])
+        # Partner client: the plan applies, the price doesn't (billed wholesale).
+        r = self.client.post(f"/clients/{self.gcm.id}/plan/", {"do": "apply", "template": t.id}, follow=True)
+        self.assertContains(r, "is on Growth + Social")
+        self.gcm.refresh_from_db()
+        self.main.refresh_from_db()
+        self.assertEqual((self.gcm.areas, self.main.seo_tier), (["seo", "local", "social"], "growth"))
+        self.assertFalse(ClientBilling.objects.filter(client=self.gcm).exists())
+        blog = ChecklistEntry.objects.get(plan_key__gt="", area="seo")
+        self.assertEqual((blog.title, blog.assignee_id, blog.category), ("Blog posts: 2 this month", self.tristan.id, "plan"))
+        gbp = ChecklistEntry.objects.get(plan_key__gt="", area="local")
+        self.assertTrue(gbp.title.startswith("Google Business Profile posts: "))
+        self.assertIn("1 a week", gbp.help)
+        self.assertFalse(ChecklistEntry.objects.filter(checklist__site=self.shop, plan_key__gt="").exists())
+        # Tailor the client's copy: change the count, drop the GBP line. The task follows; the template doesn't change.
+        plan = self.gcm.plan
+        blog_c = next(c for c in plan.commitments if c["area"] == "seo")
+        self.client.post(f"/clients/{self.gcm.id}/plan/", {
+            "do": "save", "name": "GCM custom", "tier": "growth", "areas": ["local"],
+            "c_id": [blog_c["id"]], "c_area": ["seo"], "c_what": ["Blog posts"], "c_count": ["4"], "c_per": ["month"], "c_who": [""]})
+        blog.refresh_from_db()
+        self.assertEqual(blog.title, "Blog posts: 4 this month")
+        self.assertFalse(ChecklistEntry.objects.filter(id=gbp.id).exists())
+        t.refresh_from_db()
+        self.assertEqual(len(t.commitments), 2)
+
+    def test_direct_client_gets_the_plan_price_when_none_is_set(self):
+        from billing.models import ClientBilling
+        from core.models import Agency, Client, PlanTemplate
+        gb = Agency.objects.get_or_create(name="GearBoost Marketing")[0]
+        joe = Client.objects.create(name="Joe's Auto", agency=gb, main_site=self.site)
+        self.site.client = joe
+        self.site.save()
+        t = PlanTemplate.objects.create(name="Local Starter", price_cents=45000, areas=["seo", "local"])
+        self.client.post(f"/clients/{joe.id}/plan/", {"do": "apply", "template": t.id})
+        self.assertEqual(ClientBilling.objects.get(client=joe).price_cents, 45000)
+        t2 = PlanTemplate.objects.create(name="Bigger", price_cents=90000)
+        r = self.client.post(f"/clients/{joe.id}/plan/", {"do": "apply", "template": t2.id}, follow=True)
+        self.assertContains(r, "Kept their price")
+        self.assertEqual(ClientBilling.objects.get(client=joe).price_cents, 45000)
+
+    def test_new_client_can_start_on_a_plan(self):
+        from core.models import ChecklistEntry, Client, PlanTemplate
+        t = PlanTemplate.objects.create(name="Local Starter", areas=["seo", "local"], seo_tier="growth",
+                                        commitments=[{"id": "k1", "area": "local", "what": "Review requests sent", "count": 20, "per": "month"}])
+        with mock.patch("core.views.start_crawl"):
+            self.client.post("/", {"name": "Martin Mulch", "url": "https://martinmulch.test/", "max_pages": 100, "plan": t.id})
+        c = Client.objects.get(name="Martin Mulch")
+        self.assertEqual(c.plan.template, t)
+        self.assertEqual(c.main.seo_tier, "growth")
+        self.assertTrue(ChecklistEntry.objects.filter(checklist__site=c.main, title="Review requests sent: 20 this month").exists())
+
+    def test_close_out_records_progress_and_gates_billing(self):
+        from core import checklists
+        from core.models import ChecklistEntry
+        month = checklists.month_start()
+        for s in (self.main, self.shop):
+            checklists.for_month(s)
+        st = checklists.closeout_status(self.gcm, month)
+        self.assertFalse(st["ok"])
+        self.assertIn("not closed out", st["reason"])
+        ChecklistEntry.objects.filter(title="Check redirects").update(done_at=timezone.now())  # 2 of 3 = 66%
+        r = self.client.post(f"/sites/{self.shop.id}/checklist/close-out/", {"month": f"{month:%Y-%m}"}, follow=True)
+        self.assertContains(r, "won&#x27;t be billed until 75%")
+        st = checklists.closeout_status(self.gcm, month)
+        self.assertEqual((st["closed"], st["pct"], st["ok"]), (True, 66, False))
+        ChecklistEntry.objects.update(done_at=timezone.now())
+        self.assertTrue(checklists.closeout_status(self.gcm, month)["ok"])
+        page = self.client.get(f"/sites/{self.main.id}/checklist/").content.decode()
+        self.assertIn("is closed out", page)
+        self.client.post(f"/sites/{self.main.id}/checklist/close-out/", {"month": f"{month:%Y-%m}", "do": "reopen"})
+        self.assertFalse(checklists.closeout_status(self.gcm, month)["closed"])
+        self.client.force_login(User.objects.create_user("aymen", "a@test.com", "pw-12345-long"))
+        r = self.client.post(f"/sites/{self.main.id}/checklist/close-out/", {"month": f"{month:%Y-%m}"})
+        self.assertNotEqual(r.status_code, 200)
+        self.assertFalse(checklists.closeout_status(self.gcm, month)["closed"], "only staff close out months")

@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import views, views_app, views_clients, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
+from . import views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("clients/", views_clients.clients, name="clients"),
+    path("clients/<int:client_id>/plan/", views_plans.client_plan, name="client_plan"),
+    path("plans/", views_plans.plan_templates, name="plan_templates"),
+    path("plans/<int:template_id>/", views_plans.plan_template_edit, name="plan_template_edit"),
     path("healthz", views_ops.healthz, name="healthz"),
     path("ops/", views_ops.health, name="ops_health"),
     path("ops/check-now/", views_ops.health_check_now, name="ops_health_check"),
@@ -18,6 +21,7 @@ urlpatterns = [
     path("sites/<int:site_id>/fixes/add/", views_fixes.fix_manual, name="fix_manual"),
     path("sites/<int:site_id>/checklist/", views_checklists.site_checklist, name="site_checklist"),
     path("sites/<int:site_id>/seo-tier/", views_checklists.site_set_tier, name="site_set_tier"),
+    path("sites/<int:site_id>/checklist/close-out/", views_checklists.checklist_closeout, name="checklist_closeout"),
     path("checklist/item/<int:entry_id>/", views_checklists.checklist_action, name="checklist_action"),
     path("checklists/", views_checklists.checklists_home, name="checklists_home"),
     path("sites/<int:site_id>/rankings/", views_reports.site_rankings, name="site_rankings"),

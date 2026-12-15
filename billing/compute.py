@@ -22,7 +22,9 @@ class Payer:
     agency: Agency = None
     lines: list = field(default_factory=list)
     skip: str = ""               # why not billed this month
-    clients: list = field(default_factory=list)  # partner payers: the client names covered
+    clients: list = field(default_factory=list)  # partner payers: the client names billed
+    held: list = field(default_factory=list)     # partner payers: [(client name, why)] not billed this month
+    can_override: bool = False   # an owner may bill this (direct) client despite the close-out rule
 
     @property
     def total_cents(self):
@@ -51,6 +53,9 @@ def _ordered_sites(client):
 
 
 def payers(month=None):
+    """Everyone who could be billed for `month`. A month is billed only once it's closed out with at least 75% of its
+    checklist done (core.checklists.closeout_status). Wholesale clients must pass; an owner can let a direct one through."""
+    from core.checklists import closeout_status
     month = month_start(month)
     out, partner = [], {}
     clients = Client.objects.select_related("agency").prefetch_related("sites").order_by("name")
@@ -65,6 +70,10 @@ def payers(month=None):
             if p is None:
                 p = partner[ab.agency_id] = Payer(key=f"a{ab.agency_id}", kind="agency", name=ab.payer_name,
                                                    email=ab.bill_email, agency=ab.agency)
+            gate = closeout_status(client, month)
+            if not gate["ok"]:
+                p.held.append((client.name, gate["reason"]))
+                continue
             tier = sites[0].seo_tier
             p.clients.append(client.name)
             p.lines.append({"description": f"{client.name}: {TIER_LABEL.get(tier, tier)} plan", "cents": ab.rate_for(tier)})
@@ -81,6 +90,10 @@ def payers(month=None):
             p.skip = "Paused"
         elif cb.starts_on and month_start(cb.starts_on) > month:
             p.skip = f"Starts {cb.starts_on:%B %Y}"
+        elif not p.email:
+            p.skip = "Add a billing email"
+        elif not (gate := closeout_status(client, month))["ok"] and not gate["override"]:
+            p.skip, p.can_override = gate["reason"], True
         else:
             p.lines.append({"description": f"{client.name}: monthly plan, {month:%B %Y}", "cents": cb.price_cents})
             for s in sites[cb.included_sites:]:
@@ -90,10 +103,9 @@ def payers(month=None):
     for p in partner.values():
         if not p.email:
             p.skip = "Add a billing email for the agency"
+        elif not p.lines:
+            p.skip = "No clients ready to bill yet"
         out.append(p)
-    for p in out:
-        if p.kind == "client" and not p.skip and not p.email:
-            p.skip = "Add a billing email"
     out.sort(key=lambda p: (p.kind != "agency", p.name.lower()))
     return out
 

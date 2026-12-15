@@ -665,6 +665,33 @@ These need the **Query Rocket Connector 1.3.0** plugin. Upload the new `query-ro
 
 Each client has an SEO plan (Essentials, Growth or Authority), set on their **Checklist** tab. Their monthly list holds that plan's tasks; Growth includes Essentials, Authority includes both. Every task links to where it's done (a Query Rocket screen, the live site, or the right Search Console report). Tasks Query Rocket can confirm show **Looks done**, and tick themselves on autopilot sites. Ranking tasks show **Ready to review** with the short list on **Rankings to review**. Edit tasks and plans under **Checklists → Edit the checklist**.
 
+### 13a. Areas, team access and marketing plans
+
+Query Rocket is split into **areas**: SEO and Local today, with Data, CRM, Content, Email, Social and Client success coming. Three switches decide who sees an area:
+
+1. **On this server.** Owners turn an area on under **Clients → Areas on this server**, after it's deployed.
+2. **In the client's plan.** Each client's **Plan** page ticks the areas they pay for.
+3. **In the person's access.** **Settings → Team → Edit** ticks which areas each person can open. Owners see everything. Only owners change this. Example: give Tristan SEO only, and Local (and anything new) never appears for him, even by typing the address.
+
+On a client's pages, the bar at the top shows the client, a site picker (for clients with several sites), the area tabs, then that area's own tabs.
+
+**Marketing plans.** **Clients → Marketing plans** holds plans you reuse, like "Local Starter" or "Growth + Social". Each has its areas, SEO tier, a suggested price, and **what it delivers**: "Facebook posts, 3 a week", "Monthly planning meeting, 1 a month". Pick one when adding a site for a new client, or apply it on the client's **Plan** page (top of any client page). The client gets its own copy you can tailor. Changing the plan template later doesn't change clients already on it. A plan price fills in a directly billed client's price only when none is set yet.
+
+**Every area has its own monthly checklist** (its **Checklist** tab). Plan commitments sit at the top of the right area's checklist each month ("Facebook posts: 12 this month"), assigned to whoever usually does them. Edit standing tasks per area under **Checklists → Edit the checklist**.
+
+**Closing out a month.** At the bottom of a client's checklist, **Close out December** marks the month finished. A month is only billed once it's closed out **and** at least 75% of its tasks (every area, every site) are done.
+
+### 13b. Billing (owners only)
+
+**Operator → Billing.** Stripe does the charging; Query Rocket works out the amounts.
+
+- **Your own clients** pay the monthly price you set under **Prices & setup**, plus $35 for each site after the first.
+- **Partner agencies** (Cache Copy & SEO) get one invoice for all their clients at wholesale: Essentials $75, Growth $85, Authority $120, plus $35 per extra site. Rates are editable.
+- **Billed after the work.** Billing opens on last month. A client is only billed for a month that's closed out with 75%+ done. Wholesale clients that aren't ready are listed as held and left off the agency's invoice (no override). For your own clients, **Bill anyway** lets one through, and it's recorded.
+- **Create drafts → review → Send.** Drafts appear in Stripe first. **Send** has Stripe email the payer a link to pay. Paid, failed and voided update on their own. A client can only be invoiced once per month, even if a button is pressed twice.
+
+**Setting up Stripe** (once): in Stripe, **Developers → API keys**, copy the secret key (start with the test key, `sk_test_…`). In **Developers → Webhooks**, add the endpoint shown on **Prices & setup** and pick the invoice events listed there, then copy its signing secret (`whsec_…`). Paste both into **Prices & setup → Stripe**. Test mode shows a yellow banner on the Billing page.
+
 ### 14. Monthly client reports
 
 On the 1st, Query Rocket drafts last month's report for every client (GearBoost-branded): Google visits and searches, what you did (fixes and ticked tasks), site health, Maps and AI answers for Authority clients, and next steps. Open **Reports**, pick the client, read the preview, adjust the summary, click **It looks right, approve**, then **Send to the client**. Add the client's email on the same page first. Replies and a copy go to the report address in Settings.
@@ -859,10 +886,10 @@ cd ~/query-rocket
 git pull
 docker compose up -d --build
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py test core
+docker compose exec web python manage.py test core billing
 ```
 
-The last command runs the 31 built-in tests (about 5 seconds). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).
+The last command runs the built-in tests (about a minute). If they all pass, the update is good. If the plugin changed, upload the new `query-rocket-connector.zip` on each client site (WordPress replaces the old version and keeps its settings).
 
 ### Things never to do
 

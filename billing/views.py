@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -26,7 +27,8 @@ def _month(request):
         y, m = (int(x) for x in raw.split("-")[:2])
         return date(y, m, 1)
     except (ValueError, TypeError):
-        return month_start()
+        # Months are billed after the work: open on last month.
+        return month_start(month_start() - date.resolution)
 
 
 def _back(month):
@@ -70,6 +72,20 @@ def home(request):
                 done = {"send": "Sent {}'s invoice.", "discard": "Deleted the draft for {}.", "void": "Voided {}'s invoice."}[do]
                 messages.success(request, done.format(inv.payer_name))
                 security.action(request, f"Billing: {do} {inv.payer_name} {inv.month:%b %Y}")
+        elif do == "bill_anyway":
+            from core.checklists import closeout_status
+            from core.models import MonthCloseout
+            client = get_object_or_404(Client, id=request.POST.get("client"))
+            ab = compute.agency_billing(client.agency)
+            if ab and ab.mode == AgencyBilling.PARTNER:
+                messages.error(request, "Wholesale clients are only billed once their month is closed out at 75% or more.")
+                return _back(month)
+            row, _ = MonthCloseout.objects.get_or_create(client=client, month=month)
+            row.bill_anyway_by, row.bill_anyway_at = request.user.get_username(), timezone.now()
+            row.save(update_fields=["bill_anyway_by", "bill_anyway_at"])
+            reason = closeout_status(client, month)["reason"]
+            security.action(request, f"Billing: bill {client.name} {month:%b %Y} anyway ({reason})")
+            messages.success(request, f"{client.name} can be billed for {month:%B} even though: {reason}.")
         elif do == "send_all":
             sent, errs = 0, []
             for inv in Invoice.objects.filter(month=month, status=Invoice.DRAFT):

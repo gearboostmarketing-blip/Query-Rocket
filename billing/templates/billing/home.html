@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Billing · {{ month|date:"F Y" }}</h1>
-    <p class="sub">Make drafts in Stripe, look them over, then send. Stripe emails each payer a link to pay and tells Query Rocket when it's paid.</p>
+    <p class="sub">Bill each month after the work: only clients whose month is closed out with at least 75% of its checklist done. Make drafts in Stripe, look them over, then send. Stripe emails each payer a link to pay and tells Query Rocket when it's paid.</p>
   </div>
   <div class="month-nav">
     <a class="btn btn-quiet" href="?month={{ prev|date:'Y-m' }}">← {{ prev|date:"M" }}</a>
@@ -53,6 +53,12 @@
           {% if inv %}<span class="badge-soft {% if inv.status == 'paid' %}good{% elif inv.status == 'failed' %}bad{% elif inv.status == 'open' %}accent{% endif %}">{{ inv.get_status_display }}</span>{% endif %}
         </div>
       </div>
+      {% if p.held %}<p class="small held">Not billed this month: {% for name, why in p.held %}{{ name }} ({{ why|lower }}){% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+      {% if p.can_override and not inv %}
+      <form method="post" class="bill-row-actions">{% csrf_token %}<input type="hidden" name="do" value="bill_anyway"><input type="hidden" name="client" value="{{ p.client.id }}"><input type="hidden" name="month" value="{{ month|date:'Y-m' }}"><span class="spacer"></span>
+        {% if p.client.main %}<a class="btn btn-sm btn-quiet" href="{% url 'site_checklist' p.client.main.id %}?m={{ month|date:'Y-n' }}">Checklist</a>{% endif %}
+        <button class="btn btn-sm btn-quiet" type="submit" onclick="return confirm('Bill {{ p.name|escapejs }} for {{ month|date:'F' }} anyway? This is recorded.');">Bill anyway</button></form>
+      {% endif %}
       {% if inv or not p.skip %}
       <details class="bill-lines">
         <summary class="small muted">{% if inv %}{{ inv.lines|length }}{% else %}{{ p.lines|length }}{% endif %} line{% if inv %}{{ inv.lines|length|pluralize }}{% else %}{{ p.lines|length|pluralize }}{% endif %}</summary>

@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Clients</h1>
-    <p class="sub">Agencies hold clients, and clients hold their sites. A client has one SEO plan, one monthly checklist and one monthly report, kept on its main site. Each site is still crawled, fixed and connected to WordPress on its own.</p>
+    <p class="sub"><a href="{% url 'plan_templates' %}">Marketing plans</a> · Agencies hold clients, and clients hold their sites. A client has one SEO plan, one monthly checklist and one monthly report, kept on its main site. Each site is still crawled, fixed and connected to WordPress on its own.</p>
   </div>
 </div>
 
@@ -42,7 +42,7 @@
         <select id="cm-{{ c.id }}" name="main_site">{% for s in c.sites.all %}<option value="{{ s.id }}" {% if c.main.id == s.id %}selected{% endif %}>{{ s.domain }}</option>{% endfor %}</select>
         {% else %}<span class="client-sites">{% for s in c.sites.all %}<a href="{% url 'site_detail' s.id %}">{{ s.domain }}</a>{% endfor %}</span>{% endif %}
       </div>
-      <div class="client-actions"><button class="btn" type="submit">Save</button></div>
+      <div class="client-actions"><a class="btn btn-quiet" href="{% url 'client_plan' c.id %}">Plan</a><button class="btn" type="submit">Save</button></div>
       <fieldset class="checks client-areas"><legend>Plan includes</legend><input type="hidden" name="areas_form" value="1">
         {% for a in areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in c.areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endfor %}
       </fieldset>

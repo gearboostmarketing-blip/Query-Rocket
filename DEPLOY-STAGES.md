@@ -1,0 +1,64 @@
+# Deploying the platform in stages
+
+Each stage is its own pull request on GitHub, built on the one before. Deploy them in order, one at a time, and
+live with each for a few days before the next. A new area stays **off** after deploying until an owner switches it
+on under **Clients → Areas on this server**, so deploying never changes what clients or the team see by itself.
+
+| Stage | What it adds | Area switch |
+|---|---|---|
+| 0 | Agencies and clients, multi-site clients (PR #6) | none |
+| 1 | Areas, team access per area, client bar, marketing plans, checklists per area, month close-out, Stripe billing | none (SEO and Local stay on) |
+| 2 | Data Rocket: first-party tracker in the WordPress plugin, consent, visitors joined to contacts | Data |
+| 3 | Lead Rocket: CRM (contacts, timeline, pipeline, Today) and call tracking (Twilio) | CRM |
+| 4 | Query Rocket additions: AIEO gap report and score, agent-readiness checks and test runs | none (inside SEO) |
+| 5 | Local Rocket: Google Business Profile, reviews, listings | Local (already on) |
+| 6 | Copy Rocket: content calendar and schedule, commitments and reminders, templates, AI drafts, lead magnets | Content |
+| 7 | Mail Rocket: block email builder (MJML), SES sending domains, campaigns, automations | Email |
+| 8 | Post Rocket: GBP, Facebook, Instagram and LinkedIn publishing from the calendar | Social |
+| 9 | Data Rocket reports: dashboards, report builder, benchmarks | Data |
+| 10 | Success Rocket: client health, snapshots, touchpoints, client requests | Client success |
+
+## Deploying one stage
+
+On GitHub, merge the stage's pull request. Then on the Query Rocket server:
+
+```bash
+ssh jared@192.241.179.18                 # log in to the server
+cd ~/query-rocket                        # go to the app folder
+git pull                                 # download the merged code
+docker compose up -d --build             # rebuild and restart (takes a few minutes)
+docker compose exec web python manage.py migrate          # add the new database tables
+docker compose exec web python manage.py collectstatic --noinput   # publish the new styles
+docker compose exec web python manage.py test core billing          # should end with "OK"
+docker compose restart worker beat       # restart the background jobs on the new code
+```
+
+What to expect: `migrate` lists each change followed by `OK`. The tests take about a minute. If anything says
+`FAILED` or `Error`, stop and send me the last 30 lines; the site keeps running on the new code, and nothing is
+billed or sent without you pressing a button.
+
+Then, for stages with an area switch, sign in as an owner, open **Clients**, tick the area under
+**Areas on this server**, and save. Tick it on the clients whose plan includes it, and on the team members who
+should see it (**Settings → Team → Edit**).
+
+## Before stage 1 specifically
+
+1. Merge and deploy PR #6 first (stage 0), and check the dashboard groups clients correctly.
+2. After stage 1: **Settings → Team → Edit Tristan → Areas: SEO only → Save.**
+3. **Billing → Prices & setup**: paste Stripe **test** keys first, set your clients' prices and the agencies' billing emails.
+4. At the end of a month, close out each client's checklist, then create drafts on **Billing**, check them in Stripe,
+   and send. Switch to live Stripe keys once a test month looks right.
+
+## If a stage misbehaves
+
+Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For
+anything worse, go back to the previous version:
+
+```bash
+cd ~/query-rocket
+git log --oneline -5           # find the commit before the merge
+git checkout <that-commit>     # go back to it
+docker compose up -d --build
+```
+
+Database changes are additive (new tables and columns), so the older code runs fine against the newer database.

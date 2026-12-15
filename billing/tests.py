@@ -19,6 +19,22 @@ from .models import AgencyBilling, ClientBilling, Invoice, StripeEvent
 DEC = date(2026, 12, 1)
 
 
+def ready(client, month, user, done=4, total=4, close=True):
+    """Give a client a checklist for the month with `done` of `total` tasks ticked, closed out if `close`."""
+    from django.utils import timezone
+
+    from core import checklists
+    from core.models import ChecklistEntry, MonthCloseout, SiteChecklist
+    site = client.main
+    cl, _ = SiteChecklist.objects.get_or_create(site=site, month=month)
+    cl.entries.all().delete()
+    for i in range(total):
+        ChecklistEntry.objects.create(checklist=cl, title=f"Task {i}", done_at=timezone.now() if i < done else None)
+    MonthCloseout.objects.filter(client=client, month=month).delete()
+    if close:
+        checklists.close_out(client, month, user)
+
+
 class FakeStripe:
     """Records every call; fails on demand; honours idempotency keys like Stripe does."""
 
@@ -80,6 +96,8 @@ class BillingTests(TestCase):
         Site.objects.create(name="Joe", url="https://joesauto.test/", client=self.joe)
         ClientBilling.objects.create(client=self.joe, price_cents=45000, bill_email="joe@joesauto.test")
         self.owner = User.objects.create_superuser("jared", "j@gb.test", "pw-123456789")
+        ready(self.gcm, DEC, self.owner)
+        ready(self.joe, DEC, self.owner)
 
     def tearDown(self):
         stripe_api.TRANSPORT = None
@@ -114,11 +132,52 @@ class BillingTests(TestCase):
         cb.paused, cb.starts_on = False, date(2027, 2, 1)
         cb.save()
         self.assertEqual(self.payer(f"c{sam.id}").skip, "Starts February 2027")
+        self.assertIn("not closed out", self.payer(f"c{sam.id}", date(2027, 2, 1)).skip)
+        ready(sam, date(2027, 2, 1), self.owner)
         self.assertTrue(self.payer(f"c{sam.id}", date(2027, 2, 1)).billable)
 
     def test_partner_without_email_is_held(self):
         AgencyBilling.objects.filter(agency=self.cc).update(bill_email="")
         self.assertIn("billing email", self.payer(f"a{self.cc.id}").skip)
+
+    def test_months_not_closed_out_or_under_75_percent_are_not_billed(self):
+        ready(self.joe, DEC, self.owner, close=False)
+        p = self.payer(f"c{self.joe.id}")
+        self.assertIn("not closed out", p.skip)
+        self.assertTrue(p.can_override)
+        ready(self.joe, DEC, self.owner, done=2, total=4)  # 50%
+        self.assertEqual(self.payer(f"c{self.joe.id}").skip, "Only 50% done (needs 75%)")
+        ready(self.joe, DEC, self.owner, done=3, total=4)  # 75%
+        self.assertTrue(self.payer(f"c{self.joe.id}").billable)
+
+    def test_wholesale_holds_clients_that_arent_ready_and_cant_be_overridden(self):
+        sam = Client.objects.create(name="Sam's Bakery", agency=self.cc)
+        Site.objects.create(name="Sam", url="https://sams.test/", client=sam, seo_tier="essentials")
+        ready(sam, DEC, self.owner, done=1, total=4)
+        p = self.payer(f"a{self.cc.id}")
+        self.assertEqual(p.clients, ["God's Country Maples"])
+        self.assertEqual(p.held, [("Sam's Bakery", "Only 25% done (needs 75%)")])
+        self.assertEqual(p.total_cents, 12000)
+        self.client.force_login(self.owner)
+        r = self.client.post(reverse("billing:home"), {"do": "bill_anyway", "client": sam.id, "month": "2026-12"}, follow=True)
+        self.assertContains(r, "only billed once")
+        self.assertNotIn("Sam's Bakery", self.payer(f"a{self.cc.id}").clients)
+        ready(self.gcm, DEC, self.owner, close=False)
+        ready(sam, DEC, self.owner, close=False)
+        self.assertEqual(self.payer(f"a{self.cc.id}").skip, "No clients ready to bill yet")
+
+    def test_owner_can_bill_a_direct_client_anyway(self):
+        ready(self.joe, DEC, self.owner, done=1, total=4)
+        self.client.force_login(self.owner)
+        self.client.post(reverse("billing:home"), {"do": "bill_anyway", "client": self.joe.id, "month": "2026-12"})
+        self.assertTrue(self.payer(f"c{self.joe.id}").billable)
+
+    def test_billing_opens_on_last_month(self):
+        from datetime import timedelta
+        self.client.force_login(self.owner)
+        r = self.client.get(reverse("billing:home"))
+        last = (date.today().replace(day=1) - timedelta(days=1))
+        self.assertEqual(r.context["month"], last.replace(day=1))
 
     # ---------------------------------------------------------- Stripe
 

@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% load billing_tags %}
+{% block title %}Marketing plans{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{% url 'clients' %}">Clients</a> / Marketing plans</div>
+<div class="page-head">
+  <div>
+    <h1>Marketing plans</h1>
+    <p class="sub">Plans you can start a client from: the areas included, what gets delivered how often, and a suggested price. A client gets its own copy, so you can tailor it without changing the plan.</p>
+  </div>
+</div>
+<section class="panel">
+  {% for t in items %}
+  <a class="plan-card" href="{% url 'plan_template_edit' t.id %}">
+    <div><b>{{ t.name }}</b>{% if t.price_cents %} <span class="muted">· {{ t.price_cents|money }} a month</span>{% endif %}
+      <div class="muted small">{{ t.area_labels }} · SEO {{ t.get_seo_tier_display }}{% if t.in_use %} · {{ t.in_use }} client{{ t.in_use|pluralize }}{% endif %}</div>
+      {% if t.lines %}<div class="small plan-lines">{{ t.lines|join:" · " }}</div>{% endif %}</div>
+    <span class="muted" aria-hidden="true">→</span>
+  </a>
+  {% empty %}<p class="muted">No plans yet. Make your first one below, like "Local Starter" or "Growth + Social".</p>{% endfor %}
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>New plan</h2></div>
+  <form method="post" class="agency-add-form">{% csrf_token %}
+    <div class="field"><label for="pn">Name</label><input type="text" id="pn" name="name" maxlength="120" required placeholder="Growth + Social"></div>
+    <button class="btn btn-primary" type="submit">Make it</button>
+  </form>
+</section>
+{% endblock %}

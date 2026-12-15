@@ -852,3 +852,27 @@ ol.steps { padding-left: 18px; margin: 0 0 14px; display: grid; gap: 6px; }
   .price-row, .rate-grid { grid-template-columns: 1fr 1fr; }
   .price-who, .price-actions { grid-column: 1 / -1; }
 }
+
+/* ---------- Marketing plans */
+.plan-card { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.plan-card:first-child { border-top: 0; padding-top: 2px; }
+.plan-card:hover b { color: var(--accent); }
+.plan-lines { margin-top: 4px; color: var(--text); }
+.commit-list { display: grid; gap: 6px; margin-bottom: 10px; }
+.commit-head, .commit-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 90px 120px 140px 32px; gap: 8px; align-items: center; }
+.commit-head span { font-size: 12px; color: var(--muted); }
+.commit-row.off { opacity: .5; }
+.commit-row input, .commit-row select { width: 100%; }
+.apply-plan { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.apply-plan .field { margin: 0; min-width: 220px; }
+.sticky-actions { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--border); z-index: 5; }
+.sitebar-top .plan-link { margin-left: auto; font-size: 13px; }
+@media (max-width: 760px) {
+  .commit-head { display: none; }
+  .commit-row { grid-template-columns: 1fr 1fr; padding: 10px 0; border-top: 1px solid var(--border); }
+  .commit-row input[name=c_what] { grid-column: 1 / -1; order: -1; }
+}
+.closeout { margin-top: 8px; }
+.closeout.is-closed { background: var(--good-soft); border-color: transparent; }
+.closeout-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.bill .held { color: var(--warn); margin: 6px 0 0; }
