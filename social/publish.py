@@ -43,6 +43,9 @@ def publish(pub):
 
 def due(now=None):
     now = now or timezone.now()
+    # A worker that died mid-send: don't guess whether it went out. Mark it so a person checks before retrying.
+    Publication.objects.filter(status="sending", scheduled_at__lte=now - timezone.timedelta(minutes=15)).update(
+        status=Publication.FAILED, error="Stopped mid-send. Check the page before pressing Try again, it may already be posted.")
     n = 0
     for pub in Publication.objects.filter(status=Publication.QUEUED, scheduled_at__lte=now).select_related("item", "account", "account__client"):
         # Claim it first, so two workers never post the same thing twice.

@@ -151,3 +151,11 @@ class PostRocketTests(TestCase):
                                    published_at=timezone.now() - timedelta(days=1))
         metrics.rollup(self.joe, timezone.localdate() - timedelta(days=1))
         self.assertEqual(Metric.objects.get(source="social", metric="posts", dim="facebook").value, 1)
+
+    def test_a_send_that_died_midway_is_never_resent_by_itself(self):
+        fb = Account.objects.create(client=self.joe, platform="facebook", external_id="111", name="Joe's", token_enc=encrypt("t"))
+        p = Publication.objects.create(item=self.item(), account=fb, scheduled_at=timezone.now() - timedelta(hours=1), status="sending")
+        self.assertEqual(publish.due(), 0)
+        p.refresh_from_db()
+        self.assertEqual(p.status, "failed")
+        self.assertFalse(any(c[1].endswith("/feed") for c in self.fake.calls))
