@@ -700,6 +700,7 @@ add_action('rest_api_init', function () {
     register_rest_route(QR_NS, '/media-alt', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_media_alt'));
     register_rest_route(QR_NS, '/reviews', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_reviews'));
     register_rest_route(QR_NS, '/widget', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_widget'));
+    register_rest_route(QR_NS, '/schema', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_schema'));
     // Public: the visitor's browser sends events here, on this site's own domain (first-party).
     register_rest_route(QR_NS, '/t', array('methods' => 'POST', 'callback' => 'qr_rest_track', 'permission_callback' => '__return_true'));
 });
@@ -820,6 +821,31 @@ add_action('wp_footer', function () {
     }
     printf('<script src="%s" async></script>' . "\n", esc_url(rtrim($w['hub'], '/') . '/w/' . rawurlencode($w['key']) . '/loader.js'));
 }, 30);
+
+/** The business's details for search engines (schema.org LocalBusiness), from Local Rocket → Listings. */
+function qr_rest_schema(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $schema = isset($p['schema']) && is_array($p['schema']) ? $p['schema'] : null;
+    if (!$schema || !isset($schema['@type'])) {
+        delete_option('qr_schema');
+        return array('ok' => true, 'removed' => true);
+    }
+    $json = wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (!$json || strlen($json) > 20000) {
+        return new WP_Error('qr_schema', 'Schema too large.', array('status' => 400));
+    }
+    update_option('qr_schema', $json, true);
+    return array('ok' => true);
+}
+
+add_action('wp_head', function () {
+    $json = get_option('qr_schema');
+    if (!$json || !(is_front_page() || is_home())) {
+        return;
+    }
+    // Encode once more so nothing in the data can close the script tag.
+    echo '<script type="application/ld+json">' . str_replace('</', '<\/', $json) . "</script>\n";
+}, 5);
 
 add_shortcode('query_rocket_form', function ($atts) {
     $atts = shortcode_atts(array('id' => ''), $atts);

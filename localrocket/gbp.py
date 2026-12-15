@@ -71,3 +71,17 @@ def reviews(account, account_name, location_name, pages=5):
 
 def reply(account, account_name, location_name, review_id, text):
     return google._call(account, "PUT", f"{V4}/{account_name}/{location_name}/reviews/{review_id}/reply", json={"comment": text[:4000]})
+
+
+DETAIL_MASK = "name,title,storefrontAddress,phoneNumbers,websiteUri,regularHours,categories,profile"
+
+
+def location_details(account, location_name):
+    """The profile's own name, address, phone, website and hours."""
+    return google._call(account, "GET", f"{INFO}/{location_name}", params={"readMask": DETAIL_MASK})
+
+
+def update_location(account, location_name, fields):
+    """Change the profile. `fields` uses the API's own shape; only the keys given are changed (updateMask)."""
+    mask = ",".join(fields)
+    return google._call(account, "PATCH", f"{INFO}/{location_name}", params={"updateMask": mask}, json=fields)

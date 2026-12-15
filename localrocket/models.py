@@ -75,3 +75,44 @@ class ReviewSettings(models.Model):
     widget_count = models.PositiveSmallIntegerField(default=6)
     widget_pushed_at = models.DateTimeField(null=True, blank=True)
     widget_error = models.CharField(max_length=300, blank=True)
+
+
+class BusinessInfo(models.Model):
+    """The one true version of the business's name, address, phone, website and hours. Every listing is checked
+    against this, and the Google profile and the website's schema can be updated from it."""
+    client = models.OneToOneField(Client, on_delete=models.CASCADE, related_name="business_info")
+    name = models.CharField(max_length=200)
+    street = models.CharField(max_length=200, blank=True)
+    street2 = models.CharField(max_length=100, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    region = models.CharField(max_length=60, blank=True)          # state
+    postal = models.CharField(max_length=20, blank=True)
+    country = models.CharField(max_length=2, default="US")
+    service_area = models.BooleanField(default=False)             # no storefront: address hidden on listings
+    phone = models.CharField(max_length=30, blank=True)
+    website = models.URLField(blank=True)
+    email = models.EmailField(blank=True)
+    hours = models.JSONField(default=dict, blank=True)            # crm.hours shape
+    category = models.CharField(max_length=120, blank=True)       # e.g. Auto repair shop
+    description = models.TextField(blank=True, max_length=750)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True)
+
+
+class Listing(models.Model):
+    UNCHECKED, MATCH, MISMATCH, MISSING, MANUAL, ERROR = "unchecked", "match", "mismatch", "missing", "manual", "error"
+    STATUSES = [(UNCHECKED, "Not checked"), (MATCH, "Matches"), (MISMATCH, "Needs fixing"), (MISSING, "Not listed"),
+                (MANUAL, "Check by hand"), (ERROR, "Couldn't check")]
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="listings")
+    directory = models.CharField(max_length=30)                   # key in localrocket/listings.py DIRECTORIES
+    url = models.URLField(max_length=500, blank=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default=UNCHECKED)
+    found = models.JSONField(default=dict, blank=True)            # {"name", "address", "phone", "website"} as the listing shows them
+    issues = models.JSONField(default=list, blank=True)           # ["Phone is (570) 555-0000, should be …"]
+    checked_at = models.DateTimeField(null=True, blank=True)
+    checked_by = models.CharField(max_length=150, blank=True)     # "" = automatic
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["directory"]
+        constraints = [models.UniqueConstraint(fields=["client", "directory"], name="one_listing_per_directory")]

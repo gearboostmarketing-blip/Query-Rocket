@@ -1357,3 +1357,9 @@ body.portal { background: var(--bg); }
 .code-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 13px; user-select: all; }
 .svc-row { border-bottom: 1px solid var(--border); padding: 6px 0; } .svc-row summary { cursor: pointer; }
 .entry .kv { display: grid; grid-template-columns: 180px 1fr; gap: 4px 12px; margin: 0; } .entry dt { color: var(--muted); }
+.listing { border-top: 1px solid var(--border); padding: 8px 0; } .listing:first-of-type { border-top: 0; }
+.listing summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.listing .inline-form input[name=url] { flex: 1; min-width: 200px; }
+.lst-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+.lst-match { background: var(--good); } .lst-mismatch { background: var(--bad); } .lst-missing, .lst-error { background: var(--warning, #d9a400); } .lst-manual { background: var(--muted); }
+.badge-soft.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
