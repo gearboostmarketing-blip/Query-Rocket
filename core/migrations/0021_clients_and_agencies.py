@@ -17,6 +17,37 @@ def every_site_gets_a_client(apps, schema_editor):
             name, n = f"{base} ({n})", n + 1
         site.client = Client.objects.create(name=name, main_site=site)
         site.save(update_fields=["client"])
+    # Clients made before this (by the earlier 0021_clients) get their first site as the main one.
+    for client in Client.objects.filter(main_site=None):
+        first = Site.objects.filter(client=client).order_by("id").first()
+        if first:
+            client.main_site = first
+            client.save(update_fields=["main_site"])
+
+
+def create_missing_tables(apps, schema_editor):
+    """Build only what the database lacks. Servers that ran the earlier 0021_clients (deployed with #6) already have
+    the client table and Site.client; fresh databases have neither."""
+    conn = schema_editor.connection
+    with conn.cursor() as cur:
+        tables = set(conn.introspection.table_names(cur))
+
+        def columns(table):
+            return {c.name for c in conn.introspection.get_table_description(cur, table)}
+        Agency, Client, Site = apps.get_model("core", "Agency"), apps.get_model("core", "Client"), apps.get_model("core", "Site")
+        if Agency._meta.db_table not in tables:
+            schema_editor.create_model(Agency)
+        if Client._meta.db_table not in tables:
+            schema_editor.create_model(Client)
+        else:
+            have = columns(Client._meta.db_table)
+            for name in ("agency", "main_site"):
+                field = Client._meta.get_field(name)
+                if field.column not in have:
+                    schema_editor.add_field(Client, field)
+        field = Site._meta.get_field("client")
+        if field.column not in columns(Site._meta.db_table):
+            schema_editor.add_field(Site, field)
 
 
 class Migration(migrations.Migration):
@@ -26,6 +57,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.SeparateDatabaseAndState(state_operations=[
         migrations.CreateModel(
             name="Agency",
             fields=[
@@ -97,5 +129,7 @@ class Migration(migrations.Migration):
                 to="core.client",
             ),
         ),
+        ], database_operations=[]),
+        migrations.RunPython(create_missing_tables, migrations.RunPython.noop),
         migrations.RunPython(every_site_gets_a_client, migrations.RunPython.noop),
     ]
