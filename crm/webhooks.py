@@ -155,7 +155,6 @@ def woocommerce_order(request):
     import json
     import time
 
-    from django.conf import settings
     from django.http import JsonResponse
     from core.crypto import decrypt
     from core.models import Site
@@ -182,6 +181,9 @@ def woocommerce_order(request):
     if not isinstance(payload, dict):
         return HttpResponse("bad json", status=400)
 
-    from .woocommerce_sms import send_order_messages
-    sent = send_order_messages(site, payload, settings)
-    return JsonResponse({"accepted": True, "messages_attempted": sent}, status=202)
+    from .woocommerce_sms import send_order_messages_task
+    try:
+        send_order_messages_task.delay(site.id, payload)
+    except Exception:
+        return JsonResponse({"accepted": False, "error": "queue unavailable"}, status=503)
+    return JsonResponse({"accepted": True, "queued": True}, status=202)

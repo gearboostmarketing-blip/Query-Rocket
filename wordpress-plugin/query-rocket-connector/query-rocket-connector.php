@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.7.0
+ * Version: 1.7.1
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.7.0');
+define('QR_VERSION', '1.7.1');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -815,16 +815,27 @@ function qr_widget_settings() {
 }
 
 function qr_send_paid_order_sms($order_id) {
-    if (!function_exists('wc_get_order')) {
+    static $attempted = array();
+    $order_id = absint($order_id);
+    if (!$order_id || isset($attempted[$order_id]) || !function_exists('wc_get_order')) {
         return;
     }
+    $attempted[$order_id] = true;
     $order = wc_get_order($order_id);
     if (!$order || !$order->is_paid() || $order->get_meta('_qr_twilio_order_sms_queued')) {
         return;
     }
+    $lock = (int) $order->get_meta('_qr_twilio_order_sms_lock');
+    if ($lock && $lock > time() - 300) {
+        return;
+    }
+    $order->update_meta_data('_qr_twilio_order_sms_lock', (string) time());
+    $order->save_meta_data();
     $c = qr_collect_settings();
     $secret = get_option('qr_secret');
     if (!$c['hub'] || !$c['site_id'] || !$secret) {
+        $order->delete_meta_data('_qr_twilio_order_sms_lock');
+        $order->save_meta_data();
         return;
     }
     $name = trim($order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name());
@@ -860,18 +871,32 @@ function qr_send_paid_order_sms($order_id) {
         'currency' => (string) $order->get_currency(),
         'paid' => '1',
     ));
-    // This is an at-most-once callback so duplicate payment/status hooks cannot send duplicate SMS.
-    $order->update_meta_data('_qr_twilio_order_sms_queued', '1');
-    $order->save_meta_data();
     $ts = (string) time();
     $sig = hash_hmac('sha256', $ts . "\n" . hash('sha256', $body), $secret);
-    wp_remote_post(rtrim($c['hub'], '/') . '/crm/twilio/woocommerce-order/', array(
-        'blocking' => false, 'timeout' => 2, 'body' => $body,
+    $response = wp_remote_post(rtrim($c['hub'], '/') . '/crm/twilio/woocommerce-order/', array(
+        'blocking' => true, 'timeout' => 5, 'body' => $body,
         'headers' => array('Content-Type' => 'application/json', 'X-QR-Site' => (string) $c['site_id'],
                            'X-QR-Timestamp' => $ts, 'X-QR-Signature' => $sig),
     ));
+    $status = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    if ($status === 202) {
+        $order->update_meta_data('_qr_twilio_order_sms_queued', '1');
+        $order->delete_meta_data('_qr_twilio_order_sms_attempts');
+        $order->delete_meta_data('_qr_twilio_order_sms_lock');
+        $order->save_meta_data();
+        return;
+    }
+
+    $order->delete_meta_data('_qr_twilio_order_sms_lock');
+    $attempts = (int) $order->get_meta('_qr_twilio_order_sms_attempts') + 1;
+    $order->update_meta_data('_qr_twilio_order_sms_attempts', (string) $attempts);
+    $order->save_meta_data();
+    if ($attempts < 5 && !wp_next_scheduled('qr_retry_paid_order_sms', array($order_id))) {
+        wp_schedule_single_event(time() + 60, 'qr_retry_paid_order_sms', array($order_id));
+    }
 }
 
+add_action('qr_retry_paid_order_sms', 'qr_send_paid_order_sms');
 add_action('woocommerce_payment_complete', 'qr_send_paid_order_sms', 30);
 add_action('woocommerce_order_status_processing', 'qr_send_paid_order_sms', 30);
 add_action('woocommerce_order_status_completed', 'qr_send_paid_order_sms', 30);

@@ -3,8 +3,13 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation
 
+from celery import shared_task
+
+from data.ingest import phone_hash
+from data.models import Person
+
 from . import twilio
-from .models import TrackingNumber
+from .models import PhoneSettings, TrackingNumber
 
 logger = logging.getLogger(__name__)
 
@@ -16,8 +21,8 @@ def _value(raw, limit=700):
 
 def _render(template, values):
     text = str(template or "")
-    for key, value in values.items():
-        text = text.replace("{" + key + "}", _value(value, 700))
+    text = re.sub(r"{([a-z_]+)}", lambda m: _value(values[m.group(1)], 700)
+                  if m.group(1) in values else m.group(0), text)
     return text.strip()[:1500]
 
 
@@ -28,6 +33,8 @@ def send_order_messages(site, payload, settings):
         return 0
     customer_on = getattr(settings, "TWILIO_WOOCOMMERCE_CUSTOMER_ENABLED", False)
     owner_on = getattr(settings, "TWILIO_WOOCOMMERCE_OWNER_ENABLED", False)
+    phone_settings = PhoneSettings.objects.filter(client=client).first()
+    customer_on = customer_on and bool(phone_settings and phone_settings.texting_registered)
     if not customer_on and not owner_on:
         return 0
 
@@ -57,8 +64,11 @@ def send_order_messages(site, payload, settings):
 
     attempted = 0
     if customer_on:
-        recipient = twilio.e164(str(payload.get("phone") or ""))
-        if recipient:
+        raw_phone = str(payload.get("phone") or "")
+        recipient = twilio.e164(raw_phone)
+        opted_out = bool(recipient and Person.objects.filter(
+            client=client, phone_hash=phone_hash(raw_phone), texts_off=True).exists())
+        if recipient and not opted_out:
             body = _render(getattr(settings, "TWILIO_WOOCOMMERCE_CUSTOMER_TEMPLATE", ""), values)
             if body:
                 try:
@@ -78,3 +88,15 @@ def send_order_messages(site, payload, settings):
                 except twilio.TwilioError:
                     logger.exception("WooCommerce owner SMS failed for site %s", site.id)
     return attempted
+
+
+@shared_task
+def send_order_messages_task(site_id, payload):
+    """Celery entry point: acknowledge the signed webhook quickly, then send outside checkout."""
+    from core.models import Site
+    from django.conf import settings
+
+    site = Site.objects.select_related("client").filter(id=site_id).first()
+    if site:
+        return send_order_messages(site, payload, settings)
+
