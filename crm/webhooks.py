@@ -143,3 +143,45 @@ def sms(request):
 
 STOP_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"}
 START_WORDS = {"START", "UNSTOP", "YES"}
+
+
+
+@csrf_exempt
+@require_POST
+def woocommerce_order(request):
+    """Signed WooCommerce connector callback for optional customer receipts and owner alerts."""
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    from django.conf import settings
+    from django.http import JsonResponse
+    from core.crypto import decrypt
+    from core.models import Site
+
+    if len(request.body) > 8192:
+        return HttpResponse("too big", status=413)
+    sid = request.headers.get("X-QR-Site", "")
+    site = Site.objects.select_related("client", "connector").filter(
+        id=int(sid) if sid.isdigit() else 0).first()
+    conn = getattr(site, "connector", None) if site else None
+    secret = decrypt(conn.secret_enc) if conn and conn.secret_enc else ""
+    ts = request.headers.get("X-QR-Timestamp", "")
+    sig = request.headers.get("X-QR-Signature", "")
+    if not secret or not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+        return HttpResponse("bad signature", status=401)
+    expected = hmac.new(secret.encode(), f"{ts}\n".encode() + hashlib.sha256(request.body).hexdigest().encode(),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return HttpResponse("bad signature", status=401)
+    try:
+        payload = json.loads(request.body)
+    except (ValueError, TypeError):
+        return HttpResponse("bad json", status=400)
+    if not isinstance(payload, dict):
+        return HttpResponse("bad json", status=400)
+
+    from .woocommerce_sms import send_order_messages
+    sent = send_order_messages(site, payload, settings)
+    return JsonResponse({"accepted": True, "messages_attempted": sent}, status=202)

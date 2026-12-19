@@ -218,6 +218,9 @@ def _do(run, step):
     """Carry out one step. Returns a line for the history. Never raises for an expected reason."""
     wf, person, lead, t = run.workflow, run.person, run.lead, step["type"]
     if t == "text":
+        from django.conf import settings
+        if not getattr(settings, "TWILIO_SMS_MARKETING_ENABLED", True):
+            return "Marketing SMS is disabled"
         first_text = not Activity.objects.filter(person=person, kind=Activity.TEXT, body__startswith="Auto-text").exists()
         try:
             sent = notify.text(person, _fill(step["body"], run), add_stop=first_text)

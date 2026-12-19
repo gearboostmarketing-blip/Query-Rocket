@@ -33,4 +33,5 @@ urlpatterns = [
     path("twilio/dial/", webhooks.dial_done, name="tw_dial"),
     path("twilio/recording/", webhooks.recording, name="tw_recording"),
     path("twilio/sms/", webhooks.sms, name="tw_sms"),
+    path("twilio/woocommerce-order/", webhooks.woocommerce_order, name="tw_woocommerce_order"),
 ]

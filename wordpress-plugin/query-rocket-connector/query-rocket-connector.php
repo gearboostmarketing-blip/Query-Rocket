@@ -814,6 +814,34 @@ function qr_widget_settings() {
     return is_array($w) && !empty($w['on']) && !empty($w['hub']) && !empty($w['key']) ? $w : null;
 }
 
+add_action('woocommerce_checkout_order_processed', function ($order_id) {
+    if (!function_exists('wc_get_order')) {
+        return;
+    }
+    $order = wc_get_order($order_id);
+    if (!$order) {
+        return;
+    }
+    $c = qr_collect_settings();
+    $secret = get_option('qr_secret');
+    if (!$c['hub'] || !$c['site_id'] || !$secret) {
+        return;
+    }
+    $body = wp_json_encode(array(
+        'order' => (string) $order->get_order_number(),
+        'phone' => (string) $order->get_billing_phone(),
+        'total' => (float) $order->get_total(),
+        'currency' => (string) $order->get_currency(),
+    ));
+    $ts = (string) time();
+    $sig = hash_hmac('sha256', $ts . "\n" . hash('sha256', $body), $secret);
+    wp_remote_post(rtrim($c['hub'], '/') . '/crm/twilio/woocommerce-order/', array(
+        'blocking' => false, 'timeout' => 2, 'body' => $body,
+        'headers' => array('Content-Type' => 'application/json', 'X-QR-Site' => (string) $c['site_id'],
+                           'X-QR-Timestamp' => $ts, 'X-QR-Signature' => $sig),
+    ));
+}, 30);
+
 add_action('wp_footer', function () {
     $w = qr_widget_settings();
     if (!$w || is_admin() || is_feed()) {
