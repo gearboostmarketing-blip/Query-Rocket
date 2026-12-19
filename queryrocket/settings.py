@@ -183,6 +183,19 @@ OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
+# Marketing follow-ups and WooCommerce notices are independently switchable.
+TWILIO_SMS_MARKETING_ENABLED = env_bool("TWILIO_SMS_MARKETING_ENABLED", True)
+TWILIO_WOOCOMMERCE_CUSTOMER_ENABLED = env_bool("TWILIO_WOOCOMMERCE_CUSTOMER_ENABLED", False)
+TWILIO_WOOCOMMERCE_OWNER_ENABLED = env_bool("TWILIO_WOOCOMMERCE_OWNER_ENABLED", False)
+TWILIO_WOOCOMMERCE_OWNER_PHONE = os.environ.get("TWILIO_WOOCOMMERCE_OWNER_PHONE", "").strip()
+TWILIO_WOOCOMMERCE_CUSTOMER_TEMPLATE = os.environ.get(
+    "TWILIO_WOOCOMMERCE_CUSTOMER_TEMPLATE",
+    "Hi {name}, payment received for order #{order}. {products}. Shipping to: {shipping_address}. Paid: {paid}. {business}."
+)
+TWILIO_WOOCOMMERCE_OWNER_TEMPLATE = os.environ.get(
+    "TWILIO_WOOCOMMERCE_OWNER_TEMPLATE",
+    "Paid order #{order} from {name}: {total} {currency}. Items: {products}. Ship to: {shipping_address}. Paid: {paid}."
+)
 AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
 AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")

@@ -814,6 +814,68 @@ function qr_widget_settings() {
     return is_array($w) && !empty($w['on']) && !empty($w['hub']) && !empty($w['key']) ? $w : null;
 }
 
+function qr_send_paid_order_sms($order_id) {
+    if (!function_exists('wc_get_order')) {
+        return;
+    }
+    $order = wc_get_order($order_id);
+    if (!$order || !$order->is_paid() || $order->get_meta('_qr_twilio_order_sms_queued')) {
+        return;
+    }
+    $c = qr_collect_settings();
+    $secret = get_option('qr_secret');
+    if (!$c['hub'] || !$c['site_id'] || !$secret) {
+        return;
+    }
+    $name = trim($order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name());
+    if (!$name) {
+        $name = trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name());
+    }
+    $address = array_filter(array(
+        $order->get_shipping_address_1(), $order->get_shipping_address_2(),
+        $order->get_shipping_city(), $order->get_shipping_state(),
+        $order->get_shipping_postcode(), $order->get_shipping_country(),
+    ));
+    if (!$address) {
+        $address = array_filter(array(
+            $order->get_billing_address_1(), $order->get_billing_address_2(),
+            $order->get_billing_city(), $order->get_billing_state(),
+            $order->get_billing_postcode(), $order->get_billing_country(),
+        ));
+    }
+    $products = array();
+    foreach ($order->get_items() as $item) {
+        $products[] = sanitize_text_field($item->get_name()) . ' × ' . absint($item->get_quantity());
+        if (count($products) >= 8) {
+            break;
+        }
+    }
+    $body = wp_json_encode(array(
+        'order' => (string) $order->get_order_number(),
+        'phone' => (string) $order->get_billing_phone(),
+        'name' => sanitize_text_field($name),
+        'shipping_address' => sanitize_text_field(implode(', ', $address)),
+        'products' => sanitize_text_field(implode('; ', $products)),
+        'total' => (float) $order->get_total(),
+        'currency' => (string) $order->get_currency(),
+        'paid' => '1',
+    ));
+    // This is an at-most-once callback so duplicate payment/status hooks cannot send duplicate SMS.
+    $order->update_meta_data('_qr_twilio_order_sms_queued', '1');
+    $order->save_meta_data();
+    $ts = (string) time();
+    $sig = hash_hmac('sha256', $ts . "\n" . hash('sha256', $body), $secret);
+    wp_remote_post(rtrim($c['hub'], '/') . '/crm/twilio/woocommerce-order/', array(
+        'blocking' => false, 'timeout' => 2, 'body' => $body,
+        'headers' => array('Content-Type' => 'application/json', 'X-QR-Site' => (string) $c['site_id'],
+                           'X-QR-Timestamp' => $ts, 'X-QR-Signature' => $sig),
+    ));
+}
+
+add_action('woocommerce_payment_complete', 'qr_send_paid_order_sms', 30);
+add_action('woocommerce_order_status_processing', 'qr_send_paid_order_sms', 30);
+add_action('woocommerce_order_status_completed', 'qr_send_paid_order_sms', 30);
+
 add_action('wp_footer', function () {
     $w = qr_widget_settings();
     if (!$w || is_admin() || is_feed()) {
