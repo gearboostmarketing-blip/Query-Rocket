@@ -107,8 +107,9 @@ def release_number(sid):
     return _req("DELETE", f"/IncomingPhoneNumbers/{sid}.json")
 
 
-def send_text(from_number, to_number, body):
-    return _req("POST", "/Messages.json", data={"From": from_number, "To": to_number, "Body": body[:600]})
+def send_text(from_number, to_number, body, max_length=600):
+    """Send an SMS; longer transactional messages may use multiple billable segments."""
+    return _req("POST", "/Messages.json", data={"From": from_number, "To": to_number, "Body": body[:max_length]})
 
 
 def recording_audio(recording_sid):
