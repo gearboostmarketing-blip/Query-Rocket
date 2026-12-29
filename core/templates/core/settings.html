@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Settings</h1>
-    <p class="sub">How often sites are crawled, autopilot, and who's on the team.{% if request.user.is_superuser %} Keys, Google sign-in and email are in <a href="{% url 'master_setup' %}">Master setup</a>.{% endif %}</p>
+    <p class="sub">How often sites are crawled, autopilot, and who's on the team. Rankings and keyword data come from <a href="{% url 'ubersuggest_home' %}">Ubersuggest</a>.{% if request.user.is_superuser %} Keys, Google sign-in and email are in <a href="{% url 'master_setup' %}">Master setup</a>.{% endif %}</p>
   </div>
 </div>
 

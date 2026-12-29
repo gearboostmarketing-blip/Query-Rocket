@@ -337,6 +337,74 @@ class GoogleAccount(models.Model):
         return self.email
 
 
+class UbersuggestAccount(models.Model):
+    """The agency's Ubersuggest sign-in. One row."""
+    client_id = models.CharField(max_length=300)
+    refresh_token_enc = models.TextField(blank=True)
+    access_token_enc = models.TextField(blank=True)
+    access_expires_at = models.DateTimeField(null=True, blank=True)
+    connected_at = models.DateTimeField()
+    signed_out = models.BooleanField(default=False)  # the sign-in ended: a person has to connect again
+    last_error = models.TextField(blank=True)
+    projects = models.JSONField(default=list, blank=True)
+
+
+class UbersuggestLink(models.Model):
+    """Which Ubersuggest project belongs to a site, and what was last read from it."""
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="ubersuggest")
+    project_id = models.CharField(max_length=100)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    next_update = models.DateField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    ai = models.JSONField(default=dict, blank=True)
+
+
+class TrackedKeyword(models.Model):
+    """A keyword we follow in Google for a site. `source` says who measured it, so another data provider can sit beside this one."""
+    RANKED, NOT_RANKED, UNSETTLED, PENDING = "ranked", "none", "unsettled", "pending"
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="tracked_keywords")
+    source = models.CharField(max_length=20)
+    keyword = models.CharField(max_length=200)
+    loc_id = models.PositiveIntegerField()  # Google's location number, e.g. 2840 = United States
+    language = models.CharField(max_length=10, default="en")
+    state = models.CharField(max_length=10, choices=[(RANKED, "In the top 100"), (NOT_RANKED, "Not in the top 100"),
+                                                     (UNSETTLED, "Still settling"), (PENDING, "First check running")])
+    position = models.PositiveIntegerField(null=True, blank=True)
+    previous = models.PositiveIntegerField(null=True, blank=True)
+    previous_known = models.BooleanField(default=False)  # tells "wasn't in the top 100" from "no earlier check"
+    volume = models.PositiveIntegerField(null=True, blank=True)
+    difficulty = models.PositiveIntegerField(null=True, blank=True)
+    url = models.CharField(max_length=500, blank=True)
+    checked_on = models.DateField(null=True, blank=True)
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "source", "keyword", "loc_id", "language"], name="one_row_per_tracked_keyword")]
+
+    @property
+    def change(self):
+        """Places gained since the check before (positive is better)."""
+        return self.previous - self.position if self.position and self.previous else None
+
+    @property
+    def entered(self):
+        return bool(self.position and self.previous_known and not self.previous)
+
+    @property
+    def dropped_out(self):
+        return self.state == self.NOT_RANKED and bool(self.previous)
+
+
+class KeywordPosition(models.Model):
+    """Weekly history, kept here so it survives a change of data provider. No position = not in the top 100 that day."""
+    keyword = models.ForeignKey(TrackedKeyword, on_delete=models.CASCADE, related_name="history")
+    date = models.DateField()
+    position = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["keyword", "date"], name="one_position_per_day")]
+
+
 class GoogleLink(models.Model):
     """Which Search Console and GA4 properties belong to a site."""
     site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="google")

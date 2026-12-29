@@ -270,3 +270,6 @@ SES_RATE = float(os.environ.get("SES_RATE", "10"))
 CELERY_BEAT_SCHEDULE["close-stuck-crawls"] = {"task": "core.tasks.close_stuck_crawls", "schedule": crontab(minute="*/15")}
 CELERY_BEAT_SCHEDULE["recheck-unverified"] = {"task": "core.tasks_apply.recheck_unverified", "schedule": crontab(minute=12)}
 CELERY_BEAT_SCHEDULE["heal-connections"] = {"task": "core.tasks_apply.heal_connections", "schedule": crontab(minute=20)}
+
+# Rankings and AI visibility from Ubersuggest: looks daily, reads a site only when its weekly update is due.
+CELERY_BEAT_SCHEDULE["ubersuggest-sync"] = {"task": "core.tasks_keywords.sync_due", "schedule": crontab(hour=5, minute=25)}

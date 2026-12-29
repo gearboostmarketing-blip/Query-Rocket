@@ -133,6 +133,15 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 5. Copy Rocket briefs search Google through **Serper.dev** (about $1 per 1,000 searches): add the key in **Settings → Google Maps & search**. Without a key, writers paste the top results' links instead.
 6. Listings: fill in **Local Rocket → a client → Listings → The right details** once, add the links to each directory listing, then press **Check all listings**. *Send to Google* needs the Google profile linked; *Send to website* needs plugin 1.7.0.
 
+## Ubersuggest (rankings, keyword ideas, AI visibility)
+
+1. Deploy as usual and run migrations. Restart **worker** and **beat**: beat checks for new numbers at 5:25 every morning.
+2. Open **SEO → Ubersuggest** (or the link in Settings), press **Connect Ubersuggest** and sign in with the agency's account.
+   `DOMAIN` in `.env` must be the address you open Query Rocket at, because Ubersuggest sends you back there.
+3. Sites with the same address as an Ubersuggest project are matched by themselves. For the rest, open the site's **Keywords** tab and pick one.
+4. Query Rocket only reads. Add or remove keywords, towns and competitors in Ubersuggest itself.
+5. It uses the plan's normal limits. Each new keyword idea search uses one daily search; the same search is free again for a day.
+
 ## If a stage misbehaves
 
 Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For

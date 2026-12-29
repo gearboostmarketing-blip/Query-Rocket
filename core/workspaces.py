@@ -9,7 +9,7 @@ from . import areas
 # key -> (home url name, [(label, url name, query string)])
 WORKSPACES = {
     "seo": ("dashboard", [("All clients", "dashboard", ""), ("Fix queue", "all_fixes", ""), ("Results", "results", ""),
-                          ("Google data", "google_home", ""), ("Reports", "reports_home", ""), ("Checklists", "checklists_home", "?area=seo")]),
+                          ("Google data", "google_home", ""), ("Ubersuggest", "ubersuggest_home", ""), ("Reports", "reports_home", ""), ("Checklists", "checklists_home", "?area=seo")]),
     "local": ("local:home", [("All clients", "local:home", ""), ("Checklists", "checklists_home", "?area=local")]),
     "content": ("content:home", [("All clients", "content:home", ""), ("Calendar", "content:calendar_all", ""), ("Checklists", "checklists_home", "?area=content")]),
     "social": ("social:home", [("All clients", "social:home", ""), ("Calendar", "social:calendar_all", ""), ("Post queue", "social:queue_all", ""), ("Checklists", "checklists_home", "?area=social")]),

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views_home, views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_plugin, views_reports, views_results, views_settings
+from . import views_home, views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_plugin, views_reports, views_results, views_settings, views_ubersuggest
 
 urlpatterns = [
     path("", views_home.home, name="home"),
@@ -39,6 +39,13 @@ urlpatterns = [
     path("sites/<int:site_id>/issues/", views.site_issues, name="site_issues"),
     path("pages/<int:page_id>/", views.page_detail, name="page_detail"),
     path("pages/<int:page_id>/noindex/", views_fixes.page_noindex, name="page_noindex"),
+    path("ubersuggest/", views_ubersuggest.home, name="ubersuggest_home"),
+    path("ubersuggest/connect/", views_ubersuggest.connect, name="ubersuggest_connect"),
+    path("ubersuggest/callback/", views_ubersuggest.callback, name="ubersuggest_callback"),
+    path("ubersuggest/refresh/", views_ubersuggest.refresh, name="ubersuggest_refresh"),
+    path("ubersuggest/disconnect/", views_ubersuggest.disconnect, name="ubersuggest_disconnect"),
+    path("sites/<int:site_id>/keywords/", views_ubersuggest.site_keywords, name="site_keywords"),
+    path("sites/<int:site_id>/keywords/project/", views_ubersuggest.pick_project, name="ubersuggest_pick"),
     path("google/", views_google.google_home, name="google_home"),
     path("google/connect/", views_google.google_connect, name="google_connect"),
     path("google/autolink/", views_google.google_autolink, name="google_autolink"),

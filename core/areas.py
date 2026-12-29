@@ -80,6 +80,7 @@ SUBTABS = {
     "seo": [
         ("site_detail", "Overview", False, ("profile_edit",)),
         ("site_fixes", "Fixes", False, ()),
+        ("site_keywords", "Keywords", False, ()),
         ("site_checklist", "Checklist", False, ()),
         ("site_report", "Report", False, ("site_rankings",)),
         ("site_issues", "Issues & pages", False, ("page_detail",)),
