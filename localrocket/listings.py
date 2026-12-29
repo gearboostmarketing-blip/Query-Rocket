@@ -205,7 +205,7 @@ def _google_found(client):
     from . import gbp
     link = GbpLink.objects.filter(client=client).select_related("account").first()
     if not link or not link.account or not link.location_name:
-        return None, "Link the Google profile first (Local Rocket → Google profile)."
+        return None, "Link the Google profile first (Local → Google profile)."
     try:
         d = gbp.location_details(link.account, link.location_name)
     except Exception as exc:  # noqa: BLE001 - shown on the page
@@ -299,7 +299,7 @@ def send_to_google(client):
     from . import gbp
     link = GbpLink.objects.filter(client=client).select_related("account").first()
     if not link or not link.account or not link.location_name:
-        return "Link the Google profile first (Local Rocket → Google profile)."
+        return "Link the Google profile first (Local → Google profile)."
     try:
         gbp.update_location(link.account, link.location_name, google_fields(info_for(client)))
     except Exception as exc:  # noqa: BLE001

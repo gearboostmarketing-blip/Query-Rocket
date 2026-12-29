@@ -192,6 +192,9 @@ def ingest(site, payload):
         props = raw.get("p") if isinstance(raw.get("p"), dict) else {}
         props = {str(k)[:40]: _s(v, 200) for k, v in list(props.items())[:10]}
         value = 0
+        if kind == Event.ORDER and props.get("order") and Event.objects.filter(
+                site=site, kind=Event.ORDER, props__order=props["order"]).exists():
+            continue  # WooCommerce can report one order more than once
         if kind == Event.ORDER:
             try:
                 value = max(0, min(10_000_000, round(float(raw.get("val") or 0) * 100)))

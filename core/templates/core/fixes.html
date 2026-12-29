@@ -44,6 +44,24 @@
 {% if site.ai_error %}<div class="flash error" style="margin-bottom:14px"><b>AI problem:</b> {{ site.ai_error }} <span class="small">({{ site.ai_error_at|timesince }} ago)</span></div>{% endif %}
 {% if site.fixes_run_at %}<p class="muted small" style="margin:-6px 0 14px">Last fix run {{ site.fixes_run_at|timesince }} ago: {{ site.fixes_run_summary }}</p>{% endif %}
 
+{% if issue_total %}
+<details class="panel cover"{% if tab == "waiting" and not fixes %} open{% endif %}>
+  <summary><h2>What's happening with all {{ issue_total }} issue{{ issue_total|pluralize }}</h2>
+    <span class="cover-line">{% for s in coverage %}<span class="cover-n c-{{ s.key }}"><b>{{ s.n }}</b> {{ s.label|lower }}</span>{% endfor %}</span></summary>
+  {% if uncovered %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Issue</th><th>What's happening</th><th>What to do</th><th class="num">Pages</th></tr></thead>
+    <tbody>{% for g in uncovered %}<tr>
+      <td><i class="dot {{ g.severity }}"></i> <a href="{% url 'site_issues' site.id %}?code={{ g.code }}">{{ g.title }}</a></td>
+      <td class="nowrap">{{ g.label }}</td>
+      <td class="small">{% if g.state == "failed" and g.pages|length > 1 %}<a href="?tab=rejected">Open the drafts</a> to see why, edit one, or approve it anyway.{% else %}{{ g.note }}{% if g.state == "failed" %} <a href="?tab={% if g.pages.0.fix.status == 'failed' %}history{% else %}rejected{% endif %}#fix-{{ g.pages.0.fix.id }}">Open the draft</a>{% endif %}{% endif %}</td>
+      <td class="num">{{ g.pages|length }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted" style="margin:0">Every issue has a fix waiting or live.</p>{% endif %}
+</details>
+{% endif %}
+
 <nav class="tabs" aria-label="Fix status">
   {% for key, n in counts.items %}
   <a href="?tab={{ key }}" class="{% if tab == key %}on{% endif %}">{% if key == "waiting" %}Waiting for you{% elif key == "live" %}Approved and live{% elif key == "rejected" %}Rejected{% else %}Rolled back or failed{% endif %} <span>{{ n }}</span></a>
@@ -119,7 +137,7 @@
   {% if fix.reject_reason %}<p class="small muted" style="margin:10px 0 0">Rejected because: {{ fix.reject_reason }}</p>{% endif %}
   {% if fix.human_edited and fix.original_value %}<p class="small muted" style="margin:10px 0 0">The AI first wrote: {{ fix.original_value|truncatechars:200 }}</p>{% endif %}
   {% if fix.lessons_used %}<p class="small muted" style="margin:10px 0 0">Written with {{ fix.lessons_used|length }} learned lesson{{ fix.lessons_used|length|pluralize }}.</p>{% endif %}
-  {% if fix.error %}<div class="flash error" style="margin:12px 0 0">{{ fix.error }}</div>{% endif %}
+  {% if fix.error %}<div class="flash {% if fix.status == "failed" %}error{% elif fix.status == "applied" %}warning{% endif %}" style="margin:12px 0 0">{{ fix.error }}</div>{% endif %}
   {% if fix.outcome_status %}<p class="small" style="margin:10px 0 0">28-day result: <b style="color:var(--white)">{{ fix.outcome_status|capfirst }}</b>{% if fix.outcome.summary %}. {{ fix.outcome.summary }}{% endif %}</p>{% endif %}
 
   <footer class="fix-actions">
@@ -136,6 +154,9 @@
         <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="reject">
           <input type="text" name="reason" maxlength="500" placeholder="Why? Optional, and it teaches Query Rocket (e.g. too salesy, wrong town)"><button class="btn btn-ghost" type="submit">Reject</button></form>
       </details>
+    {% endif %}
+    {% if fix.status == "failed" or fix.status == "applied" and fix.error %}
+      <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="retry"><button class="btn btn-ghost" type="submit">{% if fix.status == "failed" %}Try again{% else %}Check again{% endif %}</button></form>
     {% endif %}
     {% if fix.status == "applied" or fix.status == "verified" %}
       <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="rollback"><button class="btn btn-danger" type="submit">Roll back</button></form>

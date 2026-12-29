@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Site audit · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Site audit</h1><p class="sub">Every problem found, and who fixes it.{% if site.last_crawled_at %} {{ page_total|intcomma }} addresses checked {{ site.last_crawled_at|naturaltime }}.{% else %} Not checked yet.{% endif %}</p></div>
+  <div class="actions"><form method="post" action="{% url 'site_crawl' site.id %}">{% csrf_token %}<button class="btn" type="submit"{% if site.active_crawl %} disabled{% endif %}>{% if site.active_crawl %}Checking…{% else %}Check again{% endif %}</button></form><a class="btn btn-primary" href="{% url 'site_fixes' site.id %}">Review fixes</a></div></div>
+{% if crawl.status == "failed" %}<div class="flash error">The last check failed, so this list may be old: {{ crawl.error|truncatechars:220 }}</div>{% endif %}
+<nav class="pill-row" aria-label="Show">
+  <a class="pill{% if not show %} on{% endif %}" href="?">Everything {{ n_all }}</a>
+  <a class="pill{% if show == 'fix' %} on{% endif %}" href="?show=fix">We can fix {{ n_fix }}</a>
+  <a class="pill{% if show == 'person' %} on{% endif %}" href="?show=person">Needs a person {{ n_person }}</a>
+  <a class="pill{% if show == 'listing' %} on{% endif %}" href="?show=listing">Google listing {{ listing|length }}</a>
+</nav>
+{% if show == "listing" %}
+<div class="todo">{% for c in listing %}<div><span class="what"><b>{{ c.label }}</b><span class="why">{{ c.fix }}{% if c.detail %} {{ c.detail }}{% endif %}</span></span></div>{% empty %}<div><span class="what">The listing passes every check we can make.</span></div>{% endfor %}</div>
+<p class="muted small">More on the listing is under <a href="{% url 'site_local' site.id %}">Local</a>.</p>
+{% elif rows %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Problem</th><th class="num">Pages</th><th>Where it stands</th><th>What to do</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td><i class="dot {{ r.severity }}" title="{{ r.severity|capfirst }}"></i> <a href="?code={{ r.code }}" style="color:var(--text-strong);font-weight:600">{{ r.label }}</a>{% if r.severity == "critical" %} <span class="down small">Critical</span>{% endif %}<div class="muted small" style="max-width:380px">{{ r.why }}</div></td>
+    <td class="num">{{ r.n }}</td>
+    <td class="small">{% for label, n in r.states %}<div class="nowrap">{{ n }} {{ label|lower }}</div>{% endfor %}</td>
+    <td class="small" style="max-width:300px">{% if r.ready %}<a href="{% url 'site_fixes' site.id %}">Approve {{ r.ready }} fix{{ r.ready|pluralize:"es" }}</a>{% if r.theirs %}. {{ r.todo }}{% endif %}{% else %}{{ r.todo }}{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<div class="panel empty"><h2>{% if not site.last_crawled_at %}Not checked yet{% elif show %}Nothing in this group{% else %}No problems found{% endif %}</h2><p class="muted">{% if not site.last_crawled_at %}Press Check again to start.{% else %}Clean on every check we run.{% endif %}</p></div>{% endif %}
+{% endblock %}

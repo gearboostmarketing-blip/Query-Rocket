@@ -5,6 +5,8 @@ from django.urls import NoReverseMatch, reverse
 from .. import areas
 
 register = template.Library()
+# Opened now and then, so they sit behind "More" at the end of the tabs.
+SETUP_TABS = {"site_google", "site_autopilot", "site_connect", "aieo:page", "crm:setup", "crm:website", "crm:automations", "crm:forms", "data:setup"}
 
 
 def _url(name, site_id):
@@ -39,8 +41,7 @@ def sitebar(context, site):
         target = site.id if key == "seo" else main.id
         href = _url(home, target) if home else ""
         if href:
-            a = workspaces.app(key)
-            other_apps.append({"name": a["name"], "href": href, "light": a["light"]})
+            other_apps.append({"name": workspaces.MENU_LABELS.get(key, areas.BY_KEY[key].label), "href": href})
 
     subtabs = []
     for name, label, staff_only, also in areas.SUBTABS.get(current, []):
@@ -50,15 +51,17 @@ def sitebar(context, site):
         if name == areas.CHECKLIST_PAGE:
             href = _url(name, main.id) + (f"?area={current}" if current != "seo" else "")
         if href:
-            subtabs.append({"label": label, "href": href, "on": n == name or n in also, "name": name})
+            subtabs.append({"label": label, "href": href, "on": n == name or n in also, "name": name, "setup": name in SETUP_TABS})
     if current == "seo" and "seo" in shown:
-        subtabs.insert(5, {"label": "Results", "href": reverse("results") + f"?site={site.id}", "on": False, "name": "results"})
+        subtabs.append({"label": "Results", "href": reverse("results") + f"?site={site.id}", "on": False, "name": "results", "setup": True})
+    more = [t for t in subtabs if t["setup"]]
+    subtabs = [t for t in subtabs if not t["setup"]]
 
     sites = site.client_sites if client else [site]
     return {
         "site": site, "client": client, "sites": sites if len(sites) > 1 else [],
         "other_apps": other_apps, "show_sites": current == "seo",
-        "subtabs": subtabs, "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
+        "subtabs": subtabs, "more": more, "more_on": any(t["on"] for t in more), "area": workspaces.MENU_LABELS.get(current, areas.BY_KEY[current].label), "waiting": context.get("nav_waiting_by_site", {}).get(site.id, 0),
         "here": n, "request": request,
     }
 

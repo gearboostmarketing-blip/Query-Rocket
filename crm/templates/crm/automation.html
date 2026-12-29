@@ -6,7 +6,7 @@
 <div class="page-head"><div><h1><input class="title-input" name="name" value="{{ wf.name }}" aria-label="Name" maxlength="120"></h1>
   <p class="sub">{% if wf.on %}On since {{ wf.turned_on_at|date:"M j" }} ({{ wf.turned_on_by }}){% else %}Off. Nothing happens until it's turned on.{% endif %} · {{ counts.active }} running · {{ counts.done }} finished · {{ counts.stopped }} stopped</p></div>
   <div class="row-actions"><button class="btn" type="submit" name="do" value="save">Save</button>{% if wf.on %}<button class="btn" type="submit" name="do" value="off">Turn off</button>{% else %}<button class="btn btn-primary" type="submit" name="do" value="on">Save and turn on</button>{% endif %}</div></div>
-{% if not ok_text %}<div class="status-line warn"><span class="dot warning"></span>Text steps are skipped until texting is set up for {{ client.name }} (Lead Rocket → Setup: a tracking number and registered texting).</div>{% endif %}
+{% if not ok_text %}<div class="status-line warn"><span class="dot warning"></span>Text steps are skipped until texting is set up for {{ client.name }} (Leads → Setup: a tracking number and registered texting).</div>{% endif %}
 {% if not ok_email %}<div class="status-line warn"><span class="dot warning"></span>Email steps are skipped until email is set up (a Mail Rocket sending domain, or Settings → Email).</div>{% endif %}
 {% if wf.trigger == "emailed" and not inbound %}<div class="status-line warn"><span class="dot warning"></span>Email replies only reach Query Rocket once a replies domain is set up (Settings → Email → Replies domain). Until then this never starts.</div>{% endif %}
 <section class="panel"><div class="panel-head"><h2>Starts when</h2></div><div class="grid-form">

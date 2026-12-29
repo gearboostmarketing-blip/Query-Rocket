@@ -8,7 +8,7 @@
   {% for l in queue %}<div class="call-row"><b>{{ l.person.name|default:l.title }}</b><span class="muted small">won {{ l.closed_at|date:"M j" }}{% if l.value_cents %} · ${% widthratio l.value_cents 100 1 %}{% endif %}</span><span class="mb-gap"></span>
     <form method="post" action="{% url 'local:ask_review' l.id %}" class="log-form">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
       {% if l.person.email %}<button class="btn btn-sm" name="channel" value="email" type="submit"{% if not link %} disabled{% endif %}>Email</button>{% endif %}{% if l.person.phone %}<button class="btn btn-sm" name="channel" value="text" type="submit"{% if not link %} disabled{% endif %}>Text</button>{% endif %}</form></div>
-  {% empty %}<p class="muted">Nobody waiting. Won jobs from Lead Rocket show up here.</p>{% endfor %}
+  {% empty %}<p class="muted">Nobody waiting. Won jobs from Leads show up here.</p>{% endfor %}
 </section>
 <div class="grid-2">
 <section class="panel"><div class="panel-head"><h2>The message</h2></div>

@@ -1,0 +1,44 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Ubersuggest{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Ubersuggest</h1>
+    <p class="sub">Rankings, keyword ideas and AI visibility come from your Ubersuggest account. Query Rocket only reads it. Nothing there is changed.</p>
+  </div>
+  {% if request.user.is_staff %}<div class="actions">
+    {% if acct and not acct.signed_out %}<form method="post" action="{% url 'ubersuggest_refresh' %}">{% csrf_token %}<button class="btn btn-ghost" type="submit">Read everything again</button></form>{% endif %}
+    {% if not acct or acct.signed_out %}<form method="post" action="{% url 'ubersuggest_connect' %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% if acct %}Connect again{% else %}Connect Ubersuggest{% endif %}</button></form>{% endif %}
+  </div>{% endif %}
+</div>
+
+{% if acct.last_error %}<div class="flash warning" role="status">{{ acct.last_error }}</div>{% endif %}
+
+{% if not acct %}
+<div class="panel empty"><h2>Not connected yet</h2><p class="muted">Press “Connect Ubersuggest” and sign in with the agency's account. Sites with the same address as an Ubersuggest project are matched by themselves.</p></div>
+{% else %}
+<section class="panel">
+  <div class="panel-head"><h2>Sites</h2><span class="muted small">{{ acct.projects|length }} project{{ acct.projects|length|pluralize }} in the account</span></div>
+  {% if links %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Site</th><th>Project</th><th>Last read</th><th>Next numbers</th></tr></thead>
+    <tbody>{% for l in links %}<tr>
+      <td><a href="{% url 'site_keywords' l.site_id %}">{{ l.site.name }}</a></td>
+      <td>{% if l.project %}{{ l.project.domain }}{% else %}<span class="down">No longer in Ubersuggest</span>{% endif %}</td>
+      <td>{% if l.last_synced_at %}{{ l.last_synced_at|naturaltime }}{% else %}Not yet{% endif %}{% if l.last_error %}<div class="small" style="color:var(--warn)">{{ l.last_error }}</div>{% endif %}</td>
+      <td>{{ l.next_update|date:"M j"|default:"–" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted" style="margin:0">No sites matched yet. If you just connected, reload in a minute.</p>{% endif %}
+</section>
+{% if unlinked and spare %}
+<section class="panel">
+  <div class="panel-head"><h2>Sites without a project</h2></div>
+  <p class="muted small">{% for s in unlinked %}<a href="{% url 'site_keywords' s.id %}">{{ s.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. Open one to pick its project.</p>
+  <p class="muted small" style="margin:0">Projects not used here: {% for p in spare %}{{ p.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+</section>
+{% endif %}
+{% if request.user.is_staff %}<form method="post" action="{% url 'ubersuggest_disconnect' %}" onsubmit="return confirm('Disconnect Ubersuggest? Saved rankings stay, but stop updating.');">{% csrf_token %}<button class="btn btn-quiet" type="submit">Disconnect</button></form>{% endif %}
+{% endif %}
+{% endblock %}

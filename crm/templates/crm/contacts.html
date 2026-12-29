@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Contacts{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Contacts</h1><p class="sub">{% if client %}Everyone who called, texted, filled in a form or bought from {{ client.name }}.{% else %}Everyone who called, texted, filled in a form or bought, for every client.{% endif %} New leads are added by themselves.</p></div>
+</div>
+{% if not total %}
+<div class="panel empty"><h2>No contacts yet</h2><p class="muted">People show up here as soon as a form, call or order comes in, or when someone adds a lead by hand.</p></div>
+{% else %}
+<form method="get" class="contact-filters">
+  <div class="field"><label for="cq">Search</label><input type="search" id="cq" name="q" value="{{ f.q }}" placeholder="Name, email or phone"></div>
+  {% if not client %}<div class="field"><label for="cc">Client</label><select id="cc" name="client" onchange="this.form.submit()"><option value="">Every client</option>{% for c in clients %}<option value="{{ c.id }}"{% if f.client == c.id|stringformat:"d" %} selected{% endif %}>{{ c.name }}{% if c.is_us %} (us){% endif %}</option>{% endfor %}</select></div>{% endif %}
+  <div class="field"><label for="cf">Came from</label><select id="cf" name="from" onchange="this.form.submit()"><option value="">Anywhere</option>{% for x in froms %}<option{% if f.from == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="cs">Stage</label><select id="cs" name="stage" onchange="this.form.submit()"><option value="">Any stage</option>{% for k, l in stages %}<option value="{{ k }}"{% if f.stage == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="ct">Tag</label><select id="ct" name="tag" onchange="this.form.submit()"><option value="">Any tag</option>{% for t in tags %}<option{% if f.tag == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+</form>
+
+<form method="post" id="people" data-take="{% if client %}{% url 'crm:contacts_take' site.id %}{% else %}{% url 'crm:contacts_take_all' %}{% endif %}">{% csrf_token %}
+  {% for k, v in f.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <div class="pick-bar">
+    <b id="picked" data-all="{{ shown|intcomma }} {{ shown|pluralize:'person,people' }} shown">{{ shown|intcomma }} {{ shown|pluralize:"person,people" }} shown</b>
+    <input type="text" name="name" maxlength="40" list="all-tags" placeholder="Tag, e.g. Repeat buyer" aria-label="Tag"><datalist id="all-tags">{% for t in tags %}<option value="{{ t }}">{% endfor %}</datalist>
+    <button class="btn" type="submit" name="do" value="tag">Add tag</button>
+    <button class="btn btn-quiet" type="submit" name="do" value="untag">Remove tag</button>
+    <button class="btn" type="button" id="copy">Copy emails</button>
+    <button class="btn btn-primary" type="submit" name="what" value="spreadsheet" formaction="{% if client %}{% url 'crm:contacts_take' site.id %}{% else %}{% url 'crm:contacts_take_all' %}{% endif %}">Export to spreadsheet</button>
+    <span class="note muted small">{{ mailable|intcomma }} can be emailed. Anyone who unsubscribed is left out of copied emails.</span>
+  </div>
+  {% if page.object_list %}
+  <div class="table-wrap"><table>
+    <thead><tr><th class="tick-cell"><label><input type="checkbox" id="all" aria-label="Pick everyone on this page"></label></th><th>Name</th>{% if not client %}<th>Client</th>{% endif %}<th>Came from</th><th>Tags</th><th>Stage</th><th>Email</th><th>Last seen</th></tr></thead>
+    <tbody>{% for r in page %}<tr>
+      <td class="tick-cell"><label><input type="checkbox" name="pick" value="{{ r.id }}" aria-label="Pick {{ r.name }}"></label></td>
+      <td>{% if r.lead %}<a href="{% url 'crm:lead' r.lead.id %}" style="color:var(--text-strong);font-weight:600">{{ r.name }}</a>{% else %}<b>{{ r.name }}</b>{% endif %}<div class="muted small">{% if r.email != r.name %}{{ r.email }}{% endif %}{% if r.email and r.phone and r.email != r.name %}, {% endif %}{% if r.phone != r.name %}{{ r.phone }}{% endif %}</div></td>
+      {% if not client %}<td>{{ r.client }}</td>{% endif %}
+      <td>{{ r.from }}</td>
+      <td><div class="chips">{% for t in r.tags %}<span class="tagx">{{ t }}</span>{% endfor %}</div></td>
+      <td>{{ r.stage|default:"–" }}</td>
+      <td class="small nowrap">{% if r.mail == "Can be emailed" %}<span class="up">{{ r.mail }}</span>{% elif r.mail == "Unsubscribed" %}<span class="down">{{ r.mail }}</span>{% else %}<span class="muted">{{ r.mail }}</span>{% endif %}</td>
+      <td class="muted small nowrap">{{ r.person.last_seen|date:"M j, Y" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="panel empty"><p class="muted">Nobody matches. Clear a filter to see more people.</p></div>{% endif %}
+</form>
+{% if page.has_other_pages %}<div class="pager"><span>Page {{ page.number }} of {{ page.paginator.num_pages }}. Exporting with nobody picked takes all pages.</span><span>{% if page.has_previous %}<a class="btn btn-ghost" href="?{{ query }}&p={{ page.previous_page_number }}">Previous</a>{% endif %}{% if page.has_next %}<a class="btn btn-ghost" href="?{{ query }}&p={{ page.next_page_number }}">Next</a>{% endif %}</span></div>{% endif %}
+<p class="muted small" style="margin-top:12px">The spreadsheet opens in Excel, Google Sheets and Mailchimp. Each export is recorded with who took it. Only email people who'd expect to hear from that business.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById("people"); if (!form) return;
+  var all = document.getElementById("all"), label = document.getElementById("picked");
+  function boxes() { return [].slice.call(form.querySelectorAll("input[name=pick]")); }
+  function show() { var n = boxes().filter(function (b) { return b.checked; }).length; label.textContent = n ? n + " picked" : label.dataset.all; if (all) all.checked = n > 0 && n === boxes().length; }
+  form.addEventListener("change", function (e) { if (e.target === all) boxes().forEach(function (b) { b.checked = all.checked; }); show(); });
+  form.querySelector("input[name=name]").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); form.querySelector("[value=tag]").click(); } });
+  document.getElementById("copy").addEventListener("click", function () {
+    var data = new FormData(form); data.set("what", "emails");
+    fetch(form.dataset.take, { method: "POST", body: data, credentials: "same-origin" }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
+      if (!d.emails.length) { qrToast("None of these people can be emailed.", "error"); return; }
+      var text = d.emails.join(", ");
+      return navigator.clipboard.writeText(text).then(function () { qrToast(d.emails.length + (d.emails.length === 1 ? " email" : " emails") + " copied."); }, function () { window.prompt("Copy these:", text); });
+    }).catch(function () { qrToast("That didn't work. Try again.", "error"); });
+  });
+})();
+</script>
+{% endblock %}

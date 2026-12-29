@@ -25,6 +25,9 @@ def run_autopilot(site_id):
     if not ap or not ap.enabled or conf.get("AUTOPILOT_PAUSED"):
         return "off"
     result = generate_fixes(site)
+    if result.get("more"):  # the rest of the issues get their fixes in the next runs, and wait for approval
+        from .tasks import generate_site_fixes
+        generate_site_fixes.delay(site.id, batch=2)
     applied = 0
     for fix in site.fixes.filter(status=Fix.PROPOSED).select_related("page", "site"):
         if applied >= ap.max_per_run:

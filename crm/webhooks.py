@@ -63,6 +63,9 @@ def dial_done(request):
     call = Call.objects.select_related("client", "tracking", "person", "lead").filter(call_sid=request.POST.get("CallSid", "")).first()
     if not call:
         return _xml(twilio.twiml("<Hangup/>"))
+    if "DialCallStatus" not in request.POST:
+        # Twilio calls this address again when a voicemail ends. That isn't another missed call.
+        return _xml(twilio.twiml("<Hangup/>"))
     status = request.POST.get("DialCallStatus", "")
     answered = status == "completed"
     call.status = "answered" if answered else ("busy" if status == "busy" else "missed" if status == "no-answer" else "failed")

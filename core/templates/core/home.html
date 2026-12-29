@@ -1,45 +1,27 @@
 {% extends "core/base.html" %}
-{% block title %}Scorecard{% endblock %}
+{% block title %}Home{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Scorecard</h1><p class="sub">The agency on one page. Green is on target; each number links to the app that owns it.</p></div>
-  <div class="month-nav">
-    <a class="btn btn-quiet{% if period == 'week' %} on{% endif %}" href="?period=week">This week</a>
-    <a class="btn btn-quiet{% if period == 'month' %} on{% endif %}" href="?period=month">This month</a>
-    {% if not editing %}<a class="btn btn-quiet" href="?period={{ period }}&edit=1">Set targets</a>{% endif %}
-  </div>
+  <div><h1>What needs you today</h1><p class="sub">Across every client, most urgent first.</p></div>
+  {% if request.user.is_staff %}<div class="actions"><a class="btn btn-primary" href="{% url 'dashboard' %}#add-site">Add a client</a></div>{% endif %}
 </div>
-<div class="status-line"><span class="dot good"></span>{{ card.counts.good }} on target <span class="dot warning" style="margin-left:12px"></span>{{ card.counts.warn }} close <span class="dot critical" style="margin-left:12px"></span>{{ card.counts.bad }} off target{% if card.counts.none %} <span class="muted" style="margin-left:12px">{{ card.counts.none }} without a target</span>{% endif %}</div>
+{% if todo %}
+<div class="todo">{% for what, detail, go, href in todo %}<a href="{{ href }}"><b>{{ what }}</b><span class="why">{{ detail }}</span><span class="go">{{ go }}</span></a>{% endfor %}</div>
+{% else %}<div class="flash">Nothing is waiting on you right now.</div>{% endif %}
 
-{% if today %}
-<section class="panel">
-  <div class="panel-head"><h2>Needs you today</h2></div>
-  {% for text, href, state in today %}<a class="today-row" href="{{ href }}"><span class="dot {% if state == 'bad' %}critical{% else %}warning{% endif %}"></span><span class="today-main"><b>{{ text }}</b></span><span class="muted small">Open →</span></a>{% endfor %}
-</section>
-{% endif %}
-
-<form method="post">{% csrf_token %}<input type="hidden" name="period" value="{{ period }}">
-<div class="score-grid">
-{% for group, kpis in card.groups %}
-<section class="panel score">
-  <div class="panel-head"><h2>{{ group }}</h2></div>
-  <table class="score-table">
-    <thead><tr><th>Number</th><th class="r">{% if period == 'week' %}This week{% else %}This month{% endif %}</th><th class="r">Target</th><th class="r">Before</th></tr></thead>
-    <tbody>
-    {% for k in kpis %}
-    <tr class="s-{{ k.status }}">
-      <td><span class="dot {% if k.status == 'good' %}good{% elif k.status == 'warn' %}warning{% elif k.status == 'bad' %}critical{% endif %}"></span>
-        {% if k.href %}<a href="{{ k.href }}">{{ k.label }}</a>{% else %}{{ k.label }}{% endif %}<div class="muted small">{{ k.owner }}{% if k.help %} · {{ k.help }}{% endif %}</div></td>
-      <td class="r v">{{ k.show_actual }}</td>
-      <td class="r">{% if editing %}<input class="input-sm score-in" name="t_{{ k.key }}" value="{{ k.target_input }}" inputmode="decimal" aria-label="Target for {{ k.label }}"{% if k.fmt == 'money' %} placeholder="$"{% endif %}>{% else %}<span class="muted">{% if k.better == 'down' and k.target is not None %}≤ {% endif %}{{ k.show_target }}</span>{% endif %}</td>
-      <td class="r muted">{{ k.show_previous }} {% if k.trend %}<span class="sc-trend {% if 'good' in k.trend %}sc-good{% else %}sc-bad{% endif %}">{{ k.trend|slice:':1' }}</span>{% endif %}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endfor %}
-</div>
-{% if editing %}<div class="form-actions sticky-actions"><button class="btn btn-primary" type="submit">Save targets</button><a class="btn btn-quiet" href="?period={{ period }}">Cancel</a><span class="muted small">Leave a box empty for no target. Money in dollars.</span></div>{% endif %}
-</form>
+<div class="section-head"><h2>Clients</h2>{% if rows %}<span class="muted small">Leads: the last 28 days against the 28 before</span>{% endif %}</div>
+{% if rows %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Client</th>{% if show_seo %}<th>Site</th><th class="num">Keywords in top 10</th>{% endif %}{% if show_local %}<th class="num">Google rating</th>{% endif %}{% if show_leads %}<th class="num">Leads</th>{% endif %}<th class="num">Checklist</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td><a href="{{ r.href }}" style="color:var(--text-strong);font-weight:600">{{ r.client.name }}</a>{% if r.n_sites > 1 %} <span class="muted small">{{ r.n_sites }} sites</span>{% endif %}</td>
+    {% if show_seo %}<td>{% if r.state.1 == "good" %}<span class="up">{{ r.state.0 }}</span>{% elif r.state.1 == "bad" %}<span class="down">{{ r.state.0 }}</span>{% elif r.state.1 == "warn" %}<span class="warn-text">{{ r.state.0 }}</span>{% else %}<span class="muted">{{ r.state.0 }}</span>{% endif %}</td>
+    <td class="num">{% if r.top %}{{ r.top.n }}{% if r.top.d > 0 %}, up {{ r.top.d }}{% elif r.top.d < 0 %}, down {{ r.top.d|cut:"-" }}{% endif %}{% else %}–{% endif %}</td>{% endif %}
+    {% if show_local %}<td class="num">{% if r.rating %}{{ r.rating|floatformat:1 }}{% else %}–{% endif %}</td>{% endif %}
+    {% if show_leads %}<td class="num">{% if r.leads %}{{ r.leads.n }}{% if r.leads.d > 0 %}, up {{ r.leads.d }}{% elif r.leads.d < 0 %}, down {{ r.leads.d|cut:"-" }}{% endif %}{% else %}–{% endif %}</td>{% endif %}
+    <td class="num">{% if r.check.total %}{{ r.check.done }} of {{ r.check.total }}{% else %}–{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<div class="panel empty"><h2>No clients yet</h2><p class="muted">Add a client's website and the first check starts by itself.</p></div>{% endif %}
+{% if loose %}<p class="muted small" style="margin-top:12px">{{ loose }} site{{ loose|pluralize }} without a client {{ loose|pluralize:"is,are" }} on <a href="{% url 'dashboard' %}">All sites</a>.</p>{% endif %}
 {% endblock %}

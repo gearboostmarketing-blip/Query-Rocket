@@ -5,9 +5,10 @@ Where Google explicitly doesn't care (e.g. multiple H1s), we say so instead of n
 """
 from collections import defaultdict
 
+from django.db import transaction
 from django.utils import timezone
 
-from .models import Issue
+from .models import Issue, Site
 from .serp_width import DESCRIPTION_MAX_PX, TITLE_MAX_PX, description_width, title_width
 
 CONTENT_TYPES = {"service", "location", "service_location", "product", "product_category", "blog_post", "home", "about"}
@@ -15,7 +16,10 @@ THIN_WORDS = 250
 SLOW_MS = 2000
 
 
+@transaction.atomic
 def run_checks(site):
+    # One at a time per site: two at once would each write a full set and every issue would show twice.
+    Site.objects.select_for_update().filter(id=site.id).first()
     site.issues.all().delete()
     pages = list(site.pages.all())
     by_url = {p.url: p for p in pages}

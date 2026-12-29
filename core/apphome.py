@@ -18,9 +18,13 @@ class Row:
 
 
 def clients_for(key):
-    live = areas.live_keys()
-    return [c for c in Client.objects.select_related("agency", "main_site").order_by("name")
-            if c.main_site_id and key in areas.client_keys(c, live)]
+    live, out = areas.live_keys(), []
+    for c in Client.objects.select_related("agency", "main_site").prefetch_related("sites").order_by("name"):
+        if not c.main_site_id:  # its main site was removed: use what it has left, so the client doesn't vanish from the list
+            c.main_site = c.main
+        if c.main_site_id and key in areas.client_keys(c, live):
+            out.append(c)
+    return out
 
 
 def page(request, *, title, sub, stats, columns, rows, actions=None, empty=""):

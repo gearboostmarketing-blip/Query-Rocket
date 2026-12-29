@@ -73,10 +73,8 @@ def nav(request):
     if areas.is_client_user(request.user):
         return {"portal_user": areas.client_access(request.user), "app": ws.app("crm"), "user_areas": set(), "live_areas": live}
     return {"live_areas": live, "nav_leads_waiting": waiting, "nav_success": late, "workspaces": spaces, "workspace": here, "jump_clients": jump,
-            "app": current_app, "apps": ws.apps_for(request.user, live, spaces),
+            "app": current_app, "menu": ws.sections(spaces, {"seo": sum(s.nav_waiting for s in sites), "crm": waiting, "local": _reviews_badge() if "local" in user_areas else 0}),
             "app_clients": ws.clients_in(here, request.user, live, nav_clients),
-            "app_items": next((w["items"] for w in spaces if w["key"] == here), []),
-            "nav_billing": _billing_badge() if request.user.is_superuser else 0,
             "nav_sites": sites, "nav_clients": nav_clients, "user_areas": user_areas,
             "nav_waiting_by_site": waiting_by_site, "ops_alert": ops_alert, "nav_my_items": my_items, "nav_waiting": sum(s.nav_waiting for s in sites),
             "nav_setup": setup_progress() if request.user.is_superuser else None,
@@ -101,19 +99,15 @@ def _success_badge():
     return n
 
 
-def _billing_badge():
-    """Owners: invoices to make or review this month. Cached briefly; never breaks a page."""
+def _reviews_badge():
+    """Google reviews from the last 90 days with no reply. Cached briefly; never breaks a page."""
     from django.core.cache import cache
-    n = cache.get("qr-billing-badge")
+    n = cache.get("qr-reviews-badge")
     if n is None:
         try:
-            from billing import compute, service
-            from billing.models import Invoice, month_start
-            month = month_start()
-            have = service.existing(month)
-            to_make = sum(1 for p in compute.payers(month) if p.billable and p.key not in have)
-            n = to_make + sum(1 for i in have.values() if i.status == Invoice.DRAFT)
+            from .views_home import unanswered_reviews
+            n = unanswered_reviews().count()
         except Exception:
             n = 0
-        cache.set("qr-billing-badge", n, 120)
+        cache.set("qr-reviews-badge", n, 120)
     return n

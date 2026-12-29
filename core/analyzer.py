@@ -23,9 +23,12 @@ def normalize_url(url, base=None):
     url = url.strip()
     if url.startswith(("mailto:", "tel:", "javascript:", "#", "data:", "sms:")):
         return None
-    if base:
-        url = urljoin(base, url)
-    p = urlparse(url)
+    try:
+        if base:
+            url = urljoin(base, url)
+        p = urlparse(url)
+    except ValueError:  # broken links like http://[site_url]/contact: skip the link, never the crawl
+        return None
     if p.scheme not in ("http", "https") or not p.netloc:
         return None
     path = re.sub(r"/{2,}", "/", p.path or "/")

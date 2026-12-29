@@ -24,23 +24,37 @@ STOP = set("a an and are as at be by for from has have how in into is it its of 
 CHURN_DAYS = 30
 
 
+def _editable(page):
+    return page.is_ok and not page.pinned and not page.is_noindex and not page.redirect_to
+
+
 def _eligible(page):
-    return page.is_ok and not page.pinned and not page.is_noindex and not page.redirect_to and page.page_type not in SKIP_TYPES
+    return _editable(page) and page.page_type not in SKIP_TYPES
 
 
-def _recently_changed_by_human(page):
+def changed_by_human(page):
+    """Someone edited this page in the last two weeks, so its wording is left alone. Gaps and broken links are still fixed."""
     return page.wp_modified_at and page.wp_modified_at > timezone.now() - timedelta(days=14) and not page.fixes.filter(
         applied_at__gte=page.wp_modified_at - timedelta(minutes=5)).exists()
 
 
-def _has_open_or_recent(page, kind, target=""):
+def _turned_down(qs, asked):
+    """Fixes said no to lately. When a person presses the button, drafts that only failed the checks or the reviewer
+    get another try after a day; ones a person rejected still don't."""
+    recent = timezone.now() - timedelta(days=CHURN_DAYS)
+    no = qs.filter(status__in=[Fix.REJECTED, Fix.FAILED], created_at__gte=recent)
+    if asked:
+        no = no.exclude(decided_by__in=["checks", "reviewer"], created_at__lt=timezone.now() - timedelta(days=1))
+    return no.exists()
+
+
+def _has_open_or_recent(page, kind, target="", asked=False):
     qs = Fix.objects.filter(page=page, kind=kind, target=target)
     recent = timezone.now() - timedelta(days=CHURN_DAYS)
     # Don't re-propose what's open, just went live, or was rejected recently (by you, the reviewer, or the checks):
     # regenerating rejected fixes every run would cost money and bury the queue.
     return (qs.filter(status__in=Fix.OPEN).exists()
-            or qs.filter(status=Fix.VERIFIED, applied_at__gte=recent).exists()
-            or qs.filter(status=Fix.REJECTED, created_at__gte=recent).exists())
+            or qs.filter(status=Fix.VERIFIED, applied_at__gte=recent).exists() or _turned_down(qs, asked))
 
 
 def build_context(site, page, others):
@@ -129,7 +143,18 @@ def local_business_schema(site, home):
 
 # ---------------------------------------------------------------- candidates
 
-def candidates(site):
+def _link_candidates(site, page, codes, by_url):
+    """Broken and roundabout links are fixed on every page, policy pages and freshly edited ones included."""
+    for code, kind in (("links_broken", Fix.LINK), ("links_redirect", Fix.REDIRECTED_LINK)):
+        if code not in codes:
+            continue
+        for issue in site.issues.filter(page=page, code=code):
+            for url in (x.strip() for x in issue.detail.splitlines()):
+                if url.startswith(("http", "/")) and (kind == Fix.LINK or final_url(by_url, url)):
+                    yield page, kind, url[:1000], url, code
+
+
+def candidates(site, asked=False):
     """Yield (page, kind, target, old_value, source_issue) worth proposing a fix for."""
     pages = {p.id: p for p in site.pages.all()}
     by_url = {p.url: p for p in pages.values()}
@@ -140,34 +165,28 @@ def candidates(site):
 
     seen_images = set()
     for pid, page in pages.items():
-        if not _eligible(page) or _recently_changed_by_human(page):
+        if not _editable(page):
             continue
         codes = issues.get(pid, set())
+        yield from _link_candidates(site, page, codes, by_url)
+        if not _eligible(page):
+            continue
+        hands_off = changed_by_human(page) and not asked
         title_codes = codes & {"title_missing", "title_too_wide", "title_duplicate", "title_short"}
-        if title_codes or page.url in low_ctr:
+        if (title_codes or page.url in low_ctr) and not (hands_off and page.title.strip()):
             yield page, Fix.TITLE, "", page.title, sorted(title_codes)[0] if title_codes else "low_ctr"
         meta_codes = codes & {"meta_missing", "meta_too_wide", "meta_duplicate"}
-        if meta_codes or page.url in low_ctr:
+        if (meta_codes or page.url in low_ctr) and not (hands_off and page.meta_description.strip()):
             yield page, Fix.META, "", page.meta_description, sorted(meta_codes)[0] if meta_codes else "low_ctr"
         if "img_alt_missing" in codes:
-            for src in page.images_missing_alt[:10]:
+            for src in page.images_missing_alt:
                 if src not in seen_images and src != "(no src)":
                     seen_images.add(src)
                     yield page, Fix.ALT, src[:1000], "", "img_alt_missing"
         if page.wp_synced_at and not page.rm_focus_keyword and page.page_type in CONTENT_TYPES - {"contact", "gallery"}:
             yield page, Fix.FOCUS, "", "", "focus_missing"
-        if "links_broken" in codes:
-            for issue in site.issues.filter(page=page, code="links_broken"):
-                for bad in issue.detail.splitlines()[:5]:
-                    yield page, Fix.LINK, bad.strip()[:1000], bad.strip(), "links_broken"
         if "local_schema_missing" in codes and site.profile_confirmed:
             yield page, Fix.SCHEMA, "", "", "local_schema_missing"
-        if "links_redirect" in codes:
-            for issue in site.issues.filter(page=page, code="links_redirect"):
-                for hop in issue.detail.splitlines()[:10]:
-                    hop = hop.strip()
-                    if final_url(by_url, hop):
-                        yield page, Fix.REDIRECTED_LINK, hop[:1000], hop, "links_redirect"
         canon = codes & {"canonical_broken", "canonical_to_noindex"}
         if canon and page.wp_object.startswith(("post:", "term:")):
             yield page, Fix.CANONICAL, "", page.canonical, sorted(canon)[0]
@@ -308,44 +327,65 @@ def _propose_internal_link(site, dest, source_issue, others, live_pages):
     return None
 
 
-def _open_link_fix(site, dest_url):
+def _open_link_fix(site, dest_url, asked=False):
     recent = timezone.now() - timedelta(days=CHURN_DAYS)
     qs = Fix.objects.filter(site=site, kind=Fix.INTERNAL_LINK, target=dest_url)
     return (qs.filter(status__in=Fix.OPEN).exists() or qs.filter(status=Fix.VERIFIED, applied_at__gte=recent).exists()
-            or qs.filter(status=Fix.REJECTED, created_at__gte=recent).exists())
+            or _turned_down(qs, asked))
 
 
-def generate_fixes(site, limit=None):
+def _nothing_fits(site, page, kind, target, old, source):
+    """Remember that no good fix was found, so the issue can say so and the next run doesn't pay to ask again."""
+    note = {Fix.LINK: "No page on this site is a clear replacement. Pick one, or type REMOVE to take the link off.",
+            Fix.REDIRECT: "No live page is a clear match. Pick one yourself.",
+            Fix.INTERNAL_LINK: "No page mentions this topic in words that could become a link. Add a sentence about it somewhere first.",
+            }.get(kind, "Nothing suitable was found.")
+    fix = Fix(site=site, page=page, kind=kind, target=target, old_value=old or "", new_value="", source_issue=source,
+              status=Fix.REJECTED, decided_by="checks", decided_at=timezone.now(), reviewer_notes=note,
+              validation=[{"check": "A suitable fix was found", "ok": False, "hard": True, "note": note}])
+    fix.save()
+
+
+def generate_fixes(site, limit=None, asked=False):
+    """Write fixes for a site's issues. `asked`: a person pressed the button, so pages edited lately are included and
+    drafts that failed before get another try. Returns "more" when the limit stopped it before the end."""
     ai_on = ai.ai_enabled()
     limit = limit or conf.get("FIX_MAX_PER_RUN")
     others = list(site.pages.filter(status_code=200).only("id", "title", "meta_description"))
     live_pages = [(p.url, p.title[:80]) for p in site.pages.filter(status_code=200, redirect_to="") if not p.is_noindex]
-    created, errors, last_error = 0, 0, None
-    for page, kind, target, old, source in candidates(site):
-        if created >= limit:
+    created, turned_down, errors, last_error, more = 0, 0, 0, None, False
+    for page, kind, target, old, source in list(candidates(site, asked)):
+        if created >= limit or created + turned_down >= limit * 2:  # drafts that fail cost money too, so they have a cap of their own
+            more = True
             break
         if not ai_on and kind not in NO_AI:
             continue
         if kind == Fix.INTERNAL_LINK:
-            if _open_link_fix(site, page.url):
+            if _open_link_fix(site, page.url, asked):
                 continue
-        elif _has_open_or_recent(page, kind, target):
+        elif _has_open_or_recent(page, kind, target, asked):
             continue
         try:
-            if propose_one(site, page, kind, target, old, source, others, live_pages):
+            fix = propose_one(site, page, kind, target, old, source, others, live_pages)
+            if fix is None and kind in (Fix.LINK, Fix.REDIRECT, Fix.INTERNAL_LINK):
+                _nothing_fits(site, page, kind, page.url[:1000] if kind == Fix.INTERNAL_LINK else target, old, source)
+            if fix and fix.status == Fix.PROPOSED:
                 created += 1
+            else:
+                turned_down += 1
         except Exception as exc:
             errors += 1
             last_error = exc
             log.warning("Fix proposal failed for %s %s: %s", page.url, kind, exc)
             if errors >= 5 or ai.is_fatal(exc):
                 break
-    summary = f"Wrote {created} new fix{'es' if created != 1 else ''}" + (f", {errors} failed" if errors else "") + "."
+    summary = (f"Wrote {created} new fix{'es' if created != 1 else ''}" + (f", {turned_down} didn't pass" if turned_down else "")
+               + (f", {errors} hit an error" if errors else "") + ".")
     if not ai_on:
         _finish(site, summary + " AI is off, so only link and canonical fixes were made.", ai.AIUnavailable("off"))
-        return {"created": created, "errors": errors, "skipped": "AI is off"}
+        return {"created": created, "errors": errors, "skipped": "AI is off", "more": more}
     _finish(site, summary, last_error if errors else None)
-    return {"created": created, "errors": errors}
+    return {"created": created, "errors": errors, "more": more}
 
 
 def _finish(site, summary, error=None):

@@ -10,7 +10,7 @@
     <div class="field"><label for="tn">Name</label><input type="text" id="tn" name="name" value="{{ t.name }}" maxlength="120" required></div>
     <div class="field"><label for="tp">Suggested monthly price</label><div class="money-in"><span>$</span><input type="text" id="tp" inputmode="decimal" name="price" value="{% if t.price_cents %}{{ t.price_cents|dollars }}{% endif %}" placeholder="Optional"></div></div>
     <div class="field" style="grid-column:1/-1"><label for="td">What it's for</label><input type="text" id="td" name="description" value="{{ t.description }}" maxlength="400" placeholder="Optional: who this plan suits"></div>
-    <fieldset class="field checks"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% endif %}</label>{% endfor %}</fieldset>
+    <fieldset class="field checks"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% endif %}</label>{% endfor %}</fieldset>
     <div class="field"><label for="tt">SEO plan</label><select id="tt" name="tier">{% for k, l in tiers %}<option value="{{ k }}"{% if t.seo_tier == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
   </div>
 </section>

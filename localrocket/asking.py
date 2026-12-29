@@ -1,5 +1,5 @@
 """Asking a happy customer for a Google review. Always a person's decision, never automatic: the marketer once they
-know the job went well, or the business itself from its own Lead Rocket login. Each customer is asked once."""
+know the job went well, or the business itself from its own Leads login. Each customer is asked once."""
 from django.core.mail import EmailMessage
 from django.utils import timezone
 
@@ -40,14 +40,14 @@ def ask(lead, channel, user, again=False):
     from crm.models import Activity
     client, p = lead.client, lead.person
     if not link_for(client):
-        raise CantAsk("Link the client's Google Business Profile in Local Rocket first, so there's a review link to send.")
+        raise CantAsk("Link the client's Google Business Profile in Local first, so there's a review link to send.")
     if asked(lead) and not again:
         raise CantAsk(f"{p} was already asked.")
     subject, body = text_for(lead)
     if channel == "text":
         ok, tn = messaging.text_ready(client)
         if not ok:
-            raise CantAsk("Texting needs a tracking number and registered texting (Lead Rocket → Setup).")
+            raise CantAsk("Texting needs a tracking number and registered texting (Leads → Setup).")
         if not p.phone:
             raise CantAsk("There's no phone number for them.")
         twilio.send_text(tn.number, twilio.e164(p.phone), body)

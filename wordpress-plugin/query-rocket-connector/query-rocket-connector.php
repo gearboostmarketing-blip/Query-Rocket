@@ -2,17 +2,18 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.7.0
+ * Version: 1.8.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
+ * Update URI: https://github.com/gearboostmarketing-blip/Query-Rocket
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.7.0');
+define('QR_VERSION', '1.8.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -66,6 +67,117 @@ function qr_verify_request(WP_REST_Request $request) {
     }
     return true;
 }
+
+/* ------------------------------------------------------------------ updates */
+
+/**
+ * New versions come from the Query Rocket hub and appear on the normal Plugins and Updates screens.
+ * The hub tells the plugin its address once, in a signed request. After that the address is locked:
+ * only "Create a new key" in WordPress clears it, so a leaked key can't point updates somewhere else.
+ */
+function qr_update_hub() {
+    return (string) get_option('qr_update_hub', '');
+}
+
+function qr_rest_updates(WP_REST_Request $request) {
+    $p = $request->get_json_params();
+    $hub = isset($p['hub']) && is_string($p['hub']) ? untrailingslashit(esc_url_raw($p['hub'], array('https'))) : '';
+    if (!preg_match('#^https://[a-z0-9.-]+$#i', $hub)) {
+        return new WP_Error('qr_hub', 'The hub address must be a plain https address.', array('status' => 400));
+    }
+    $now = qr_update_hub();
+    if ($now && $now !== $hub) {
+        return new WP_Error('qr_hub_locked', 'Updates already come from ' . $now . '. To change that, create a new key in WordPress under Settings, Query Rocket.', array('status' => 409));
+    }
+    if (!$now) {
+        update_option('qr_update_hub', $hub, false);
+        delete_site_transient('update_plugins');
+    }
+    return array('ok' => true, 'update_hub' => $hub);
+}
+
+/** What the hub offers: version, package address, sha256. Null when it can't be read or doesn't look right. */
+function qr_update_info() {
+    static $info = false;
+    $hub = qr_update_hub();
+    if (!$hub) {
+        return null;
+    }
+    if ($info !== false) {
+        return $info;
+    }
+    $info = null;
+    $r = wp_remote_get($hub . '/connector/update.json', array('timeout' => 10));
+    if (is_wp_error($r) || wp_remote_retrieve_response_code($r) !== 200) {
+        return $info;
+    }
+    $d = json_decode(wp_remote_retrieve_body($r), true);
+    if (!is_array($d) || empty($d['version']) || empty($d['package']) || empty($d['sha256'])
+        || !preg_match('/^\d+\.\d+\.\d+$/', (string) $d['version'])
+        || !preg_match('/^[a-f0-9]{64}$/', (string) $d['sha256'])
+        || strpos((string) $d['package'], $hub . '/') !== 0) {
+        return $info;
+    }
+    $info = $d;
+    return $info;
+}
+
+add_filter('update_plugins_github.com', function ($update, $data, $file) {
+    if ($file !== plugin_basename(__FILE__)) {
+        return $update;
+    }
+    $d = qr_update_info();
+    if (!$d) {
+        return $update;
+    }
+    return array(
+        'slug' => 'query-rocket-connector', 'version' => $d['version'], 'url' => qr_update_hub(), 'package' => $d['package'],
+        'sha256' => $d['sha256'], 'requires' => isset($d['requires']) ? $d['requires'] : '',
+        'requires_php' => isset($d['requires_php']) ? $d['requires_php'] : '', 'tested' => isset($d['tested']) ? $d['tested'] : '',
+    );
+}, 10, 3);
+
+/** "View details" on the Plugins screen. */
+add_filter('plugins_api', function ($result, $action, $args) {
+    if ($action !== 'plugin_information' || empty($args->slug) || $args->slug !== 'query-rocket-connector') {
+        return $result;
+    }
+    $d = qr_update_info();
+    if (!$d) {
+        return new WP_Error('qr_update', 'Query Rocket could not be reached. Try again in a few minutes.');
+    }
+    $notes = isset($d['notes']) && is_array($d['notes']) ? $d['notes'] : array();
+    return (object) array(
+        'name' => 'Query Rocket Connector', 'slug' => 'query-rocket-connector', 'version' => $d['version'],
+        'author' => 'GearBoost Marketing', 'requires' => isset($d['requires']) ? $d['requires'] : '',
+        'requires_php' => isset($d['requires_php']) ? $d['requires_php'] : '', 'download_link' => $d['package'],
+        'sections' => array('changelog' => '<ul><li>' . implode('</li><li>', array_map('esc_html', $notes)) . '</li></ul>'),
+    );
+}, 10, 3);
+
+/** Install only the exact file the hub described: a cut-off or swapped download is refused and the old version stays. */
+add_filter('upgrader_pre_download', function ($reply, $package) {
+    $hub = qr_update_hub();
+    if ($reply !== false || !$hub || !is_string($package) || strpos($package, $hub . '/connector/') !== 0) {
+        return $reply;
+    }
+    $all = get_site_transient('update_plugins');
+    $file = plugin_basename(__FILE__);
+    $want = is_object($all) && isset($all->response[$file]->sha256) ? $all->response[$file]->sha256 : '';
+    if (!$want) {
+        $d = qr_update_info();
+        $want = $d ? $d['sha256'] : '';
+    }
+    $tmp = download_url($package, 120);
+    if (is_wp_error($tmp)) {
+        return $tmp;
+    }
+    if (!$want || !hash_equals($want, hash_file('sha256', $tmp))) {
+        wp_delete_file($tmp);
+        return new WP_Error('qr_update', 'The download did not match what Query Rocket published, so nothing was changed. Press "Check again" on the Updates screen and retry.');
+    }
+    return $tmp;
+}, 10, 2);
 
 /* ------------------------------------------------------------------ SEO plugin fields */
 
@@ -139,14 +251,14 @@ function qr_get_field($ref, $field) {
 function qr_set_field($ref, $field, $value) {
     list($type, $id) = array_pad(explode(':', $ref, 2), 2, '');
     if ($type === 'post') {
-        update_post_meta(intval($id), qr_keys($field), $value);
+        update_post_meta(intval($id), qr_keys($field), wp_slash($value));
         return true;
     }
     if ($type === 'term') {
         if (qr_seo_plugin() === 'yoast') {
             return new WP_Error('qr_unsupported', 'Yoast term fields are not supported yet.', array('status' => 422));
         }
-        update_term_meta(intval($id), qr_keys($field), $value);
+        update_term_meta(intval($id), qr_keys($field), wp_slash($value));
         return true;
     }
     list($opt, $keys) = qr_front_option();
@@ -248,7 +360,8 @@ function qr_fill_alts($html) {
         if (!isset($overrides[$key])) {
             return $tag;
         }
-        $alt = esc_attr($overrides[$key]);
+        // Escaped for preg_replace too, or the "$25" in "$25 off" is read as a placeholder and vanishes.
+        $alt = addcslashes(esc_attr($overrides[$key]), '\\$');
         if (preg_match('/\salt=(["\'])\s*\1/i', $tag)) {
             return preg_replace('/\salt=(["\'])\s*\1/i', ' alt="' . $alt . '"', $tag, 1);
         }
@@ -323,12 +436,25 @@ function qr_set_schema($ref, $json) {
 
 /* ------------------------------------------------------------------ links */
 
-function qr_replace_link($post_id, $old_url, $new_url) {
-    $post = get_post($post_id);
-    if (!$post) {
-        return new WP_Error('qr_missing', 'Post not found.', array('status' => 404));
+/**
+ * Save a post's content exactly as given. The hub's requests carry a signature, not a logged-in user, and for those
+ * WordPress strips maps, videos, forms and scripts from the whole page on save. We only ever change one link, so the
+ * rest must go back untouched.
+ */
+function qr_save_content($post_id, $content) {
+    $filtered = has_filter('content_save_pre', 'wp_filter_post_kses') !== false;
+    if ($filtered) {
+        kses_remove_filters();
     }
-    $content = $post->post_content;
+    $r = wp_update_post(array('ID' => $post_id, 'post_content' => wp_slash($content)), true);
+    if ($filtered) {
+        kses_init_filters();
+    }
+    return $r;
+}
+
+/** Swap (or remove) a link in some content. Returns array(new content, how many changed). */
+function qr_swap_link($content, $old_url, $new_url) {
     $path = wp_parse_url($old_url, PHP_URL_PATH);
     $candidates = array_unique(array_filter(array($old_url, untrailingslashit($old_url), $path, untrailingslashit((string) $path))));
     $count = 0;
@@ -341,11 +467,20 @@ function qr_replace_link($post_id, $old_url, $new_url) {
         }
         $count += $n;
     }
+    return array($content, $count);
+}
+
+function qr_replace_link($post_id, $old_url, $new_url) {
+    $post = get_post($post_id);
+    if (!$post) {
+        return new WP_Error('qr_missing', 'Post not found.', array('status' => 404));
+    }
+    list($content, $count) = qr_swap_link($post->post_content, $old_url, $new_url);
     if (!$count) {
         return new WP_Error('qr_not_found', 'The link isn\'t in this page\'s editable content. It may be in a menu, footer, widget, or page builder data.', array('status' => 422));
     }
     $old = $post->post_content;
-    $r = wp_update_post(array('ID' => $post_id, 'post_content' => wp_slash($content)), true);
+    $r = qr_save_content($post_id, $content);
     return is_wp_error($r) ? $r : $old;
 }
 
@@ -362,12 +497,25 @@ function qr_insert_link($post_id, $phrase, $url) {
     if (!$post) {
         return new WP_Error('qr_missing', 'Post not found.', array('status' => 404));
     }
-    $words = preg_split('/\s+/', trim($phrase));
-    if (count($words) < 1 || strlen($phrase) > 120) {
+    if (trim($phrase) === '' || strlen($phrase) > 120) {
         return new WP_Error('qr_bad_phrase', 'That link text is empty or too long.', array('status' => 422));
     }
+    $new = qr_link_phrase($post->post_content, $phrase, $url);
+    if ($new === null) {
+        $hint = qr_builder_data($post_id) ? ' This page is built with Oxygen, so its text lives in the builder data. Add the link in Oxygen.' : '';
+        return new WP_Error('qr_not_found', 'Those words aren\'t in this page\'s editable text (outside links and headings).' . $hint, array('status' => 422));
+    }
+    $old = $post->post_content;
+    $r = qr_save_content($post_id, $new);
+    return is_wp_error($r) ? $r : $old;
+}
+
+/** The content with the first plain occurrence of $phrase linked, or null when it isn't there. */
+function qr_link_phrase($content, $phrase, $url) {
+    $words = preg_split('/\s+/', trim($phrase));
     $pattern = '/(?<![\p{L}\p{N}])' . implode('(?:\s|&nbsp;)+', array_map(function ($w) { return preg_quote($w, '/'); }, $words)) . '(?![\p{L}\p{N}])/iu';
-    $parts = preg_split('/(<!--.*?-->|<[^>]+>)/s', $post->post_content, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $parts = preg_split('/(<!--.*?-->|<[^>]+>)/s', $content, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $parts = is_array($parts) ? $parts : array();
     $block = 0;   // inside <a>, <h1-6>, <script>, <style>, <button>, <code>
     $done = false;
     foreach ($parts as $i => $part) {
@@ -396,13 +544,46 @@ function qr_insert_link($post_id, $phrase, $url) {
         $parts[$i] = $before . '<a href="' . esc_url($url) . '">' . $m[0][0] . '</a>' . substr($part, $pos + strlen($m[0][0]));
         $done = true;
     }
-    if (!$done) {
-        $hint = qr_builder_data($post_id) ? ' This page is built with Oxygen, so its text lives in the builder data. Add the link in Oxygen.' : '';
-        return new WP_Error('qr_not_found', 'Those words aren\'t in this page\'s editable text (outside links and headings).' . $hint, array('status' => 422));
+    return $done ? implode('', $parts) : null;
+}
+
+/**
+ * Undo one link change without losing anything done to the page since. Untouched page: the exact old content goes back.
+ * Edited page: only our link is taken out, and everything else stays.
+ */
+function qr_undo_link($post_id, $row) {
+    $post = get_post($post_id);
+    if (!$post) {
+        return new WP_Error('qr_missing', 'Post not found.', array('status' => 404));
     }
-    $old = $post->post_content;
-    $r = wp_update_post(array('ID' => $post_id, 'post_content' => wp_slash(implode('', $parts))), true);
-    return is_wp_error($r) ? $r : $old;
+    $now = $post->post_content;
+    $old = (string) $row->old_value;
+    $value = (string) maybe_unserialize($row->new_value);
+    if ($row->kind === 'internal_link') {
+        $ours = qr_link_phrase($old, sanitize_text_field($value), $row->target);
+    } else {
+        list($ours) = qr_swap_link($old, $row->target, $value === 'REMOVE' ? 'REMOVE' : esc_url_raw($value));
+    }
+    // The second case is a page saved by connector 1.7 or older, which lost its maps, forms and scripts: this brings them back.
+    if ($now === $ours || $now === $old || ($ours !== null && $now === wp_unslash(wp_filter_post_kses(wp_slash($ours))))) {
+        return qr_save_content($post_id, $old);
+    }
+    $n = 0;
+    $fixed = $now;
+    if ($row->kind === 'internal_link') {
+        $words = implode('(?:\s|&nbsp;)+', array_map(function ($w) { return preg_quote($w, '/'); }, preg_split('/\s+/', trim($value))));
+        $fixed = preg_replace('/<a\b[^>]*\shref=(["\'])' . preg_quote(esc_url($row->target), '/') . '\1[^>]*>(' . $words . ')<\/a>/iu', '$2', $now, 1, $n);
+    } elseif ($value !== 'REMOVE') {
+        list(, $already) = qr_swap_link($old, $value, $value);
+        if (!$already) {   // the page had no other link to the new address, so every one there now is ours
+            list($fixed, $n) = qr_swap_link($now, $value, $row->target);
+        }
+    }
+    if (!$n || $fixed === null) {
+        return new WP_Error('qr_edited', 'This page was edited after the fix, so undoing it could lose that work. '
+            . 'Change the link back in WordPress, or restore an earlier revision there.', array('status' => 409));
+    }
+    return qr_save_content($post_id, $fixed);
 }
 
 /* ------------------------------------------------------------------ 301 redirects for missing pages (1.3) */
@@ -459,17 +640,26 @@ function qr_builder_meta_keys() {
     return apply_filters('qr_builder_meta_keys', array('_oxygen_data', '_breakdance_data', 'ct_builder_json'));
 }
 
+/** One layer of JSON inside the builder data, and how it was written. */
+class QR_Json_Layer {
+    public $json;
+    public $fmt;
+    public function __construct($json, $fmt) {
+        $this->json = $json;
+        $this->fmt = $fmt;
+    }
+}
+
 /** Decode JSON that may itself contain JSON-encoded strings (Breakdance nests the tree this way). */
 function qr_decode_layers($value, &$layers) {
     if (is_string($value)) {
         $t = ltrim($value);
         if ($t !== '' && ($t[0] === '{' || $t[0] === '[')) {
-            $d = json_decode($value, true);
-            if (json_last_error() === JSON_ERROR_NONE && is_array($d)) {
+            $d = json_decode($value);   // objects stay objects, so {} never comes back as []
+            if (json_last_error() === JSON_ERROR_NONE && (is_array($d) || is_object($d))) {
                 $layers++;
                 // Remember how this layer was written so saving it back changes only what we edited.
-                return array('__qr_json' => qr_decode_layers($d, $layers),
-                    '__qr_fmt' => array('slashes' => strpos($value, '\\/') !== false, 'unicode' => (bool) preg_match('/\\\\u[0-9a-fA-F]{4}/', $value)));
+                return new QR_Json_Layer(qr_decode_layers($d, $layers), array('slashes' => strpos($value, '\\/') !== false, 'unicode' => (bool) preg_match('/\\\\u[0-9a-fA-F]{4}/', $value)));
             }
         }
         return $value;
@@ -478,18 +668,27 @@ function qr_decode_layers($value, &$layers) {
         foreach ($value as $k => $v) {
             $value[$k] = qr_decode_layers($v, $layers);
         }
+    } elseif ($value instanceof stdClass) {
+        foreach (get_object_vars($value) as $k => $v) {
+            $value->{$k} = qr_decode_layers($v, $layers);
+        }
     }
     return $value;
 }
 
 function qr_encode_layers($value) {
+    if ($value instanceof QR_Json_Layer) {
+        $flags = JSON_PRESERVE_ZERO_FRACTION | ($value->fmt['slashes'] ? 0 : JSON_UNESCAPED_SLASHES) | ($value->fmt['unicode'] ? 0 : JSON_UNESCAPED_UNICODE);
+        return wp_json_encode(qr_encode_layers($value->json), $flags);
+    }
     if (is_array($value)) {
-        if (array_key_exists('__qr_json', $value) && array_key_exists('__qr_fmt', $value) && count($value) === 2) {
-            $flags = ($value['__qr_fmt']['slashes'] ? 0 : JSON_UNESCAPED_SLASHES) | ($value['__qr_fmt']['unicode'] ? 0 : JSON_UNESCAPED_UNICODE);
-            return wp_json_encode(qr_encode_layers($value['__qr_json']), $flags);
-        }
         foreach ($value as $k => $v) {
             $value[$k] = qr_encode_layers($v);
+        }
+    } elseif ($value instanceof stdClass) {
+        $value = clone $value;
+        foreach (get_object_vars($value) as $k => $v) {
+            $value->{$k} = qr_encode_layers($v);
         }
     }
     return $value;
@@ -516,13 +715,20 @@ function qr_same_image($a, $b) {
     if ($a === '' || $b === '') {
         return false;
     }
-    return $a === $b || basename($a) === basename($b);
+    // Same file by its place in the uploads folder (so a CDN address matches), never by name alone: 2023/front.jpg
+    // and 2025/front.jpg are different photos.
+    $place = function ($u) {
+        $p = (string) wp_parse_url($u, PHP_URL_PATH);
+        $at = strpos($p, '/uploads/');
+        return $at === false ? $p : substr($p, $at);
+    };
+    return $a === $b || ($place($a) !== '' && $place($a) === $place($b));
 }
 
 /** Set alt on every builder element whose image URL matches. Returns the number changed. */
 function qr_tree_set_alt(&$node, $src, $alt) {
     $n = 0;
-    if (!is_array($node)) {
+    if (!is_array($node) && !is_object($node)) {
         return 0;
     }
     $has_image = false;
@@ -532,11 +738,15 @@ function qr_tree_set_alt(&$node, $src, $alt) {
         }
     }
     if ($has_image) {
-        $node['alt'] = $alt;
+        if (is_object($node)) {
+            $node->alt = $alt;
+        } else {
+            $node['alt'] = $alt;
+        }
         $n++;
     }
     foreach ($node as $k => &$child) {
-        if (is_array($child)) {
+        if (is_array($child) || is_object($child)) {
             $n += qr_tree_set_alt($child, $src, $alt);
         }
     }
@@ -547,11 +757,11 @@ function qr_tree_set_alt(&$node, $src, $alt) {
 /** Replace a link URL in link-like fields. Returns the number changed. */
 function qr_tree_replace_link(&$node, $candidates, $new_url) {
     $n = 0;
-    if (!is_array($node)) {
+    if (!is_array($node) && !is_object($node)) {
         return 0;
     }
     foreach ($node as $k => &$v) {
-        if (is_array($v)) {
+        if (is_array($v) || is_object($v)) {
             $n += qr_tree_replace_link($v, $candidates, $new_url);
         } elseif (is_string($v) && in_array(strtolower((string) $k), array('url', 'href', 'link', 'link_url'), true)) {
             foreach ($candidates as $c) {
@@ -689,6 +899,7 @@ add_filter('wp_robots', function ($robots) {
 add_action('rest_api_init', function () {
     $auth = array('permission_callback' => 'qr_verify_request');
     register_rest_route(QR_NS, '/status', $auth + array('methods' => 'GET', 'callback' => 'qr_rest_status'));
+    register_rest_route(QR_NS, '/updates', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_updates'));
     register_rest_route(QR_NS, '/pages', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_pages'));
     register_rest_route(QR_NS, '/apply', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_apply'));
     register_rest_route(QR_NS, '/rollback', $auth + array('methods' => 'POST', 'callback' => 'qr_rest_rollback'));
@@ -706,11 +917,12 @@ add_action('rest_api_init', function () {
 });
 
 function qr_rest_status() {
+    nocache_headers();
     return array(
         'ok' => true, 'plugin_version' => QR_VERSION, 'wp_version' => get_bloginfo('version'),
         'seo_plugin' => qr_seo_plugin(), 'home' => home_url('/'), 'time' => time(),
         'builder_allowed' => qr_builder_allowed(), 'can_fetch' => true, 'can_noindex' => true,
-        'collect' => qr_collect_settings(),
+        'collect' => qr_collect_settings(), 'update_hub' => qr_update_hub(),
         'kinds' => array('title', 'meta_description', 'focus_keyword', 'image_alt', 'schema_local_business', 'noindex',
                          'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical'),
         'builder' => defined('OXYGEN_VERSION') || defined('__BREAKDANCE_VERSION') || defined('__JENGA_VERSION__') || function_exists('oxygen_vsb_register_condition') ? 'oxygen' : '',
@@ -758,11 +970,11 @@ function qr_rest_draft(WP_REST_Request $request) {
     $existing = isset($p['post_id']) ? intval($p['post_id']) : 0;
     if ($existing && ($old = get_post($existing)) && $old->post_status === 'draft' && get_post_meta($existing, '_qr_draft', true)) {
         $fields['ID'] = $existing;
-        $id = wp_update_post($fields, true);
+        $id = wp_update_post(wp_slash($fields), true);
     } else {
         $fields['post_status'] = 'draft';
         $fields['post_type'] = $type;
-        $id = wp_insert_post($fields, true);
+        $id = wp_insert_post(wp_slash($fields), true);
         if (!is_wp_error($id)) {
             update_post_meta($id, '_qr_draft', 1);
         }
@@ -821,6 +1033,10 @@ function qr_send_paid_order_sms($order_id) {
     $order = wc_get_order($order_id);
     if (!$order || !$order->is_paid() || $order->get_meta('_qr_twilio_order_sms_queued')) {
         return;
+    }
+    $placed = $order->get_date_created();
+    if ($placed && $placed->getTimestamp() < time() - 14 * DAY_IN_SECONDS) {
+        return;   // finishing off an old order shouldn't text the customer about a payment from long ago
     }
     $c = qr_collect_settings();
     $secret = get_option('qr_secret');
@@ -1242,7 +1458,12 @@ function qr_rest_rollback(WP_REST_Request $request) {
     $row->old_value = maybe_unserialize($row->old_value);
     $fields = array('title' => 'title', 'meta_description' => 'description', 'focus_keyword' => 'focus', 'canonical' => 'canonical');
     if (isset($fields[$row->kind])) {
-        $r = qr_set_field($row->object_ref, $fields[$row->kind], $row->old_value);
+        $now = qr_get_field($row->object_ref, $fields[$row->kind]);
+        if ($now !== (string) maybe_unserialize($row->new_value) && $now !== (string) $row->old_value) {
+            return new WP_Error('qr_edited', 'Someone changed this after the fix, so it wasn\'t rolled back over their version. Edit it in WordPress if needed.',
+                array('status' => 409, 'current' => $now));
+        }
+        $r = qr_set_field($row->object_ref, $fields[$row->kind], (string) $row->old_value);
     } elseif ($row->kind === 'image_alt') {
         qr_apply_alt($row->target, (string) $row->old_value);
         $r = true;
@@ -1254,7 +1475,7 @@ function qr_rest_rollback(WP_REST_Request $request) {
     } elseif ($row->kind === 'noindex') {
         $r = qr_restore_meta($row->target, $row->old_value);
     } elseif ($row->kind === 'broken_link' || $row->kind === 'redirected_link' || $row->kind === 'internal_link') {
-        $r = wp_update_post(array('ID' => intval(substr($row->object_ref, 5)), 'post_content' => wp_slash($row->old_value)), true);
+        $r = qr_undo_link(intval(substr($row->object_ref, 5)), $row);
     } elseif ($row->kind === 'redirect_301') {
         $map = qr_redirects();
         if ((string) $row->old_value === '') {
@@ -1507,29 +1728,43 @@ function qr_has_consent() {
 }
 
 /** WooCommerce orders, reported by the shop itself (amounts can't be faked from a browser). */
-add_action('woocommerce_checkout_order_processed', function ($order_id) {
-    if (!function_exists('wc_get_order')) {
-        return;
-    }
-    $order = wc_get_order($order_id);
-    if (!$order) {
+/** At checkout (classic or block), while the shopper's browser is here: remember who they are on the order. */
+function qr_mark_order($order) {
+    $order = is_object($order) ? $order : (function_exists('wc_get_order') ? wc_get_order($order) : null);
+    if (!$order || $order->get_meta('_qr_checkout')) {
         return;
     }
     $consent = qr_has_consent();
     $vid = $consent ? qr_visitor_id() : '';
+    $order->update_meta_data('_qr_checkout', $consent ? 'yes' : 'anonymous');
     if ($vid) {
         $order->update_meta_data('_qr_vid', $vid);
-        $order->save();
     }
-    $event = array('k' => 'order', 'v' => $vid, 't' => time() * 1000, 'u' => wc_get_checkout_url(),
+    $order->save();
+}
+add_action('woocommerce_checkout_order_processed', 'qr_mark_order', 20);
+add_action('woocommerce_store_api_checkout_order_processed', 'qr_mark_order', 20);
+
+/** Once the order is paid (or accepted, for cash on delivery): report the sale, one time. */
+function qr_report_order($order_id) {
+    $order = function_exists('wc_get_order') ? wc_get_order($order_id) : null;
+    if (!$order || !$order->get_meta('_qr_checkout') || $order->get_meta('_qr_order_sent') || !qr_collect_settings()['enabled']) {
+        return;
+    }
+    $order->update_meta_data('_qr_order_sent', time());
+    $order->save();
+    $event = array('k' => 'order', 'v' => (string) $order->get_meta('_qr_vid'), 't' => time() * 1000, 'u' => wc_get_checkout_url(),
                    'val' => (float) $order->get_total(), 'p' => array('order' => (string) $order->get_order_number(),
                    'items' => (string) $order->get_item_count()));
-    if ($consent) {
+    if ($order->get_meta('_qr_checkout') === 'yes') {
         $event['id'] = array('email' => $order->get_billing_email(), 'phone' => $order->get_billing_phone(),
                              'name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()));
     }
     qr_forward(array($event), true);
-}, 20);
+}
+add_action('woocommerce_payment_complete', 'qr_report_order', 20);
+add_action('woocommerce_order_status_processing', 'qr_report_order', 20);
+add_action('woocommerce_order_status_completed', 'qr_report_order', 20);
 
 add_action('wp_footer', function () {
     $c = qr_collect_settings();
@@ -1583,7 +1818,7 @@ add_action('wp_footer', function () {
     var as=d.querySelectorAll('a[href^="tel:"]');
     for(var i=0;i<as.length;i++){if(as[i].getAttribute('href').replace(/\D/g,'').slice(-10)===B)as[i].setAttribute('href','tel:'+T);}
     var re=new RegExp('(\\+?1[\\s.-]?)?\\(?'+B.slice(0,3)+'\\)?[\\s.-]?'+B.slice(3,6)+'[\\s.-]?'+B.slice(6),'g');
-    var walk=d.createTreeWalker(d.body,4,null),n,list=[];while((n=walk.nextNode()))if(re.test(n.nodeValue)){list.push(n);}re.lastIndex=0;
+    var walk=d.createTreeWalker(d.body,4,null),n,list=[];while((n=walk.nextNode())){re.lastIndex=0;if(re.test(n.nodeValue))list.push(n);}re.lastIndex=0;
     for(var j=0;j<list.length;j++){var p=list[j].parentNode;if(p&&/SCRIPT|STYLE|TEXTAREA/.test(p.nodeName))continue;list[j].nodeValue=list[j].nodeValue.replace(re,pretty);}
   }
   try{swapNumbers();}catch(e){}
@@ -1645,6 +1880,7 @@ add_action('admin_post_qr_regenerate', function () {
         wp_die('Not allowed.');
     }
     update_option('qr_secret', wp_generate_password(48, false, false), false);
+    delete_option('qr_update_hub');
     wp_safe_redirect(admin_url('options-general.php?page=query-rocket&regenerated=1'));
     exit;
 });
@@ -1671,6 +1907,13 @@ function qr_admin_page() {
             <input type="hidden" name="action" value="qr_regenerate"><?php wp_nonce_field('qr_regenerate'); ?>
             <?php submit_button('Create a new key', 'secondary', 'submit', false); ?>
         </form>
+        <h2 style="margin-top:2em">Plugin updates</h2>
+        <?php if (qr_update_hub()) : ?>
+            <p>New versions come from <code><?php echo esc_html(qr_update_hub()); ?></code> and show up under Plugins like any other update. Installed: <?php echo esc_html(QR_VERSION); ?>.</p>
+            <p><a class="button button-secondary" href="<?php echo esc_url(self_admin_url('update-core.php?force-check=1')); ?>">Check for updates</a></p>
+        <?php else : ?>
+            <p>Starts as soon as this site is connected in Query Rocket (press Test connection there).</p>
+        <?php endif; ?>
         <h2 style="margin-top:2em">Measuring visits (Data Rocket)</h2>
         <?php $qc = qr_collect_settings(); ?>
         <p><?php echo $qc['enabled'] ? 'On. Consent: ' . esc_html($qc['consent']) . '. Turned on and off from Query Rocket.' : 'Off. Turned on from Query Rocket (Data → Setup).'; ?></p>

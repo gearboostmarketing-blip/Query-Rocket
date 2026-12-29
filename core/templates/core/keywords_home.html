@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% block title %}Rankings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Rankings</h1><p class="sub">Every site's tracked keywords in Google, against the check before. Read from Ubersuggest each week.</p></div></div>
+{% if acct.signed_out %}<div class="flash warning" role="status"><span>Ubersuggest is signed out, so these numbers have stopped updating.{% if request.user.is_staff %} <a href="{% url 'ubersuggest_home' %}">Connect it again</a>.{% endif %}</span></div>{% endif %}
+{% if rows %}
+<div class="table-wrap" style="margin-bottom:28px"><table>
+  <thead><tr><th>Site</th><th class="num">Top 3</th><th class="num">Top 10</th><th class="num">Moved up</th><th class="num">Moved down</th><th class="num">Not in top 100</th><th class="num">Tracked</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td><a href="{% url 'site_keywords' r.site.id %}" style="color:var(--text-strong);font-weight:600">{{ r.site.name }}</a></td>
+    <td class="num">{{ r.top3 }}</td><td class="num">{{ r.top10 }}{% if r.d10 > 0 %}, up {{ r.d10 }}{% elif r.d10 < 0 %}, down {{ r.d10|cut:"-" }}{% endif %}</td>
+    <td class="num">{{ r.up }}</td><td class="num">{{ r.down }}</td><td class="num">{{ r.missing }}</td><td class="num">{{ r.total }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<div class="grid-2">
+  <section class="panel"><div class="panel-head"><h2>Moved up</h2></div>{% include "core/_moves.html" with moves=won tone="up" %}</section>
+  <section class="panel"><div class="panel-head"><h2>Moved down</h2></div>{% include "core/_moves.html" with moves=lost tone="down" %}</section>
+</div>
+{% else %}
+<div class="panel empty"><h2>No keywords yet</h2><p class="muted">{% if not acct and request.user.is_staff %}<a href="{% url 'ubersuggest_home' %}">Connect Ubersuggest once</a> and every site with a project there fills in.{% elif not acct %}Ask an owner to connect Ubersuggest.{% else %}The first read takes a few minutes. Reload to see it.{% endif %}</p></div>
+{% endif %}
+{% endblock %}

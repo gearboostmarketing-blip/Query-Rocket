@@ -78,6 +78,26 @@ def today(request, site_id=None):
                                               "waiting": sum(1 for i in items if i.get("waiting"))})
 
 
+def _columns(rows):
+    cols = [{"key": k, "label": label, "leads": [x for x in rows if x.stage == k]} for k, label in Lead.STAGES]
+    for c in cols:
+        c["total"] = sum(x.value_cents for x in c["leads"])
+    return cols
+
+
+@login_required
+def board(request):
+    """Every client's leads on one board, or our own sales."""
+    ours = request.GET.get("who") == "us"
+    clients = Client.objects.filter(is_us=True) if ours else [c for c in Client.objects.filter(is_us=False) if "crm" in (c.areas or [])]
+    rows = Lead.objects.filter(client__in=clients).select_related("person", "client", "owner")
+    since = timezone.now() - timedelta(days=30)
+    rows = [*rows.filter(stage__in=Lead.OPEN).order_by("created_at"), *rows.filter(stage__in=(Lead.WON, Lead.LOST), closed_at__gte=since).order_by("-closed_at")]
+    us = Client.objects.filter(is_us=True).first()
+    return render(request, "crm/board.html", {"cols": _columns(rows), "ours": ours, "us": us, "us_site": us.main if us else None,
+                                              "lost_reasons": Lead.LOST_REASONS})
+
+
 @login_required
 def pipeline(request, site_id):
     site, client = _client(site_id)
@@ -96,9 +116,7 @@ def pipeline(request, site_id):
     open_leads = list(Lead.objects.filter(client=client, stage__in=Lead.OPEN).select_related("person", "owner"))
     since = timezone.now() - timedelta(days=30)
     closed = list(Lead.objects.filter(client=client, stage__in=(Lead.WON, Lead.LOST), closed_at__gte=since).select_related("person"))
-    cols = [{"key": k, "label": l, "leads": [x for x in open_leads + closed if x.stage == k]} for k, l in Lead.STAGES]
-    for c in cols:
-        c["total"] = sum(x.value_cents for x in c["leads"])
+    cols = _columns(open_leads + closed)
     month = timezone.localdate().replace(day=1)
     m_leads = Lead.objects.filter(client=client, created_at__date__gte=month)
     won = Lead.objects.filter(client=client, stage=Lead.WON, closed_at__date__gte=month)
@@ -405,7 +423,7 @@ def setup(request, site_id):
                 sent = invites.send(inv, url)
             except Exception:
                 sent = False
-            security.action(request, f"Lead Rocket: invited {email} to see {client.name}'s leads")
+            security.action(request, f"Leads: invited {email} to see {client.name}'s leads")
             if sent:
                 messages.success(request, f"Invite sent to {email}. The link works once and expires in 7 days.")
             else:
@@ -422,7 +440,7 @@ def setup(request, site_id):
             acc.delete()
             u.is_active = False
             u.save(update_fields=["is_active"])
-            security.action(request, f"Lead Rocket: removed {u.username}'s access to {client.name}")
+            security.action(request, f"Leads: removed {u.username}'s access to {client.name}")
             messages.success(request, f"{u.get_full_name() or u.username} can no longer sign in.")
         if do != "search":
             return redirect("crm:setup", site_id=site.id)

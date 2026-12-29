@@ -1,3 +1,4 @@
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from django.db import models
@@ -29,6 +30,8 @@ class Client(models.Model):
     main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     # Which areas of the platform the client's plan includes (see areas.py). SEO is always on.
     areas = models.JSONField(default=default_client_areas, blank=True)
+    # GearBoost itself: its leads are our own sales, kept apart from clients' leads.
+    is_us = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -132,7 +135,8 @@ class Site(models.Model):
 
     @property
     def active_crawl(self):
-        return self.crawls.filter(status__in=[CrawlRun.QUEUED, CrawlRun.RUNNING]).first()
+        run = self.crawls.filter(status__in=[CrawlRun.QUEUED, CrawlRun.RUNNING]).first()
+        return None if run and run.is_stuck else run
 
     @property
     def latest_crawl(self):
@@ -153,12 +157,25 @@ class CrawlRun(models.Model):
     error = models.TextField(blank=True)
     started_at = models.DateTimeField(default=timezone.now)
     finished_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-started_at"]
 
+    STUCK_RUNNING = timedelta(minutes=45)
+    STUCK_QUEUED = timedelta(hours=6)
+
+    @property
+    def is_stuck(self):
+        """No sign of life: the worker was restarted or killed. Must never block the next crawl."""
+        seen = self.heartbeat_at or self.started_at
+        if self.status == self.RUNNING:
+            return timezone.now() - seen > self.STUCK_RUNNING
+        return self.status == self.QUEUED and timezone.now() - seen > self.STUCK_QUEUED
+
     def set_stage(self, stage, **fields):
         self.stage = stage
+        fields["heartbeat_at"] = timezone.now()
         for k, v in fields.items():
             setattr(self, k, v)
         self.save(update_fields=["stage", *fields.keys()])
@@ -259,6 +276,11 @@ class Page(models.Model):
     psi_cls = models.FloatField(null=True, blank=True)
     psi_opportunities = models.JSONField(default=list, blank=True)        # [{"title", "ms"}]
     psi_checked_at = models.DateTimeField(null=True, blank=True)
+    psi_error = models.CharField(max_length=400, blank=True)              # why the last speed test didn't finish
+    psi_tried_at = models.DateTimeField(null=True, blank=True)
+
+    # This page beside the sites above it in Google: see core/compare.py
+    comparison = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["url"]
@@ -318,6 +340,77 @@ class GoogleAccount(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class UbersuggestAccount(models.Model):
+    """The agency's Ubersuggest sign-in. One row."""
+    client_id = models.CharField(max_length=300)
+    refresh_token_enc = models.TextField(blank=True)
+    access_token_enc = models.TextField(blank=True)
+    access_expires_at = models.DateTimeField(null=True, blank=True)
+    connected_at = models.DateTimeField()
+    signed_out = models.BooleanField(default=False)  # the sign-in ended: a person has to connect again
+    last_error = models.TextField(blank=True)
+    projects = models.JSONField(default=list, blank=True)
+
+
+class UbersuggestLink(models.Model):
+    """Which Ubersuggest project belongs to a site, and what was last read from it."""
+    site = models.OneToOneField(Site, on_delete=models.CASCADE, related_name="ubersuggest")
+    project_id = models.CharField(max_length=100)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    next_update = models.DateField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    ai = models.JSONField(default=dict, blank=True)
+    links = models.JSONField(default=dict, blank=True)  # sites linking here: see core/backlinks.py
+    links_at = models.DateTimeField(null=True, blank=True)
+    links_error = models.TextField(blank=True)
+
+
+class TrackedKeyword(models.Model):
+    """A keyword we follow in Google for a site. `source` says who measured it, so another data provider can sit beside this one."""
+    RANKED, NOT_RANKED, UNSETTLED, PENDING = "ranked", "none", "unsettled", "pending"
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="tracked_keywords")
+    source = models.CharField(max_length=20)
+    keyword = models.CharField(max_length=200)
+    loc_id = models.PositiveIntegerField()  # Google's location number, e.g. 2840 = United States
+    language = models.CharField(max_length=10, default="en")
+    state = models.CharField(max_length=10, choices=[(RANKED, "In the top 100"), (NOT_RANKED, "Not in the top 100"),
+                                                     (UNSETTLED, "Still settling"), (PENDING, "First check running")])
+    position = models.PositiveIntegerField(null=True, blank=True)
+    previous = models.PositiveIntegerField(null=True, blank=True)
+    previous_known = models.BooleanField(default=False)  # tells "wasn't in the top 100" from "no earlier check"
+    volume = models.PositiveIntegerField(null=True, blank=True)
+    difficulty = models.PositiveIntegerField(null=True, blank=True)
+    url = models.CharField(max_length=500, blank=True)
+    checked_on = models.DateField(null=True, blank=True)
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["site", "source", "keyword", "loc_id", "language"], name="one_row_per_tracked_keyword")]
+
+    @property
+    def change(self):
+        """Places gained since the check before (positive is better)."""
+        return self.previous - self.position if self.position and self.previous else None
+
+    @property
+    def entered(self):
+        return bool(self.position and self.previous_known and not self.previous)
+
+    @property
+    def dropped_out(self):
+        return self.state == self.NOT_RANKED and bool(self.previous)
+
+
+class KeywordPosition(models.Model):
+    """Weekly history, kept here so it survives a change of data provider. No position = not in the top 100 that day."""
+    keyword = models.ForeignKey(TrackedKeyword, on_delete=models.CASCADE, related_name="history")
+    date = models.DateField()
+    position = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["keyword", "date"], name="one_position_per_day")]
 
 
 class GoogleLink(models.Model):

@@ -1,4 +1,4 @@
-"""Local Rocket: the client's Google Business Profile: its numbers, its reviews, and asking happy customers for one."""
+"""Local: the client's Google Business Profile: its numbers, its reviews, and asking happy customers for one."""
 from django.db import models
 
 from core.models import Client, GoogleAccount

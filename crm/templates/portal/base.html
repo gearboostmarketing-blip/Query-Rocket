@@ -5,9 +5,9 @@
 <link rel="stylesheet" href="{% static 'core/app.css' %}">
 <script>(function(){try{var t=localStorage.getItem("qr-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
 </head>
-<body data-app="crm" style="--app:#0f8a8a;--app-dark:#3cc4c4" class="portal">
+<body data-app="crm" class="portal">
 <header class="portal-top">
-  <div class="portal-brand">{% include "core/_mark.html" %}<span><b>{{ client.name }}</b><span class="muted small">Lead Rocket</span></span></div>
+  <div class="portal-brand">{% include "core/_mark.html" %}<span><b>{{ client.name }}</b><span class="muted small">Your leads</span></span></div>
   {% with n=request.resolver_match.url_name %}
   <nav class="portal-nav" aria-label="Main">
     <a href="{% url 'portal:home' %}" class="{% if n == 'home' %}on{% endif %}">Today</a>

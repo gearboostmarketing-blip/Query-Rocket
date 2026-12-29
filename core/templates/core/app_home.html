@@ -24,7 +24,7 @@
     <span class="col-status chips">{% for text, tone in r.chips %}<span class="badge-soft {{ tone }}">{{ text }}</span>{% endfor %}</span>
   </a>
   {% endfor %}
-  {% empty %}<p class="muted" style="padding:16px;margin:0">{{ empty|default:"No clients use this app yet. Tick it on a client's plan under Rocket HQ → Clients." }}</p>
+  {% empty %}<p class="muted" style="padding:16px;margin:0">{{ empty|default:"No clients use this app yet. Tick it on a client's plan under Clients and plans." }}</p>
   {% endfor %}
 </div>
 {% endblock %}

@@ -1,4 +1,4 @@
-"""Lead Rocket pages for the website tools and follow-ups: Forms, Inbox (chat), Bookings, Automations, Website setup."""
+"""Leads pages for the website tools and follow-ups: Forms, Inbox (chat), Bookings, Automations, Website setup."""
 import csv
 import json
 from datetime import date, datetime, timedelta

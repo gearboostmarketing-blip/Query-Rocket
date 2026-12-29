@@ -6,6 +6,7 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db.models import Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -77,27 +78,53 @@ def speed_candidates(site, force=False):
     return sorted(pages, key=rank)[:settings.SPEED_PAGES_PER_SITE]
 
 
-def check_speed(site, force=False):
+def speed_state(site):
+    """What the speed test is doing now: {"total", "done", "running", "error"}."""
+    return cache.get(f"qr-speed-run:{site.id}") or {}
+
+
+def _speed_state(site, **kw):
+    cache.set(f"qr-speed-run:{site.id}", kw, 60 * 60)
+
+
+def check_speed(site, force=False, page_ids=None):
+    """Test pages on a phone. page_ids: just these, whenever they were last tested."""
     key = conf.get("PAGESPEED_API_KEY") or ""
-    checked, error = 0, ""
-    for page in speed_candidates(site, force):
-        try:
-            r = google.pagespeed(page.url, key)
-        except google.QuotaError as exc:
-            error = str(exc)
-            break
-        except google.GoogleError as exc:
-            error = str(exc)
-            continue
-        except Exception as exc:  # timeouts on very slow pages
-            error = f"PageSpeed Insights didn't finish for {page.url} ({type(exc).__name__})."
+    pages = list(_indexable(site).filter(id__in=page_ids)) if page_ids else speed_candidates(site, force)
+    checked, error, total = 0, "", len(pages)
+    for n, page in enumerate(pages):
+        _speed_state(site, running=True, done=n, total=total, now=page.path)
+        problem = ""
+        for attempt in range(2):  # Google's own test server fails now and then; one more go usually works
+            try:
+                r = google.pagespeed(page.url, key)
+                problem = ""
+                break
+            except google.QuotaError as exc:
+                problem = str(exc)
+                error = problem
+                break
+            except google.GoogleError as exc:
+                problem = str(exc)
+            except Exception as exc:  # timeouts on very slow pages
+                problem = f"PageSpeed Insights didn't finish for {page.url} ({type(exc).__name__})."
+        page.psi_tried_at = timezone.now()
+        if problem:
+            page.psi_error = problem[:400]
+            page.save(update_fields=["psi_error", "psi_tried_at"])
+            if error:
+                break  # over the limit: every other page would be refused too
             continue
         page.psi_score, page.psi_field = r["score"], r["field"]
         page.psi_lcp_ms, page.psi_inp_ms, page.psi_cls = r["lcp_ms"], r["inp_ms"], r["cls"]
-        page.psi_opportunities, page.psi_checked_at = r["opportunities"], timezone.now()
+        page.psi_opportunities, page.psi_checked_at, page.psi_error = r["opportunities"], timezone.now(), ""
         page.save(update_fields=["psi_score", "psi_field", "psi_lcp_ms", "psi_inp_ms", "psi_cls",
-                                 "psi_opportunities", "psi_checked_at"])
+                                 "psi_opportunities", "psi_checked_at", "psi_error", "psi_tried_at"])
         checked += 1
+    failed = total - checked
+    if not error and failed:
+        error = f"{failed} page{'s' if failed != 1 else ''} couldn't be tested. The reason is next to each one on the Speed tab."
+    _speed_state(site, running=False, done=checked, total=total, error=error)
     return {"checked": checked, "error": error}
 
 

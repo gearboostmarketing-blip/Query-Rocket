@@ -23,3 +23,6 @@ def nightly_metrics():
     """Yesterday's numbers for every client, plus the two days before (late data from Google and Twilio)."""
     from . import metrics
     return metrics.rollup_all(days=3)
+
+
+from . import tasks_reports  # noqa: E402,F401  (registers the monthly report drafts with Celery)

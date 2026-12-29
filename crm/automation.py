@@ -1,4 +1,4 @@
-"""Automatic follow-ups (Lead Rocket → Automations).
+"""Automatic follow-ups (Leads → Automations).
 
 A workflow starts when something happens (a new lead, a form, a chat, a missed call, a booking, a stage change, an
 email or text from the customer) and runs its steps: wait, text, email, make a task, move the stage, tell the team.
@@ -8,7 +8,7 @@ Guard rails, all on by default:
 - It stops when the person replies, when the lead is won or lost, or when they opt out (STOP / the email link).
 - Texts wait for 8am–8pm in the client's time zone, and the first automatic text to someone says how to opt out.
 - Each step is claimed before it runs, so two workers never send the same message twice.
-- Review requests are never automatic (Local Rocket → Review requests); there is no review step here on purpose.
+- Review requests are never automatic (Local → Review requests); there is no review step here on purpose.
 """
 import logging
 from datetime import timedelta
@@ -258,7 +258,7 @@ def _do(run, step):
             except Exception as exc:  # mail down: note it, move on
                 return f"Team email failed: {exc.__class__.__name__}"
             return "Told the team"
-        return "Nobody to tell (Lead Rocket → Setup → Alerts)"
+        return "Nobody to tell (Leads → Setup → Alerts)"
     return "Unknown step"
 
 

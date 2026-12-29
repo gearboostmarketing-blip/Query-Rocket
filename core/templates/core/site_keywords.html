@@ -1,0 +1,88 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Keywords · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Keywords</h1>
+    <p class="sub">Where this site shows up in Google for the keywords you track.{% if link.last_synced_at %} Read from Ubersuggest {{ link.last_synced_at|naturaltime }}{% if link.next_update %}, new numbers due {{ link.next_update|date:"M j" }}{% endif %}.{% endif %}</p>
+  </div>
+</div>
+
+{% if link.last_error %}<div class="flash warning" role="status">{{ link.last_error }}</div>{% endif %}
+{% if acct.signed_out %}<div class="flash warning" role="status"><span>Ubersuggest is signed out, so these numbers have stopped updating.{% if request.user.is_staff %} <a href="{% url 'ubersuggest_home' %}">Connect it again</a>.{% endif %}</span></div>{% endif %}
+
+{% if not acct and not rows %}
+<div class="panel empty"><h2>Ubersuggest isn't connected</h2><p class="muted">{% if request.user.is_staff %}<a href="{% url 'ubersuggest_home' %}">Connect it once</a> and every site fills in.{% else %}Ask an owner to connect it.{% endif %}</p></div>
+{% elif acct and not link %}
+<div class="panel empty"><h2>No Ubersuggest project for this site</h2><p class="muted">{% if projects %}Pick the project that belongs to {{ site.domain }}.{% else %}Add {{ site.domain }} as a project in Ubersuggest, then press “Read everything again” on the Ubersuggest page.{% endif %}</p></div>
+{% elif link and not link.last_synced_at %}
+<div class="panel empty"><h2>Reading the keywords</h2><p class="muted">This takes a minute or two. Reload to see them.</p></div>
+{% endif %}
+
+{% if rows %}
+<section class="panel">
+  <div class="kpis">
+    <div><span class="k">Top 3</span><span class="v">{{ top3 }}</span><span class="d muted">of {{ rows|length }} keywords</span></div>
+    <div><span class="k">Top 10</span><span class="v">{{ top10 }}</span><span class="d muted">first page</span></div>
+    <div><span class="k">Top 100</span><span class="v">{{ ranked }}</span></div>
+    <div><span class="k">Not in the top 100</span><span class="v">{{ missing }}</span></div>
+    {% if unsettled %}<div><span class="k">Still settling</span><span class="v">{{ unsettled }}</span><span class="d muted">no firm answer yet</span></div>{% endif %}
+  </div>
+</section>
+{% if one_place %}<div class="flash" role="status">Ubersuggest checks these from {{ one_place }} as a whole, not from one town. A local business can rank well nearby and still show as missing here. To see local rankings, add the client's town to this project in Ubersuggest.</div>{% endif %}
+<section class="panel">
+  <div class="panel-head"><h2>Tracked keywords</h2><span class="muted small">Change is against the check before</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Keyword</th>{% if many_places %}<th>Checked from</th>{% endif %}<th class="num">Position</th><th class="num">Change</th><th class="num">Searches a month</th><th class="num">Difficulty</th><th>Page</th></tr></thead>
+    <tbody>{% for k in rows %}<tr>
+      <td><b>{{ k.keyword }}</b></td>{% if many_places %}<td class="small">{{ k.place }}</td>{% endif %}
+      <td class="num">{% if k.position %}{{ k.position }}{% else %}<span class="muted small nowrap">{{ k.get_state_display }}</span>{% endif %}</td>
+      <td class="num">{% if k.entered %}<span class="up">New</span>{% elif k.dropped_out %}<span class="down">Was {{ k.previous }}</span>{% elif k.change is None %}–{% elif k.change > 0 %}<span class="up">Up {{ k.change }}</span>{% elif k.change < 0 %}<span class="down">Down {{ k.change|cut:"-" }}</span>{% else %}Same{% endif %}</td>
+      <td class="num">{% if k.volume is None %}–{% else %}{{ k.volume|intcomma }}{% endif %}</td>
+      <td class="num">{{ k.difficulty|default_if_none:"–" }}</td>
+      <td class="cell-url">{% if k.url %}<a href="{{ k.url }}" target="_blank" rel="noopener">{{ k.url }}</a>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if link.ai %}
+<section class="panel">
+  <div class="panel-head"><h2>AI answers</h2><span class="muted small">{{ link.ai.questions }} questions, {{ link.ai.answers }} answers read{% if link.ai.as_of %}, up to {{ link.ai.as_of }}{% endif %}</span></div>
+  <div class="kpis">
+    <div><span class="k">Answers that name you</span><span class="v">{{ link.ai.seen }}%</span></div>
+    {% for e in link.ai.engines %}<div><span class="k">{{ e.name }}</span><span class="v">{{ e.seen }}%</span></div>{% endfor %}
+  </div>
+  {% if link.ai.others %}<p class="muted small" style="margin:12px 0 0">Named most: {% for o in link.ai.others %}{{ o.name }} {{ o.seen }}%{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if acct and not acct.signed_out %}
+<section class="panel" id="ideas">
+  <div class="panel-head"><h2>Find keyword ideas</h2><span class="muted small">Each new search uses one of your daily Ubersuggest searches</span></div>
+  <form method="post" action="#ideas" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">{% csrf_token %}
+    <div class="field" style="flex:1 1 240px;margin:0"><label for="phrase">Start with a word or phrase</label><input type="text" id="phrase" name="phrase" value="{{ phrase }}" maxlength="80" required></div>
+    <button class="btn btn-primary" type="submit">Find ideas</button>
+  </form>
+  {% if problem %}<div class="flash warning" role="status" style="margin-top:12px">{{ problem }}</div>{% endif %}
+  {% if found %}
+  <div class="table-wrap" style="margin-top:14px"><table>
+    <thead><tr><th>Keyword</th><th class="num">Searches a month</th><th class="num">Difficulty</th><th class="num">Cost per click</th></tr></thead>
+    <tbody>{% for r in found %}<tr><td><b>{{ r.keyword }}</b>{% if r.tracked %} <span class="badge-soft">Tracked</span>{% endif %}</td><td class="num">{% if r.volume is None %}–{% else %}{{ r.volume|intcomma }}{% endif %}</td><td class="num">{{ r.difficulty|default_if_none:"–" }}</td><td class="num">{% if r.cpc is not None %}${{ r.cpc|floatformat:2 }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif found is not None %}<p class="muted" style="margin:12px 0 0">No ideas for that one. Try a shorter phrase.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if projects and request.user.is_staff %}
+<details class="panel manual-add"{% if not link %} open{% endif %}>
+  <summary><h2>{% if link %}Change the Ubersuggest project{% else %}Pick the Ubersuggest project{% endif %}</h2></summary>
+  <form method="post" action="{% url 'ubersuggest_pick' site.id %}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">{% csrf_token %}
+    <div class="field" style="flex:1 1 240px;margin:0"><label for="project">Project</label><select id="project" name="project" required>
+      <option value="">Choose…</option>{% for p in projects %}<option value="{{ p.id }}"{% if p.id == link.project_id %} selected{% endif %}>{{ p.domain }} ({{ p.keywords }} keywords)</option>{% endfor %}</select></div>
+    <button class="btn btn-ghost" type="submit">Use this project</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

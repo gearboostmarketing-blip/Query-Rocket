@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views_home, views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_reports, views_results, views_settings
+from . import views_home, views, views_app, views_clients, views_plans, views_connect, views_fixes, views_google, views_learning, views_local, views_checklists, views_ops, views_plugin, views_reports, views_results, views_settings, views_ubersuggest
 
 urlpatterns = [
     path("", views_home.home, name="home"),
@@ -10,6 +10,8 @@ urlpatterns = [
     path("plans/", views_plans.plan_templates, name="plan_templates"),
     path("plans/<int:template_id>/", views_plans.plan_template_edit, name="plan_template_edit"),
     path("healthz", views_ops.healthz, name="healthz"),
+    path("connector/update.json", views_plugin.update_info, name="connector_update"),
+    path("connector/query-rocket-connector-<str:version>.zip", views_plugin.package, name="connector_zip"),
     path("ops/", views_ops.health, name="ops_health"),
     path("ops/check-now/", views_ops.health_check_now, name="ops_health_check"),
     path("ops/security/", views_ops.security_page, name="ops_security"),
@@ -18,6 +20,7 @@ urlpatterns = [
     path("sw.js", views_app.service_worker, name="service_worker"),
     path("sites/<int:site_id>/", views.site_detail, name="site_detail"),
     path("sites/<int:site_id>/crawl/", views.site_crawl, name="site_crawl"),
+    path("sites/<int:site_id>/speed/", views.site_speed, name="site_speed"),
     path("sites/<int:site_id>/google-check/<str:what>/", views.site_google_check, name="site_google_check"),
     path("sites/<int:site_id>/fixes/add/", views_fixes.fix_manual, name="fix_manual"),
     path("sites/<int:site_id>/checklist/", views_checklists.site_checklist, name="site_checklist"),
@@ -36,6 +39,17 @@ urlpatterns = [
     path("sites/<int:site_id>/issues/", views.site_issues, name="site_issues"),
     path("pages/<int:page_id>/", views.page_detail, name="page_detail"),
     path("pages/<int:page_id>/noindex/", views_fixes.page_noindex, name="page_noindex"),
+    path("rankings/", views_ubersuggest.keywords_home, name="keywords_home"),
+    path("sites/<int:site_id>/links/", views_ubersuggest.site_links, name="site_links"),
+    path("pages/<int:page_id>/words/", views.page_words, name="page_words"),
+    path("pages/<int:page_id>/compare/", views.page_compare, name="page_compare"),
+    path("ubersuggest/", views_ubersuggest.home, name="ubersuggest_home"),
+    path("ubersuggest/connect/", views_ubersuggest.connect, name="ubersuggest_connect"),
+    path("ubersuggest/callback/", views_ubersuggest.callback, name="ubersuggest_callback"),
+    path("ubersuggest/refresh/", views_ubersuggest.refresh, name="ubersuggest_refresh"),
+    path("ubersuggest/disconnect/", views_ubersuggest.disconnect, name="ubersuggest_disconnect"),
+    path("sites/<int:site_id>/keywords/", views_ubersuggest.site_keywords, name="site_keywords"),
+    path("sites/<int:site_id>/keywords/project/", views_ubersuggest.pick_project, name="ubersuggest_pick"),
     path("google/", views_google.google_home, name="google_home"),
     path("google/connect/", views_google.google_connect, name="google_connect"),
     path("google/autolink/", views_google.google_autolink, name="google_autolink"),

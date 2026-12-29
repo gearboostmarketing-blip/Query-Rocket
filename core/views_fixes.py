@@ -10,6 +10,7 @@ from . import ai
 from .fixer import build_context
 from .models import Fix, Site
 from .rules import rule
+from . import coverage
 from .tasks import generate_site_fixes
 from .validators import failures, validate
 
@@ -42,7 +43,9 @@ def site_fixes(request, site_id):
     counts = {k: site.fixes.filter(status__in=v[0]).count() for k, v in TABS.items()}
     kinds = site.fixes.filter(status__in=statuses).values("kind").annotate(n=Count("id")).order_by("kind")
     kind_labels = dict(Fix.KINDS)
+    explained = coverage.explain(site)
     return render(request, "core/fixes.html", {
+        "coverage": coverage.summary(explained), "uncovered": coverage.groups(explained), "issue_total": len(explained),
         "site": site, "tab": tab, "tab_label": label, "counts": counts, "kind": kind,
         "kinds": [{"key": k["kind"], "label": kind_labels[k["kind"]], "n": k["n"]} for k in kinds],
         "fixes": [{"obj": f, "rules": [rule(r) | {"id": r} for r in f.rules], "can_approve": can_approve(f),
@@ -150,7 +153,7 @@ def fixes_generate(request, site_id):
     if not ai.ai_enabled():
         messages.error(request, "Fixes need AI. Add ANTHROPIC_API_KEY to .env and restart.")
     else:
-        generate_site_fixes.delay(site.id)
+        generate_site_fixes.delay(site.id, asked=True)
         messages.success(request, "Writing fixes now. They'll appear here as each one passes checks and review.")
     return redirect("site_fixes", site_id=site.id)
 
@@ -259,6 +262,25 @@ def fix_action(request, fix_id):
         fix.save(update_fields=["reject_reason"])
         _decide(fix, Fix.REJECTED, user=request.user)
         messages.success(request, "Rejected." + (" Your reason will help Query Rocket learn." if fix.reject_reason else ""))
+    elif action == "retry" and fix.status in (Fix.FAILED, Fix.APPLIED):
+        if fix.status == Fix.APPLIED:
+            from .tasks_apply import VERIFY_DELAYS, verify_fix
+            verify_fix.delay(fix.id, len(VERIFY_DELAYS) - 1)
+            messages.success(request, "Looking at the live page again. Refresh in a minute.")
+        else:
+            from .connector import EXPECTED_FIELD, ConnectorError, call
+            try:
+                if fix.kind in EXPECTED_FIELD:  # read what's there now, so trying again isn't refused as a conflict
+                    info = call(fix.site, "POST", "/pages", {"urls": [fix.page.url]})["pages"][0]
+                    attr = EXPECTED_FIELD[fix.kind]
+                    setattr(fix.page, attr, info.get({"rm_title_raw": "title_raw", "rm_description_raw": "description_raw",
+                                                      "rm_focus_keyword": "focus_keyword"}[attr], ""))
+                    fix.page.save(update_fields=[attr])
+                fix.status, fix.error = Fix.APPROVED, ""
+                fix.save(update_fields=["status", "error"])
+                messages.success(request, "Sent again." if after_approval(fix) else "It will be sent once the WordPress plugin is connected.")
+            except (ConnectorError, KeyError, IndexError) as exc:
+                messages.error(request, f"Couldn't try again: {exc}")
     elif action == "rollback" and fix.status in (Fix.APPLIED, Fix.VERIFIED):
         try:
             from .connector import rollback_fix

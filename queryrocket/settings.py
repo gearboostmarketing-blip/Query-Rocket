@@ -1,5 +1,6 @@
 """Query Rocket hub settings. Everything sensitive comes from environment variables (.env)."""
 import os
+import sys
 from pathlib import Path
 
 from celery.schedules import crontab
@@ -265,3 +266,17 @@ CELERY_BEAT_SCHEDULE["monthly-reports"] = {"task": "core.tasks.build_monthly_rep
 
 # Emails per second through Amazon SES (your account's "maximum send rate"; new accounts start at 14).
 SES_RATE = float(os.environ.get("SES_RATE", "10"))
+
+# Keep things honest: close crawls whose worker died, re-look at fixes a cache was hiding, reconnect sites that had a bad moment.
+CELERY_BEAT_SCHEDULE["close-stuck-crawls"] = {"task": "core.tasks.close_stuck_crawls", "schedule": crontab(minute="*/15")}
+CELERY_BEAT_SCHEDULE["recheck-unverified"] = {"task": "core.tasks_apply.recheck_unverified", "schedule": crontab(minute=12)}
+CELERY_BEAT_SCHEDULE["heal-connections"] = {"task": "core.tasks_apply.heal_connections", "schedule": crontab(minute=20)}
+
+# Rankings and AI visibility from Ubersuggest: looks daily, reads a site only when its weekly update is due.
+CELERY_BEAT_SCHEDULE["ubersuggest-sync"] = {"task": "core.tasks_keywords.sync_due", "schedule": crontab(hour=5, minute=25)}
+
+# Email, content, social and client success were put away (see core/areas.py). Their own tests still run with them on.
+SHOW_RETIRED_AREAS = os.environ.get("SHOW_RETIRED_AREAS", "true" if "test" in sys.argv else "false").lower() == "true"
+if not SHOW_RETIRED_AREAS:
+    for _job in ("success-digest", "social-due", "email-due", "content-reminders"):
+        CELERY_BEAT_SCHEDULE.pop(_job, None)

@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Leads{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Leads</h1><p class="sub">Calls, forms and texts land here by themselves. Drag a card to move it, or open it to reply. Won and lost show the last 30 days.</p></div>
+  {% if ours and us_site %}<div class="actions"><a class="btn btn-primary" href="{% url 'crm:pipeline' us_site.id %}">Add a lead</a></div>{% endif %}
+</div>
+<div class="pill-row"><a class="pill{% if not ours %} on{% endif %}" href="?">Clients' leads</a><a class="pill{% if ours %} on{% endif %}" href="?who=us">Our own sales</a></div>
+{% if ours and not us %}
+<div class="panel empty"><h2>Set up your own sales</h2><p class="muted">{% if request.user.is_staff %}Add GearBoost's website as a client, then tick “This is us” on <a href="{% url 'clients' %}">Clients and plans</a>. Your own leads stay apart from clients' leads.{% else %}Ask an owner to mark GearBoost as “This is us” on Clients and plans.{% endif %}</p></div>
+{% else %}{% include "crm/_board.html" with show_client=True %}{% endif %}
+{% endblock %}

@@ -124,7 +124,7 @@ def ics(appts, client, name=None):
 
     def esc(t):
         return (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Query Rocket//Lead Rocket//EN", "CALSCALE:GREGORIAN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Query Rocket//Leads//EN", "CALSCALE:GREGORIAN",
              f"X-WR-CALNAME:{esc(name or client.name + ' bookings')}"]
     for a in appts:
         who = a.person.name or a.person.phone or a.person.email
@@ -222,6 +222,8 @@ def reschedule(appt, start, by=None):
     s = settings_for(appt.client)
     with transaction.atomic():
         BookingSettings.objects.select_for_update().filter(id=s.id).first()
+        if by is None and (appt.status != Appointment.BOOKED or not appt.service_id):
+            raise CantBook("This appointment can't be moved online anymore. Please book a new time or call.")
         day = start.astimezone(hours_.zone(s.tz)).date()
         appt.status = Appointment.CANCELLED  # free its own time while checking
         appt.save(update_fields=["status"])

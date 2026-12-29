@@ -94,7 +94,7 @@ class Crawler:
             seen.add(sm)
             try:
                 r = self.client.get(sm)
-            except httpx.HTTPError:
+            except (httpx.HTTPError, httpx.InvalidURL):
                 continue
             if r.status_code != 200 or "<" not in r.text[:500]:
                 continue
@@ -115,7 +115,7 @@ class Crawler:
         start = time.monotonic()
         try:
             r = self.client.get(url)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             return FetchResult(url=url, error=f"{type(exc).__name__}: {exc}"[:500])
         ms = int((time.monotonic() - start) * 1000)
         if r.headers.get("x-qr-ms", "").isdigit():
@@ -174,6 +174,10 @@ class Crawler:
                     continue
 
                 fetched = self._fetch_http(url)
+                if fetched.error:  # one hiccup shouldn't count a good page as down
+                    if self.delay:
+                        time.sleep(min(5, self.delay * 4))
+                    fetched = self._fetch_http(url)
                 if fetched.error:
                     result.errors.append(f"{url}: {fetched.error}")
                     result.pages[url] = {"url": url, "status_code": None, "error": fetched.error}

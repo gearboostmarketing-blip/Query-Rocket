@@ -2469,17 +2469,15 @@ class AreaAccessTests(Base):
         self.assertEqual(self.client.get("/seo/").status_code, 200)
         self.assertEqual(self.client.get("/account/").status_code, 200)
 
-    def test_each_app_is_separate_and_open_in_goes_to_the_main_site(self):
+    def test_areas_switch_in_the_client_bar_and_local_goes_to_the_main_site(self):
         self.client.force_login(self.owner)
         page = self.client.get(f"/sites/{self.shop.id}/").content.decode()
         self.assertNotIn('class="areas"', page, "no strip of areas: each app has its own pages")
         self.assertIn("Query Rocket", page)
-        menu = page[page.index('class="open-in"'):]
-        menu = menu[:menu.index("</details>")]
-        self.assertIn(f'href="/sites/{self.main.id}/map/"', menu, "Local lives on the main site")
-        self.assertIn("Local Rocket", menu)
-        switch = page[page.index('class="app-menu"'):page.index('class="jump"')]
-        self.assertIn("Rocket HQ", switch)
+        switch = page[page.index('class="area-switch"'):]
+        switch = switch[:switch.index("</nav>")]
+        self.assertIn(f'href="/sites/{self.main.id}/map/"', switch, "Local lives on the main site")
+        self.assertIn("<b", switch, "the area you're in is marked")
         self.assertIn("shop.godscountrymaples.test", page)  # site picker
         self.assertEqual(self.client.get(f"/sites/{self.main.id}/map/").status_code, 200)
 

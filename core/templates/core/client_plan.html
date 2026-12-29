@@ -27,7 +27,7 @@
   <div class="form-grid">
     <div class="field"><label for="cn">Plan name</label><input type="text" id="cn" name="name" value="{{ plan.name }}" maxlength="120" placeholder="Custom plan"></div>
     <div class="field"><label for="ct">SEO plan</label><select id="ct" name="tier">{% for k, l in tiers %}<option value="{{ k }}"{% if tier == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <fieldset class="field checks" style="grid-column:1/-1"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.product }}: {{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endfor %}</fieldset>
+    <fieldset class="field checks" style="grid-column:1/-1"><legend>Areas included</legend>{% for a in all_areas %}<label class="check" title="{{ a.blurb }}"><input type="checkbox" name="areas" value="{{ a.key }}"{% if a.key in selected_areas or a.key == "seo" %} checked{% endif %}{% if a.key == "seo" %} disabled{% endif %}> {{ a.label }}{% if not a.built %} <span class="area-soon">soon</span>{% elif a.key not in live %} <span class="area-soon">off</span>{% endif %}</label>{% endfor %}</fieldset>
   </div>
 </section>
 <section class="panel">
