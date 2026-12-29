@@ -10,6 +10,7 @@ from . import ai
 from .fixer import build_context
 from .models import Fix, Site
 from .rules import rule
+from . import coverage
 from .tasks import generate_site_fixes
 from .validators import failures, validate
 
@@ -42,7 +43,9 @@ def site_fixes(request, site_id):
     counts = {k: site.fixes.filter(status__in=v[0]).count() for k, v in TABS.items()}
     kinds = site.fixes.filter(status__in=statuses).values("kind").annotate(n=Count("id")).order_by("kind")
     kind_labels = dict(Fix.KINDS)
+    explained = coverage.explain(site)
     return render(request, "core/fixes.html", {
+        "coverage": coverage.summary(explained), "uncovered": coverage.groups(explained), "issue_total": len(explained),
         "site": site, "tab": tab, "tab_label": label, "counts": counts, "kind": kind,
         "kinds": [{"key": k["kind"], "label": kind_labels[k["kind"]], "n": k["n"]} for k in kinds],
         "fixes": [{"obj": f, "rules": [rule(r) | {"id": r} for r in f.rules], "can_approve": can_approve(f),
@@ -150,7 +153,7 @@ def fixes_generate(request, site_id):
     if not ai.ai_enabled():
         messages.error(request, "Fixes need AI. Add ANTHROPIC_API_KEY to .env and restart.")
     else:
-        generate_site_fixes.delay(site.id)
+        generate_site_fixes.delay(site.id, asked=True)
         messages.success(request, "Writing fixes now. They'll appear here as each one passes checks and review.")
     return redirect("site_fixes", site_id=site.id)
 

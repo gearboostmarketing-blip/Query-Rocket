@@ -1380,3 +1380,11 @@ body.portal { background: var(--bg); }
 .wf-body select, .wf-body input[type=number] { width: auto; }
 /* The hidden attribute always wins over a component's display rule. */
 [hidden] { display: none !important; }
+
+/* What's happening with every issue (Fixes page) */
+.cover > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.cover > summary h2 { margin: 0; }
+.cover[open] > summary { margin-bottom: 14px; }
+.cover-line { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.cover-n b { color: var(--text-strong); }
+.cover-n.c-waiting b { color: var(--good); } .cover-n.c-failed b { color: var(--bad); }

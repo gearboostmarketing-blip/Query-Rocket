@@ -274,9 +274,16 @@ from . import tasks_apply, tasks_autopilot, tasks_google, tasks_local  # noqa: E
 
 
 @shared_task(acks_late=True, time_limit=60 * 60)
-def generate_site_fixes(site_id):
+def generate_site_fixes(site_id, asked=False, batch=1):
+    """One run writes up to the limit in Settings. If issues are left, it carries on in another run, up to MAX_BATCHES."""
     from .fixer import generate_fixes
-    return generate_fixes(Site.objects.get(id=site_id))
+    result = generate_fixes(Site.objects.get(id=site_id), asked=asked)
+    if result.get("more") and batch < MAX_BATCHES:
+        generate_site_fixes.delay(site_id, asked=asked, batch=batch + 1)
+    return result
+
+
+MAX_BATCHES = 5
 
 
 @shared_task(acks_late=True, time_limit=60 * 30)

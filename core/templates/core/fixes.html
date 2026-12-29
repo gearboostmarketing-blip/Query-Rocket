@@ -44,6 +44,24 @@
 {% if site.ai_error %}<div class="flash error" style="margin-bottom:14px"><b>AI problem:</b> {{ site.ai_error }} <span class="small">({{ site.ai_error_at|timesince }} ago)</span></div>{% endif %}
 {% if site.fixes_run_at %}<p class="muted small" style="margin:-6px 0 14px">Last fix run {{ site.fixes_run_at|timesince }} ago: {{ site.fixes_run_summary }}</p>{% endif %}
 
+{% if issue_total %}
+<details class="panel cover"{% if tab == "waiting" and not fixes %} open{% endif %}>
+  <summary><h2>What's happening with all {{ issue_total }} issue{{ issue_total|pluralize }}</h2>
+    <span class="cover-line">{% for s in coverage %}<span class="cover-n c-{{ s.key }}"><b>{{ s.n }}</b> {{ s.label|lower }}</span>{% endfor %}</span></summary>
+  {% if uncovered %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Issue</th><th>What's happening</th><th>What to do</th><th class="num">Pages</th></tr></thead>
+    <tbody>{% for g in uncovered %}<tr>
+      <td><i class="dot {{ g.severity }}"></i> <a href="{% url 'site_issues' site.id %}?code={{ g.code }}">{{ g.title }}</a></td>
+      <td class="nowrap">{{ g.label }}</td>
+      <td class="small">{% if g.state == "failed" and g.pages|length > 1 %}<a href="?tab=rejected">Open the drafts</a> to see why, edit one, or approve it anyway.{% else %}{{ g.note }}{% if g.state == "failed" %} <a href="?tab={% if g.pages.0.fix.status == 'failed' %}history{% else %}rejected{% endif %}#fix-{{ g.pages.0.fix.id }}">Open the draft</a>{% endif %}{% endif %}</td>
+      <td class="num">{{ g.pages|length }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted" style="margin:0">Every issue has a fix waiting or live.</p>{% endif %}
+</details>
+{% endif %}
+
 <nav class="tabs" aria-label="Fix status">
   {% for key, n in counts.items %}
   <a href="?tab={{ key }}" class="{% if tab == key %}on{% endif %}">{% if key == "waiting" %}Waiting for you{% elif key == "live" %}Approved and live{% elif key == "rejected" %}Rejected{% else %}Rolled back or failed{% endif %} <span>{{ n }}</span></a>

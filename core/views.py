@@ -176,9 +176,12 @@ def site_issues(request, site_id):
         issues = issues.filter(code=code)
     issues = issues.annotate(sev=Case(When(severity=Issue.CRITICAL, then=0), When(severity=Issue.WARNING, then=1), default=2)).order_by("sev", "code", "page__url")
     first = issues.first()
+    shown = Paginator(issues, 100).get_page(request.GET.get("p"))
+    from .coverage import explain
+    shown.object_list = explain(site, shown.object_list)
     return render(request, "core/site_issues.html", {
         "site": site,
-        "issues": Paginator(issues, 100).get_page(request.GET.get("p")),
+        "issues": shown,
         "code": code,
         "heading": _group_label(code, first.title) if (code and first) else "All issues",
         "rule_info": rule(first.rule) if first else None,
