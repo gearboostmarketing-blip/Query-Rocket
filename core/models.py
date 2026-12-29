@@ -1,3 +1,4 @@
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from django.db import models
@@ -132,7 +133,8 @@ class Site(models.Model):
 
     @property
     def active_crawl(self):
-        return self.crawls.filter(status__in=[CrawlRun.QUEUED, CrawlRun.RUNNING]).first()
+        run = self.crawls.filter(status__in=[CrawlRun.QUEUED, CrawlRun.RUNNING]).first()
+        return None if run and run.is_stuck else run
 
     @property
     def latest_crawl(self):
@@ -153,12 +155,25 @@ class CrawlRun(models.Model):
     error = models.TextField(blank=True)
     started_at = models.DateTimeField(default=timezone.now)
     finished_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-started_at"]
 
+    STUCK_RUNNING = timedelta(minutes=45)
+    STUCK_QUEUED = timedelta(hours=6)
+
+    @property
+    def is_stuck(self):
+        """No sign of life: the worker was restarted or killed. Must never block the next crawl."""
+        seen = self.heartbeat_at or self.started_at
+        if self.status == self.RUNNING:
+            return timezone.now() - seen > self.STUCK_RUNNING
+        return self.status == self.QUEUED and timezone.now() - seen > self.STUCK_QUEUED
+
     def set_stage(self, stage, **fields):
         self.stage = stage
+        fields["heartbeat_at"] = timezone.now()
         for k, v in fields.items():
             setattr(self, k, v)
         self.save(update_fields=["stage", *fields.keys()])
@@ -259,6 +274,8 @@ class Page(models.Model):
     psi_cls = models.FloatField(null=True, blank=True)
     psi_opportunities = models.JSONField(default=list, blank=True)        # [{"title", "ms"}]
     psi_checked_at = models.DateTimeField(null=True, blank=True)
+    psi_error = models.CharField(max_length=400, blank=True)              # why the last speed test didn't finish
+    psi_tried_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["url"]

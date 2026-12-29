@@ -265,3 +265,8 @@ CELERY_BEAT_SCHEDULE["monthly-reports"] = {"task": "core.tasks.build_monthly_rep
 
 # Emails per second through Amazon SES (your account's "maximum send rate"; new accounts start at 14).
 SES_RATE = float(os.environ.get("SES_RATE", "10"))
+
+# Keep things honest: close crawls whose worker died, re-look at fixes a cache was hiding, reconnect sites that had a bad moment.
+CELERY_BEAT_SCHEDULE["close-stuck-crawls"] = {"task": "core.tasks.close_stuck_crawls", "schedule": crontab(minute="*/15")}
+CELERY_BEAT_SCHEDULE["recheck-unverified"] = {"task": "core.tasks_apply.recheck_unverified", "schedule": crontab(minute=12)}
+CELERY_BEAT_SCHEDULE["heal-connections"] = {"task": "core.tasks_apply.heal_connections", "schedule": crontab(minute=20)}

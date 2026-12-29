@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import ai, conf
+from .analyzer import bare_host, normalize_url
 from .checks import run_checks
 from .crawler import Crawler
 from .models import Fix, CrawlRun, Page, Site
@@ -32,6 +33,7 @@ DEFAULTS = {
 
 def start_crawl(site):
     """Queue a crawl unless one is already running. Returns the CrawlRun."""
+    clear_stuck_crawls(site)
     existing = site.active_crawl
     if existing:
         return existing
@@ -40,10 +42,29 @@ def start_crawl(site):
     return run
 
 
+def clear_stuck_crawls(site=None):
+    """Close crawls whose worker died, so the screen tells the truth and the next crawl can start."""
+    n = 0
+    runs = CrawlRun.objects.filter(status__in=[CrawlRun.QUEUED, CrawlRun.RUNNING])
+    for run in runs.filter(site=site) if site else runs:
+        if run.is_stuck:
+            n += CrawlRun.objects.filter(id=run.id, status=run.status).update(
+                status=CrawlRun.FAILED, stage="Failed", finished_at=timezone.now(),
+                error="The crawl stopped partway, usually because the server restarted. Existing data was kept. Start it again.")
+    return n
+
+
+@shared_task
+def close_stuck_crawls():
+    return clear_stuck_crawls()
+
+
 @shared_task(bind=True, acks_late=True, time_limit=60 * 60 * 3, soft_time_limit=60 * 60 * 3 - 60)
 def crawl_site(self, run_id):
     run = CrawlRun.objects.select_related("site").get(id=run_id)
     site = run.site
+    if run.status in (CrawlRun.DONE, CrawlRun.FAILED):
+        return "already finished"  # the queue can hand a job over twice after a restart
     run.set_stage("Crawling", status=CrawlRun.RUNNING)
     try:
         _crawl(run, site)
@@ -75,8 +96,7 @@ def crawl_site(self, run_id):
 
 def _crawl(run, site):
     def progress(n):
-        if n % 10 == 0:
-            CrawlRun.objects.filter(id=run.id).update(pages_crawled=n)
+        CrawlRun.objects.filter(id=run.id).update(pages_crawled=n, heartbeat_at=timezone.now())
 
     from .plugin_fetch import PluginTransport, crawl_mode
     via, _why = crawl_mode(site)
@@ -108,12 +128,17 @@ def _crawl(run, site):
 
     now = timezone.now()
     with transaction.atomic():
-        if not result.hit_limit:
-            # Full crawl: anything we didn't see this time no longer exists on the site.
+        if not result.hit_limit and not result.errors:
+            # Full, clean crawl (a page that failed to load may have been the only way to others): anything we didn't see this time no longer exists on the site.
             # Keep pages that carry live or pending fixes, so a fix can always be rolled back.
             site.pages.exclude(url__in=list(result.pages)).exclude(
                 fixes__status__in=[*Fix.OPEN, Fix.VERIFIED]).delete()
+        known = set(site.pages.values_list("url", flat=True))
         for url, data in result.pages.items():
+            if data.get("error") and url in known:
+                # Didn't load today: mark it, but keep what we know about it.
+                site.pages.filter(url=url).update(status_code=None, last_crawled_at=now)
+                continue
             values = {f: data.get(f, DEFAULTS[f]) for f in PAGE_FIELDS}
             values.update(
                 in_sitemap=url in result.sitemap_urls,
@@ -185,6 +210,57 @@ def _understand(run, site):
         if p.path == "/":
             p.page_type = "home"  # the root URL is always the homepage, whatever the model says
     Page.objects.bulk_update(pages, ["page_type", "topic", "intent", "suggested_focus_query", "classified_by"])
+
+
+PAGE_REFRESH_FIELDS = [f for f in PAGE_FIELDS if f not in ("status_code", "redirect_to", "response_ms", "blocked_by_robots")]
+
+
+@shared_task(acks_late=True)
+def refresh_page(page_id):
+    """Re-read one page after a fix goes live (or is rolled back), so its issues clear now instead of at the next crawl."""
+    import httpx
+
+    from . import crawler
+    from .analyzer import extract
+    from .netguard import SafeTransport
+    from .plugin_fetch import live_transport
+    page = Page.objects.select_related("site").filter(id=page_id).first()
+    if not page:
+        return "gone"
+    site = page.site
+    url = page.url + ("&" if "?" in page.url else "?") + f"qr_verify={int(timezone.now().timestamp())}"
+    try:
+        with httpx.Client(timeout=60, transport=live_transport(site) or crawler.TRANSPORT or SafeTransport(), follow_redirects=False,
+                          headers={"User-Agent": settings.CRAWL_USER_AGENT, "Cache-Control": "no-cache"}) as h:
+            r = h.get(url)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        return f"couldn't load: {exc}"
+    if r.status_code in (301, 302, 307, 308):
+        page.status_code, page.redirect_to = r.status_code, normalize_url(r.headers.get("location", ""), page.url) or ""
+        page.save(update_fields=["status_code", "redirect_to"])
+    elif r.status_code == 200 and "html" in r.headers.get("content-type", ""):
+        data = extract(r.text, page.url, bare_host(site.url))
+        page.status_code, page.redirect_to = 200, ""
+        for f in PAGE_REFRESH_FIELDS:
+            setattr(page, f, data.get(f, DEFAULTS[f]))
+        page.save(update_fields=["status_code", "redirect_to", *PAGE_REFRESH_FIELDS])
+    queue_recheck(site)
+    return "refreshed"
+
+
+def queue_recheck(site):
+    """Rebuild the site's issue list shortly; many fixes landing together share one rebuild."""
+    from django.core.cache import cache
+    if cache.add(f"qr-recheck:{site.id}", 1, 120):
+        recheck_site.apply_async(args=[site.id], countdown=30)
+
+
+@shared_task
+def recheck_site(site_id):
+    from django.core.cache import cache
+    cache.delete(f"qr-recheck:{site_id}")
+    site = Site.objects.filter(id=site_id).first()
+    return run_checks(site) if site else 0
 
 
 @shared_task

@@ -17,6 +17,7 @@ from django.utils.dateparse import parse_datetime
 from .analyzer import normalize_url
 from .crypto import decrypt
 from .models import Fix, Page
+from .plugin_release import hub_address
 
 log = logging.getLogger(__name__)
 NS = "/query-rocket/v1"
@@ -46,45 +47,110 @@ def call(site, method, endpoint, payload=None, timeout=60):
     ts = str(int(time.time()))
     headers = {"X-QR-Timestamp": ts, "X-QR-Signature": sign(secret, ts, method, route, body),
                "Content-Type": "application/json", "User-Agent": settings.CRAWL_USER_AGENT}
-    base = site.url.rstrip("/")
-    urls = [f"{base}/wp-json{route}", f"{base}/?rest_route={route}"]  # second works without pretty permalinks
+    # Repeating these is harmless. Anything else (apply, draft, upload) is never sent twice: a slow site may have done it.
+    repeatable = method.upper() == "GET" or endpoint in ("/pages", "/fetch", "/status")
+    base, moved = site.url.rstrip("/"), 0
+    queue = [f"{base}/wp-json{route}", f"{base}/?rest_route={route}"]  # second works without pretty permalinks
     last = None
     with httpx.Client(timeout=timeout, transport=TRANSPORT or SafeTransport(), follow_redirects=False) as h:
-        for url in urls:
-            try:
-                r = h.request(method, url, content=body or None, headers=headers)
-            except httpx.HTTPError as exc:
-                last = ConnectorError(f"Couldn't reach the site: {exc}")
-                continue
+        while queue:
+            url = queue.pop(0)
+            for attempt in range(2):
+                try:
+                    r = h.request(method, url, content=body or None, headers=headers)
+                    break
+                except httpx.HTTPError as exc:
+                    never_sent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+                    if attempt or not (repeatable or never_sent):
+                        slow = isinstance(exc, httpx.TimeoutException)
+                        raise ConnectorError(("The site took too long to answer" if slow else "Couldn't reach the site") + f": {exc}") from exc
             if 300 <= r.status_code < 400:
-                raise ConnectorError(
+                better = _moved_base(site, r.headers.get("location", ""), url)
+                if better and better != base and moved < 2:  # http to https, or www added or dropped: follow it
+                    base, moved = better, moved + 1
+                    site.moved_to = better + "/"
+                    queue = [f"{base}/wp-json{route}", f"{base}/?rest_route={route}"]
+                    continue
+                last = ConnectorError(
                     f"The site redirects to {r.headers.get('location', 'another address')}. "
                     "Update this site's homepage URL in Query Rocket to the final address (usually https and with or without www).")
-            if r.status_code == 404 and url == urls[0]:
-                last = ConnectorError("Plugin endpoint not found. Is Query Rocket Connector installed and active?", 404)
                 continue
             try:
                 data = r.json()
             except ValueError:
-                data = {"message": r.text[:300]}
+                data = None
+            ours = isinstance(data, dict) and str(data.get("code", "")).startswith("qr_")
+            if r.status_code == 404 and not ours and queue:
+                last = ConnectorError("Plugin endpoint not found. Is Query Rocket Connector installed and active?", 404)
+                continue
             if r.status_code >= 400:
-                msg = data.get("message") if isinstance(data, dict) else str(data)
-                if r.status_code in (401, 403) and "Bad signature" not in str(msg):
+                msg = data.get("message") if isinstance(data, dict) else _plain(r.text)
+                if r.status_code == 404 and not ours:
+                    msg = "Plugin endpoint not found. Is Query Rocket Connector installed and active?"
+                elif r.status_code in (401, 403) and not ours and "Bad signature" not in str(msg):
                     msg = f"{msg} (A security plugin or firewall may be blocking the request.)"
-                raise ConnectorError(msg or f"HTTP {r.status_code}", r.status_code, data if isinstance(data, dict) else {})
+                elif "Bad signature" in str(msg):
+                    msg = "The connection key doesn't match. Copy it again from Settings → Query Rocket in WordPress and paste it here."
+                last = ConnectorError(msg or f"HTTP {r.status_code}", r.status_code, data if isinstance(data, dict) else {})
+                if r.status_code == 403 and not ours and queue:
+                    continue  # some firewalls only block /wp-json; the other address may get through
+                raise last
+            if not isinstance(data, dict):
+                # "200 OK" with a web page: a cache, a maintenance screen or a bot check answered instead of the plugin.
+                last = ConnectorError("The site answered with a web page instead of the plugin. A cache, maintenance mode, "
+                                      f"or a bot check is in the way. It said: “{_plain(r.text)}”", r.status_code)
+                if queue and repeatable:
+                    continue
+                raise last
             return data
     raise last
 
 
+def _plain(text):
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text or "")
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text))).strip()[:160]
+
+
+def _moved_base(site, location, url):
+    """The same site at a slightly different address (https, www). Another website is never followed."""
+    from urllib.parse import urljoin, urlparse
+    try:
+        p = urlparse(urljoin(url, location))
+        host, old = (p.hostname or "").lower(), (urlparse(site.url).hostname or "").lower()
+    except ValueError:
+        return ""
+    if p.scheme != "https" or p.port not in (None, 443) or host.removeprefix("www.") != old.removeprefix("www."):
+        return ""
+    return f"https://{host}{urlparse(site.url).path.rstrip('/')}"
+
+
 # ---------------------------------------------------------------- connection
+
+def share_update_address(site, status):
+    """Tell the plugin (1.8 or newer) where its updates come from. Never turns a working connection red."""
+    hub = hub_address()
+    if not hub or status.get("update_hub") != "":  # older plugins don't send the key; a set address is locked
+        return
+    try:
+        call(site, "POST", "/updates", {"hub": hub}, timeout=20)
+    except ConnectorError as exc:
+        log.warning("update address not saved on %s: %s", site.domain, exc)
+
 
 def test_connection(site):
     conn = site.connector
     try:
         data = call(site, "GET", "/status")
+        if not data.get("plugin_version"):
+            raise ConnectorError("Something answered, but it wasn't the Query Rocket plugin. Check that it's active, then clear the site's cache.")
+        moved = getattr(site, "moved_to", "")
+        if moved and moved != site.url:
+            site.url = moved
+            site.save(update_fields=["url"])
         conn.seo_plugin, conn.plugin_version, conn.wp_version = data.get("seo_plugin", ""), data.get("plugin_version", ""), data.get("wp_version", "")
         conn.builder, conn.builder_allowed_wp = data.get("builder", ""), bool(data.get("builder_allowed"))
         conn.last_ok_at, conn.last_error = timezone.now(), ""
+        share_update_address(site, data)
     except ConnectorError as exc:
         conn.last_error = str(exc)
     conn.save()
@@ -200,7 +266,21 @@ def apply(fix):
     fix.change_id = str(data.get("change_id", ""))
     fix.status, fix.applied_at, fix.error = Fix.APPLIED, timezone.now(), ""
     fix.save(update_fields=["change_id", "status", "applied_at", "error", "baseline"])
+    if fix.kind in EXPECTED_FIELD:
+        # We know what's there now. Without this the next fix to the same field looks like someone else's edit.
+        setattr(page, EXPECTED_FIELD[fix.kind], fix.new_value)
+        page.save(update_fields=[EXPECTED_FIELD[fix.kind]])
     return data
+
+
+_SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2032": "'", "\u201c": '"', "\u201d": '"', "\u2033": '"',
+                       "\u2013": "-", "\u2014": "-", "\u2011": "-", "\u00a0": " ", "\u200b": None})
+
+
+def same_text(s):
+    """Text as a reader sees it. WordPress turns ' into \u2019 and - into \u2013 when it prints a page, which isn't a different title."""
+    s = html.unescape(html.unescape(s or "")).translate(_SAME).replace("...", "\u2026")
+    return re.sub(r"-+", "-", re.sub(r"\s+", " ", s)).strip().lower()
 
 
 def verify(fix):
@@ -224,7 +304,7 @@ def verify(fix):
     if r.status_code != 200:
         return False
     soup = BeautifulSoup(r.text, "lxml")
-    norm = lambda s: re.sub(r"\s+", " ", html.unescape(s or "")).strip().lower()
+    norm = same_text
     if fix.kind == Fix.TITLE:
         return bool(soup.title) and norm(fix.new_value) in norm(soup.title.get_text())
     if fix.kind == Fix.META:
@@ -233,12 +313,14 @@ def verify(fix):
     if fix.kind == Fix.ALT:
         base = re.sub(r"-\d+x\d+(?=\.\w+$)", "", fix.target.split("?")[0])
         tail = base.split("/", 3)[-1]
+        found = []
         for img in soup.find_all("img"):
             for attr in ("src", "data-src", "data-lazy-src", "data-original"):
                 src = re.sub(r"-\d+x\d+(?=\.\w+$)", "", (img.get(attr) or "").split("?")[0])
                 if src and (src == base or src.endswith(tail)):
-                    return norm(img.get("alt")) == norm(fix.new_value)
-        return False
+                    found.append(norm(img.get("alt")) == norm(fix.new_value))
+                    break
+        return any(found)  # the same photo can appear twice; a logo in the header may keep its own text
     if fix.kind == Fix.SCHEMA:
         want = json.loads(fix.new_value)
         for tag in soup.find_all("script", type=re.compile("ld\\+json", re.I)):
@@ -273,3 +355,8 @@ def rollback_fix(fix, reason=""):
     fix.status = Fix.REVERTED
     fix.error = reason
     fix.save(update_fields=["status", "error"])
+    if fix.kind in EXPECTED_FIELD and "raw_before" in (fix.baseline or {}):
+        setattr(fix.page, EXPECTED_FIELD[fix.kind], fix.baseline["raw_before"])
+        fix.page.save(update_fields=[EXPECTED_FIELD[fix.kind]])
+    from .tasks import refresh_page
+    refresh_page.apply_async(args=[fix.page_id], countdown=20)

@@ -109,7 +109,7 @@ def person_from(client, email="", phone="", name="", how="form", vid=""):
 
 SPAM_WORDS = re.compile(r"\b(viagra|cialis|casino|crypto ?currency|bitcoin|seo services|backlinks|guest post|loan offer|"
                         r"rank your (site|website)|web ?design services|whatsapp me|telegram)\b", re.I)
-URLS = re.compile(r"https?://|www\.", re.I)
+URLS = re.compile(r"https?://\S+|www\.\S+", re.I)
 
 
 def looks_spammy(text, filled_trap=False, seconds=None):

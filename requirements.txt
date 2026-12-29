@@ -18,4 +18,4 @@ mjml>=0.12
 boto3>=1.34
 Pillow>=11.0
 nh3>=0.3
-css-inline>=0.14
+css-inline>=0.14,<0.21  # mjml needs the older API; 1.x breaks every email

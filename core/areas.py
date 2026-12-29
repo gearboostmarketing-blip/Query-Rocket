@@ -83,6 +83,7 @@ SUBTABS = {
         ("site_checklist", "Checklist", False, ()),
         ("site_report", "Report", False, ("site_rankings",)),
         ("site_issues", "Issues & pages", False, ("page_detail",)),
+        ("site_speed", "Speed", False, ()),
         ("site_ai", "AI visibility", False, ()),
         ("aieo:page", "AIEO", False, ()),
         ("site_google", "Google", True, ()),

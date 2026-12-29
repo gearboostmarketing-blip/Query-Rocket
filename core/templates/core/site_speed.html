@@ -1,0 +1,57 @@
+{% extends "core/base.html" %}
+{% load humanize qr %}
+{% block title %}Speed · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Speed</h1>
+    <p class="sub">Google PageSpeed on a phone. Key pages are tested every month, and any time you press the button.</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<button class="btn btn-primary" type="submit" {% if state.running %}disabled{% endif %}>{% if state.running %}Testing…{% else %}Test key pages{% endif %}</button></form>
+  </div>
+</div>
+
+{% if state.running %}
+<div class="flash" role="status">Testing{% if state.total %} page {{ state.done|add:1 }} of {{ state.total }}{% endif %}{% if state.now %}: {{ state.now }}{% endif %}. This page updates by itself.</div>
+{% elif state.error %}<div class="flash warning">{{ state.error }}</div>{% endif %}
+{% if not has_key %}
+<div class="flash warning"><span>No PageSpeed key is saved, so Google often refuses the test. {% if request.user.is_superuser %}The key is free: add it in <a href="{% url 'master_setup' %}">Master setup</a>.{% else %}Ask an owner to add the free key in Master setup.{% endif %}</span></div>
+{% endif %}
+
+{% if tested %}
+<section class="panel">
+  <div class="panel-head"><h2>Tested pages</h2><span class="muted small">{% if average is not None %}Average {{ average }} · {{ good }} good · {{ slow }} slow{% endif %}{% if failed %} · {{ failed }} didn't finish{% endif %}</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Page</th><th class="num">Score</th><th>Real visitors</th><th class="num">Loading</th><th class="num">Shifting</th><th>Biggest wins</th><th>Tested</th><th></th></tr></thead>
+    <tbody>
+    {% for p in tested %}
+    <tr>
+      <td class="cell-url"><a href="{% url 'page_detail' p.id %}">{{ p.path }}</a></td>
+      <td class="num">{% if p.psi_score is not None %}<span class="score-chip {% if p.psi_score >= 90 %}good{% elif p.psi_score >= 50 %}ok{% else %}weak{% endif %}">{{ p.psi_score }}</span>{% else %}–{% endif %}</td>
+      <td class="muted small">{% if p.psi_field == "FAST" %}Fast{% elif p.psi_field == "AVERAGE" %}Needs work{% elif p.psi_field == "SLOW" %}Slow{% else %}Not enough visits{% endif %}</td>
+      <td class="num">{{ p.psi_lcp_ms|seconds }}</td>
+      <td class="num">{{ p.psi_cls|default_if_none:"–" }}</td>
+      <td class="small">{% if p.psi_error %}<span style="color:var(--warn)">Last test didn't finish: {{ p.psi_error }}</span>{% else %}{% for o in p.psi_opportunities %}<span style="display:block">{{ o.title }} <span class="muted">{{ o.ms|seconds }}</span></span>{% empty %}<span class="muted">Nothing big</span>{% endfor %}{% endif %}</td>
+      <td class="muted small">{% if p.psi_checked_at %}{{ p.psi_checked_at|naturaltime }}{% else %}Never finished{% endif %}</td>
+      <td><form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<input type="hidden" name="page" value="{{ p.id }}"><button class="btn btn-sm btn-quiet" type="submit" {% if state.running %}disabled{% endif %}>Test again</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% else %}
+<div class="panel empty"><h2>No speed tests yet</h2><p class="muted">Press “Test key pages” to test the homepage and the pages that matter most, up to {{ per_run }}.</p></div>
+{% endif %}
+
+{% if untested %}
+<details class="panel manual-add">
+  <summary><h2>Not tested yet</h2><span class="muted small">{{ untested|length }} page{{ untested|length|pluralize }}</span></summary>
+  <div class="table-wrap"><table><tbody>
+    {% for p in untested|slice:":200" %}<tr><td class="cell-url"><a href="{% url 'page_detail' p.id %}">{{ p.path }}</a></td>
+      <td class="num"><form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<input type="hidden" name="page" value="{{ p.id }}"><button class="btn btn-sm btn-quiet" type="submit" {% if state.running %}disabled{% endif %}>Test</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+</details>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if state.running %}<script>setTimeout(function () { location.reload(); }, 15000);</script>{% endif %}{% endblock %}

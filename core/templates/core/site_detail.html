@@ -158,7 +158,7 @@
       {% else %}
         <p class="muted small" style="margin:0 0 10px">Mobile speed hasn't been tested yet.</p>
       {% endif %}
-      <form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<button class="btn btn-sm btn-quiet" type="submit">Test speed now</button></form>
+      <form method="post" action="{% url 'site_google_check' site.id 'speed' %}">{% csrf_token %}<button class="btn btn-sm btn-quiet" type="submit">Test speed now</button> <a class="btn btn-sm btn-quiet" href="{% url 'site_speed' site.id %}">See all speed results</a></form>
     </div>
   </div>
   {% for n in gview_notes %}<p class="small" style="margin:12px 0 0;color:var(--warn)">{{ n }}</p>{% endfor %}

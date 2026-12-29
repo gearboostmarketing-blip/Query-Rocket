@@ -215,12 +215,12 @@ def check_site_index(site_id, force=False):
 
 
 @shared_task(acks_late=True, time_limit=60 * 60)
-def check_site_speed(site_id, force=False):
+def check_site_speed(site_id, force=False, page_ids=None):
     from .checks import run_checks
     from .index_speed import check_speed
     from .models import Site
     site = Site.objects.get(id=site_id)
-    out = check_speed(site, force=force)
+    out = check_speed(site, force=force, page_ids=page_ids)
     if out.get("checked"):
         run_checks(site)
     _note(site, "speed", out)

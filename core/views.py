@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -7,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import ai, metrics
+from . import ai, conf, metrics
 from .auth import staff_for_changes
 from .forms import ProfileForm, SiteForm
 from .models import Fix, Issue, Page, Site
@@ -256,6 +257,23 @@ def page_detail(request, page_id):
 
 
 @login_required
+def site_speed(request, site_id):
+    """PageSpeed for every tested page, what's slowing each one down, and buttons to test more."""
+    from .index_speed import SPEED_FRESH_DAYS, _indexable, speed_state
+    site = get_object_or_404(Site, id=site_id)
+    pages = list(_indexable(site).order_by("url"))
+    tested = sorted((p for p in pages if p.psi_checked_at or p.psi_error),
+                    key=lambda p: (p.path != "/", p.psi_score if p.psi_score is not None else -1, p.url))
+    scores = [p.psi_score for p in tested if p.psi_score is not None]
+    return render(request, "core/site_speed.html", {
+        "site": site, "tested": tested, "untested": [p for p in pages if not p.psi_checked_at and not p.psi_error],
+        "state": speed_state(site), "average": round(sum(scores) / len(scores)) if scores else None,
+        "good": sum(s >= 90 for s in scores), "slow": sum(s < 50 for s in scores), "failed": sum(bool(p.psi_error) for p in tested),
+        "has_key": bool(conf.get("PAGESPEED_API_KEY")), "fresh_days": SPEED_FRESH_DAYS, "per_run": settings.SPEED_PAGES_PER_SITE,
+    })
+
+
+@login_required
 @require_POST
 def site_google_check(request, site_id, what):
     """Check Google indexing or mobile speed now, in the background."""
@@ -265,6 +283,15 @@ def site_google_check(request, site_id, what):
         check_site_index.delay(site.id, force=True)
         messages.success(request, "Asking Google about each page. Results show here in a few minutes.")
     else:
-        check_site_speed.delay(site.id, force=True)
-        messages.success(request, "Testing mobile speed on the key pages. This takes a minute or two per page.")
+        from django.core.cache import cache
+
+        from .index_speed import speed_state
+        if speed_state(site).get("running"):
+            messages.info(request, "A speed test is already running.")
+            return redirect("site_speed", site_id=site.id)
+        ids = [int(i) for i in request.POST.getlist("page") if i.isdigit()][:20]
+        cache.set(f"qr-speed-run:{site.id}", {"running": True, "done": 0, "total": len(ids) or 0, "now": ""}, 60 * 60)
+        check_site_speed.delay(site.id, force=True, page_ids=ids or None)
+        messages.success(request, "Testing now. Each page takes about a minute, and results fill in below.")
+        return redirect("site_speed", site_id=site.id)
     return redirect("site_detail", site_id=site.id)

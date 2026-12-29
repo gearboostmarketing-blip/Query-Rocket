@@ -259,6 +259,25 @@ def fix_action(request, fix_id):
         fix.save(update_fields=["reject_reason"])
         _decide(fix, Fix.REJECTED, user=request.user)
         messages.success(request, "Rejected." + (" Your reason will help Query Rocket learn." if fix.reject_reason else ""))
+    elif action == "retry" and fix.status in (Fix.FAILED, Fix.APPLIED):
+        if fix.status == Fix.APPLIED:
+            from .tasks_apply import VERIFY_DELAYS, verify_fix
+            verify_fix.delay(fix.id, len(VERIFY_DELAYS) - 1)
+            messages.success(request, "Looking at the live page again. Refresh in a minute.")
+        else:
+            from .connector import EXPECTED_FIELD, ConnectorError, call
+            try:
+                if fix.kind in EXPECTED_FIELD:  # read what's there now, so trying again isn't refused as a conflict
+                    info = call(fix.site, "POST", "/pages", {"urls": [fix.page.url]})["pages"][0]
+                    attr = EXPECTED_FIELD[fix.kind]
+                    setattr(fix.page, attr, info.get({"rm_title_raw": "title_raw", "rm_description_raw": "description_raw",
+                                                      "rm_focus_keyword": "focus_keyword"}[attr], ""))
+                    fix.page.save(update_fields=[attr])
+                fix.status, fix.error = Fix.APPROVED, ""
+                fix.save(update_fields=["status", "error"])
+                messages.success(request, "Sent again." if after_approval(fix) else "It will be sent once the WordPress plugin is connected.")
+            except (ConnectorError, KeyError, IndexError) as exc:
+                messages.error(request, f"Couldn't try again: {exc}")
     elif action == "rollback" and fix.status in (Fix.APPLIED, Fix.VERIFIED):
         try:
             from .connector import rollback_fix

@@ -40,7 +40,7 @@ def _has_open_or_recent(page, kind, target=""):
     # regenerating rejected fixes every run would cost money and bury the queue.
     return (qs.filter(status__in=Fix.OPEN).exists()
             or qs.filter(status=Fix.VERIFIED, applied_at__gte=recent).exists()
-            or qs.filter(status=Fix.REJECTED, created_at__gte=recent).exists())
+            or qs.filter(status__in=[Fix.REJECTED, Fix.FAILED], created_at__gte=recent).exists())
 
 
 def build_context(site, page, others):
@@ -312,7 +312,7 @@ def _open_link_fix(site, dest_url):
     recent = timezone.now() - timedelta(days=CHURN_DAYS)
     qs = Fix.objects.filter(site=site, kind=Fix.INTERNAL_LINK, target=dest_url)
     return (qs.filter(status__in=Fix.OPEN).exists() or qs.filter(status=Fix.VERIFIED, applied_at__gte=recent).exists()
-            or qs.filter(status=Fix.REJECTED, created_at__gte=recent).exists())
+            or qs.filter(status__in=[Fix.REJECTED, Fix.FAILED], created_at__gte=recent).exists())
 
 
 def generate_fixes(site, limit=None):

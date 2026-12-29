@@ -119,7 +119,7 @@
   {% if fix.reject_reason %}<p class="small muted" style="margin:10px 0 0">Rejected because: {{ fix.reject_reason }}</p>{% endif %}
   {% if fix.human_edited and fix.original_value %}<p class="small muted" style="margin:10px 0 0">The AI first wrote: {{ fix.original_value|truncatechars:200 }}</p>{% endif %}
   {% if fix.lessons_used %}<p class="small muted" style="margin:10px 0 0">Written with {{ fix.lessons_used|length }} learned lesson{{ fix.lessons_used|length|pluralize }}.</p>{% endif %}
-  {% if fix.error %}<div class="flash error" style="margin:12px 0 0">{{ fix.error }}</div>{% endif %}
+  {% if fix.error %}<div class="flash {% if fix.status == "failed" %}error{% elif fix.status == "applied" %}warning{% endif %}" style="margin:12px 0 0">{{ fix.error }}</div>{% endif %}
   {% if fix.outcome_status %}<p class="small" style="margin:10px 0 0">28-day result: <b style="color:var(--white)">{{ fix.outcome_status|capfirst }}</b>{% if fix.outcome.summary %}. {{ fix.outcome.summary }}{% endif %}</p>{% endif %}
 
   <footer class="fix-actions">
@@ -136,6 +136,9 @@
         <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="reject">
           <input type="text" name="reason" maxlength="500" placeholder="Why? Optional, and it teaches Query Rocket (e.g. too salesy, wrong town)"><button class="btn btn-ghost" type="submit">Reject</button></form>
       </details>
+    {% endif %}
+    {% if fix.status == "failed" or fix.status == "applied" and fix.error %}
+      <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="retry"><button class="btn btn-ghost" type="submit">{% if fix.status == "failed" %}Try again{% else %}Check again{% endif %}</button></form>
     {% endif %}
     {% if fix.status == "applied" or fix.status == "verified" %}
       <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="rollback"><button class="btn btn-danger" type="submit">Roll back</button></form>

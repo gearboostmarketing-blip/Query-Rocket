@@ -40,6 +40,18 @@ def evaluate(fix):
     b = fix.baseline or {}
     page_before, site_before = b.get("page") or {}, b.get("site") or {}
 
+    # No Google numbers for the end of the window isn't "zero clicks", it's a missing sync. Wait for the data.
+    from .models import PageDaily
+    has_end = PageDaily.objects.filter(site=fix.site, date__gte=end - timedelta(days=6)).exists()
+    days = PageDaily.objects.filter(site=fix.site, date__gte=start, date__lte=end).values("date").distinct().count()
+    if (site_before.get("impressions") or page_before.get("impressions")) and (not has_end or days < WINDOW // 2):
+        if timezone.now() - fix.applied_at < timedelta(days=WINDOW + 60):
+            return ""
+        fix.outcome_status = "too_little_data"
+        fix.outcome = {"summary": "Google data is missing for this period, so this couldn't be judged."}
+        fix.save(update_fields=["outcome", "outcome_status"])
+        return "too_little_data"
+
     out = {"after": page_after, "site_after": site_after, "evaluated_at": timezone.now().isoformat()}
     if (page_before.get("impressions") or 0) < MIN_IMPRESSIONS and page_after["impressions"] < MIN_IMPRESSIONS:
         status = "too_little_data"
