@@ -2,7 +2,6 @@
 {% load humanize qr %}
 {% block title %}{{ page.path }} · {{ site.name }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="{% url 'dashboard' %}">All sites</a> / <a href="{% url 'site_detail' site.id %}">{{ site.name }}</a></div>
 <div class="page-head">
   <div style="min-width:0">
     <h1 style="overflow-wrap:anywhere">{{ page.path }}</h1>
@@ -10,30 +9,21 @@
   </div>
 </div>
 
-{% if page.path != "/" and not page.is_noindex and page.is_ok %}
-<details class="panel" style="margin-bottom:18px">
-  <summary style="cursor:pointer"><b>Keep this page out of Google (noindex)</b> <span class="muted small">for pages nobody should land on from search: thank-you pages, old promos, tag archives, thin duplicates</span></summary>
-  <form method="post" action="{% url 'page_noindex' page.id %}" style="margin-top:12px" onsubmit="return confirm('Tell Google not to index {{ page.path|escapejs }}? You can roll it back on the Fixes page.');">{% csrf_token %}
-    {% if stats.search.clicks %}<p class="small" style="color:var(--orange)">This page got {{ stats.search.clicks|intcomma }} clicks from Google in the last 28 days. Those would stop.</p>{% endif %}
-    <div class="field"><label for="reason">Why (optional, saved with the fix)</label><input type="text" name="reason" id="reason" placeholder="Old promo page, nobody should find this"></div>
-    <button class="btn btn-danger" type="submit">Noindex this page</button>
-  </form>
-</details>
-{% endif %}
-
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head"><h2>How it looks in Google</h2></div>
-    {% if page.title or page.meta_description %}
     <div class="serp">
       <div class="s-url">{{ site.domain }}{{ page.path }}</div>
-      <div class="s-title">{{ page.title|default:"(no title)" }}</div>
-      <div class="s-desc">{{ page.meta_description|default:"No meta description, so Google will pull text from the page." }}</div>
+      <div class="s-title" id="show-title">{{ page.title|default:"(no title)" }}</div>
+      <div class="s-desc" id="show-desc">{{ page.meta_description|default:"No meta description, so Google will pull text from the page." }}</div>
     </div>
-    <div class="meter">Title width {{ title_px }}px of about {{ title_max }}px<div class="bar"><span class="{% if title_px > title_max %}over{% endif %}" style="width:{{ title_pct }}%"></span></div></div>
-    <div class="meter">Description width {{ desc_px }}px of about {{ desc_max }}px<div class="bar"><span class="{% if desc_px > desc_max %}over{% endif %}" style="width:{{ desc_pct }}%"></span></div></div>
-    {% else %}
-    <p class="muted">No title or description found on this URL.</p>
+    {% if can_edit %}
+    {% for f in waiting %}{% if f.kind == "title" or f.kind == "meta_description" %}<p class="small" style="margin:12px 0 0">A new {{ f.get_kind_display|lower }} is <a href="{% url 'site_fixes' site.id %}#fix-{{ f.id }}">waiting for approval</a>. Saving your own replaces it.</p>{% endif %}{% endfor %}
+    <form method="post" action="{% url 'page_words' page.id %}" style="margin-top:14px">{% csrf_token %}
+      <div class="field"><label for="pt">Title</label><input type="text" id="pt" name="title" value="{{ page.title }}" maxlength="200" data-show="show-title" data-width="{{ title_max }}" data-font="20px Arial"><div class="meter"><span class="fit"></span><div class="bar"><span></span></div></div></div>
+      <div class="field"><label for="pd">Description</label><textarea id="pd" name="description" rows="3" maxlength="400" data-show="show-desc" data-width="{{ desc_max }}" data-font="14px Arial">{{ page.meta_description }}</textarea><div class="meter"><span class="fit"></span><div class="bar"><span></span></div></div></div>
+      <button class="btn btn-primary" type="submit">Save to the site</button> <span class="muted small">Checked first. You can roll it back on the Fixes tab.</span>
+    </form>
     {% endif %}
   </section>
 
@@ -61,6 +51,27 @@
   <tbody>{% for q in stats.queries %}<tr><td>{{ q.query }}</td><td class="num">{{ q.position|floatformat:1 }}</td><td class="num">{{ q.impressions|intcomma }}</td><td class="num">{{ q.clicks|intcomma }}</td></tr>{% endfor %}</tbody></table></div>
   {% else %}<p class="muted" style="margin:0">No search data for this URL yet.</p>{% endif %}
 </section>
+<section class="panel" id="compare" style="margin-bottom:18px">
+  <div class="panel-head"><h2>Beside the sites above it</h2>{% if cmp.sites %}<span class="muted small">{% if cmp.position %}This site is number {{ cmp.position }} for “{{ cmp.phrase }}”{% if cmp.our_page and cmp.our_page != page.path %}, but with {{ cmp.our_page }}{% endif %}{% else %}This site isn't in the results we read for “{{ cmp.phrase }}”{% endif %}</span>{% endif %}</div>
+  {% if can_compare %}<form method="post" action="{% url 'page_compare' page.id %}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:14px">{% csrf_token %}<div class="field" style="flex:1 1 240px;margin:0"><label for="phrase">Compare for this search</label><input type="text" id="phrase" name="phrase" value="{{ phrase }}" maxlength="120" required></div><button class="btn" type="submit">{% if cmp.sites %}Compare again{% else %}Compare{% endif %}</button></form>
+  {% elif not cmp.sites %}<p class="muted" style="margin:0">Connect Ubersuggest to see who's above this page and what they have that it doesn't.</p>{% endif %}
+  {% if cmp.running %}<p class="muted">Reading the sites above. Reload in a minute.</p>{% elif cmp.error %}<div class="flash warning" role="status">{{ cmp.error }}</div>{% endif %}
+  {% if cmp.sites %}
+  <div class="table-wrap"><table><thead><tr><th>Page</th><th class="num">Words</th><th class="num">Sections</th><th class="num">Images</th><th>What it covers</th></tr></thead><tbody>
+    <tr><td><b>This page</b></td><td class="num">{{ page.word_count|intcomma }}</td><td class="num">{{ own_sections }}</td><td class="num">{{ page.image_count }}</td><td class="small">{{ own_topics|default:"–" }}</td></tr>
+    {% for s in cmp.sites %}<tr><td><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer"><b>{{ s.domain }}</b></a><div class="muted small">{% if s.position %}Number {{ s.position }}. {% endif %}{{ s.title|truncatechars:70 }}</div></td>{% if s.error %}<td colspan="4" class="muted small">{{ s.error }}</td>{% else %}<td class="num">{{ s.words|intcomma }}</td><td class="num">{{ s.sections }}</td><td class="num">{{ s.images }}</td><td class="small">{{ s.topics|join:"; "|truncatechars:220|default:"–" }}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>
+  {% if gaps %}<ul class="plain" style="margin-top:12px">{% for g in gaps %}<li>{{ g }}</li>{% endfor %}</ul>{% else %}<p class="muted small" style="margin:12px 0 0">Nothing big is missing in length or layout. Look at what they cover, reviews and links next.</p>{% endif %}
+  {% endif %}
+</section>
+{% if history %}
+<section class="panel" style="margin-bottom:18px">
+  <div class="panel-head"><h2>Changes to this page</h2></div>
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>What changed</th><th>By</th><th>Now</th><th>Result</th></tr></thead><tbody>{% for f in history %}<tr>
+    <td class="small nowrap">{{ f.applied_at|default:f.created_at|date:"M j, Y" }}</td><td><b>{{ f.get_kind_display }}</b><div class="muted small">{{ f.new_value|truncatechars:110 }}</div></td><td class="small">{% firstof f.decided_user.first_name f.decided_user.username "Query Rocket" %}</td><td class="small">{{ f.get_status_display }}</td>
+    <td class="small">{% if f.outcome_status == "improved" %}<span class="up">More clicks since</span>{% elif f.outcome_status == "worse" %}<span class="down">Fewer clicks since</span>{% elif f.outcome_status == "neutral" %}About the same{% elif f.outcome_status %}Too few visits to say{% else %}<span class="muted">Too early</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head"><h2>What we found</h2></div>
@@ -105,4 +116,30 @@
     {% else %}<p class="muted">No H1 to H3 headings found.</p>{% endif %}
   </section>
 </div>
+{% if page.path != "/" and not page.is_noindex and page.is_ok %}
+<details class="panel" style="margin-bottom:18px">
+  <summary style="cursor:pointer"><b>Keep this page out of Google (noindex)</b> <span class="muted small">for pages nobody should land on from search: thank-you pages, old promos, tag archives, thin duplicates</span></summary>
+  <form method="post" action="{% url 'page_noindex' page.id %}" style="margin-top:12px" onsubmit="return confirm('Tell Google not to index {{ page.path|escapejs }}? You can roll it back on the Fixes page.');">{% csrf_token %}
+    {% if stats.search.clicks %}<p class="small" style="color:var(--orange)">This page got {{ stats.search.clicks|intcomma }} clicks from Google in the last 28 days. Those would stop.</p>{% endif %}
+    <div class="field"><label for="reason">Why (optional, saved with the fix)</label><input type="text" name="reason" id="reason" placeholder="Old promo page, nobody should find this"></div>
+    <button class="btn btn-danger" type="submit">Noindex this page</button>
+  </form>
+</details>
+{% endif %}
+
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll("[data-show]").forEach(function (box) {
+  var pen = document.createElement("canvas").getContext("2d"), show = document.getElementById(box.dataset.show), max = +box.dataset.width, empty = show.textContent;
+  var note = box.parentNode.querySelector(".fit"), bar = box.parentNode.querySelector(".bar span"), first = box.value;
+  function draw() {
+    pen.font = box.dataset.font; var w = Math.round(pen.measureText(box.value.trim()).width);
+    if (box.value !== first) show.textContent = box.value || empty;
+    note.textContent = !box.value.trim() ? "Empty" : w > max ? "Too wide: Google will cut the end off" : "Fits in Google";
+    bar.style.width = Math.min(100, Math.round(w / max * 100)) + "%"; bar.className = w > max ? "over" : "";
+  }
+  box.addEventListener("input", draw); draw();
+});
+</script>
 {% endblock %}

@@ -124,7 +124,7 @@ def ics(appts, client, name=None):
 
     def esc(t):
         return (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Query Rocket//Lead Rocket//EN", "CALSCALE:GREGORIAN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Query Rocket//Leads//EN", "CALSCALE:GREGORIAN",
              f"X-WR-CALNAME:{esc(name or client.name + ' bookings')}"]
     for a in appts:
         who = a.person.name or a.person.phone or a.person.email

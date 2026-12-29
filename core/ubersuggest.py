@@ -22,9 +22,10 @@ from .crypto import decrypt, encrypt
 from .models import KeywordPosition, Site, TrackedKeyword, UbersuggestAccount, UbersuggestLink
 
 log = logging.getLogger(__name__)
-READ_TOOLS = {"list_projects", "project_position_info", "keyword_suggestions", "brand_visibility_overview"}
+READ_TOOLS = {"list_projects", "project_position_info", "keyword_suggestions", "brand_visibility_overview",
+              "backlinks_overview", "linking_domains", "backlink_opportunity", "serp_analysis"}
 HOST = "https://ubersuggest-mcp.neilpatelapi.com"
-SCOPES = "profile projects keywords domain serp utility"
+SCOPES = "profile projects keywords domain serp backlinks utility"
 PROTOCOL = "2025-06-18"
 TRANSPORT = None  # tests swap in httpx.MockTransport
 SOURCE = "ubersuggest"
@@ -238,6 +239,7 @@ def refresh_projects():
     rows = [{"id": str(p["id"]), "domain": _host(p.get("domain")), "title": html.unescape(p.get("title") or p.get("domain") or ""),
              "whole_site": not p.get("subpath"), "brand": bool(p.get("has_brand")),
              "keywords": len(p.get("keywords") or []),
+             "competitors": [_host(d) for d in (p.get("competitors") or []) if isinstance(d, str) and "." in d][:5],
              "locations": [{"lang": x.get("lang") or "en", "loc_id": x.get("loc_id")} for x in p.get("locations") or [] if x.get("loc_id")]}
             for p in data.get("projects") or [] if p.get("id")]
     acct = account()
@@ -345,12 +347,16 @@ def ai_summary(d):
 
 # ------------------------------------------------------------------ keyword ideas
 
-def ideas(site, phrase, limit=50):
-    """Related keywords. Uses one of the plan's daily searches."""
+def place_for(site):
+    """Where this site's keywords are checked from. The United States when nothing is set."""
     link = UbersuggestLink.objects.filter(site=site).first()
     p = project(link) if link else None
-    place = (p["locations"] or [None])[0] if p else None
-    place = place or {"loc_id": 2840, "lang": "en"}
+    return ((p["locations"] or [None])[0] if p else None) or {"loc_id": 2840, "lang": "en"}
+
+
+def ideas(site, phrase, limit=50):
+    """Related keywords. Uses one of the plan's daily searches."""
+    place = place_for(site)
     d = call("keyword_suggestions", {"keywords": [phrase], "locId": place["loc_id"], "language": place["lang"]}, timeout=45)
     have = {k.keyword.lower() for k in TrackedKeyword.objects.filter(site=site)}
     rows, seen = [], set()

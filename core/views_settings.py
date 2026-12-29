@@ -231,7 +231,7 @@ def settings_page(request):
     return render(request, "core/settings.html", {
         "forms": forms, "app": app, "add_user": AddUserForm(), "invite_form": InviteForm(),
         "users": [_with_areas(u) for u in User.objects.filter(is_active=True).order_by("first_name", "username")],
-        "built_areas": [a for a in areas.AREAS if a.built],
+        "built_areas": [a for a in areas.shown_areas() if a.built],
         "removed": User.objects.filter(is_active=False).order_by("first_name", "username"),
         "invites": Invite.objects.filter(accepted_at__isnull=True).select_related("invited_by"),
         "fresh_link": request.session.pop("invite_link", None),

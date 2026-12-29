@@ -1,4 +1,4 @@
-"""Lead Rocket: the client's leads, built on Data Rocket's people.
+"""Leads: the client's leads, built on Data Rocket's people.
 
 A Lead is one opportunity (a quote, a job, an order inquiry) for a person. It moves through stages, carries a value,
 and remembers where the person first came from, so won revenue can be traced back to the marketing that earned it.
@@ -367,3 +367,27 @@ class WorkflowRun(models.Model):
 
     class Meta:
         ordering = ["-started_at"]
+
+
+# ------------------------------------------------------------------ contact book
+
+class ContactTag(models.Model):
+    """A word your team put on a person, like "Repeat buyer"."""
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="contact_tags")
+    name = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["person", "name"], name="one_tag_per_person")]
+
+
+class ContactExport(models.Model):
+    """Who took a list of people out of Query Rocket, when, and how many."""
+    by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    what = models.CharField(max_length=20)  # spreadsheet, emails
+    people = models.PositiveIntegerField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at"]

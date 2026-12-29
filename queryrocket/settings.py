@@ -1,5 +1,6 @@
 """Query Rocket hub settings. Everything sensitive comes from environment variables (.env)."""
 import os
+import sys
 from pathlib import Path
 
 from celery.schedules import crontab
@@ -273,3 +274,9 @@ CELERY_BEAT_SCHEDULE["heal-connections"] = {"task": "core.tasks_apply.heal_conne
 
 # Rankings and AI visibility from Ubersuggest: looks daily, reads a site only when its weekly update is due.
 CELERY_BEAT_SCHEDULE["ubersuggest-sync"] = {"task": "core.tasks_keywords.sync_due", "schedule": crontab(hour=5, minute=25)}
+
+# Email, content, social and client success were put away (see core/areas.py). Their own tests still run with them on.
+SHOW_RETIRED_AREAS = os.environ.get("SHOW_RETIRED_AREAS", "true" if "test" in sys.argv else "false").lower() == "true"
+if not SHOW_RETIRED_AREAS:
+    for _job in ("success-digest", "social-due", "email-due", "content-reminders"):
+        CELERY_BEAT_SCHEDULE.pop(_job, None)

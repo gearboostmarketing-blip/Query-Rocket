@@ -104,7 +104,7 @@ def local_home(request):
         chips = ([(f"{unanswered} to answer", "bad" if unanswered > 2 else "accent")] if unanswered else []) + ([("Profile not linked", "warn")] if not link else [])
         rows.append(Row(c, reverse("local:reviews", args=[c.main_site_id]), [f"{sum(stars) / len(stars):.1f}★" if stars else "—", len(stars), new], chips,
                         sub=(link.title if link and link.title else c.main_site.domain)))
-    return apphome.page(request, title="Local Rocket", sub="Every client's Google profile, reviews and map pack.",
+    return apphome.page(request, title="Local", sub="Every client's Google profile, reviews and map pack.",
                         stats=[{"label": "Clients", "value": len(rows)}, {"label": "Reviews to answer", "value": unanswered_total, "tone": "accent" if unanswered_total else ""}],
                         columns=["Rating", "Reviews", "New this month"], rows=rows)
 
@@ -125,7 +125,7 @@ def crm_home(request):
         missed = Call.objects.filter(client=c, started_at__gte=week, status__in=("missed", "busy", "failed")).count()
         chips = ([(f"{waiting} waiting for a reply", "bad")] if waiting else []) + ([(f"{missed} missed calls this week", "warn")] if missed else [])
         rows.append(Row(c, reverse("crm:today", args=[c.main_site_id]), [leads.filter(created_at__date__gte=month).count(), open_n, f"${value / 100:,.0f}"], chips))
-    return apphome.page(request, title="Lead Rocket", sub="Every client's leads, follow-ups and calls.",
+    return apphome.page(request, title="Leads by client", sub="Every client's leads, follow-ups and calls.",
                         stats=[{"label": "Clients", "value": len(rows)}, {"label": "Leads waiting for a reply", "value": waiting_total, "tone": "bad" if waiting_total else "", "href": reverse("crm:today_all")}],
                         columns=["New this month", "Open", "Won this month"], rows=rows, actions=[("Today", reverse("crm:today_all"))])
 
@@ -145,5 +145,5 @@ def data_home(request):
         chips = [("Collecting", "good")] if on else [("Collection off", "warn")]
         rows.append(Row(c, reverse("data:dashboard", args=[c.main_site_id]),
                         [f"{int(visitors):,}" if visitors is not None else "—", f"{int(actions):,}" if actions is not None else "—", f"{int(leads):,}" if leads is not None else "—"], chips))
-    return apphome.page(request, title="Data Rocket", sub="Every client's numbers from every source, last 30 days.",
+    return apphome.page(request, title="Data and reports", sub="Every client's numbers from every source, last 30 days.",
                         stats=[{"label": "Clients", "value": len(rows)}], columns=["Visitors", "Calls, forms, orders", "Leads"], rows=rows)

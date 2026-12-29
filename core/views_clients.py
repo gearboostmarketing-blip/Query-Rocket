@@ -64,12 +64,14 @@ def clients(request):
             main_changed = bool(mid and client.sites.filter(id=mid).exists() and client.main and client.main.id != int(mid))
             if mid and client.sites.filter(id=mid).exists():
                 client.main_site_id = int(mid)
+            if request.POST.get("areas_form"):
+                client.is_us = request.POST.get("is_us") == "1"
             client.save()
             if main_changed:  # business-wide tasks move to the new main site
                 for site in client.sites.all():
                     checklists.sync_tier(site)
             if request.POST.get("areas_form"):
-                chosen = areas.clean_selection(request.POST.getlist("areas"))
+                chosen = areas.clean_selection(request.POST.getlist("areas") + [k for k in client.areas or [] if not areas.in_use(k)])
                 if chosen != client.areas:
                     client.areas = chosen
                     client.save(update_fields=["areas"])
@@ -83,9 +85,10 @@ def clients(request):
                 return redirect("clients")
             app = AppSettings.load()
             wanted = set(request.POST.getlist("live")) | areas.ALWAYS_ON
-            app.areas_live = [a.key for a in areas.AREAS if a.built and a.key in wanted]
+            hidden = {k for k in app.areas_live or [] if not areas.in_use(k)}  # keep what was on, in case an area comes back
+            app.areas_live = [a.key for a in areas.AREAS if a.built and a.key in wanted | hidden]
             app.save(update_fields=["areas_live"])
-            on = ", ".join(areas.BY_KEY[k].label for k in app.areas_live)
+            on = ", ".join(areas.BY_KEY[k].label for k in app.areas_live if areas.in_use(k))
             messages.success(request, f"Areas on for everyone: {on}.")
         return redirect("clients")
 
@@ -97,5 +100,5 @@ def clients(request):
             groups.append({"agency": agency, "clients": rows})
     return render(request, "core/clients.html", {
         "groups": groups, "agencies": Agency.objects.all(), "tiers": TIERS,
-        "site_count": Site.objects.count(), "areas": areas.AREAS, "live": areas.live_keys(),
+        "site_count": Site.objects.count(), "areas": areas.shown_areas(), "live": areas.live_keys(),
     })

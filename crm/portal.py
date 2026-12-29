@@ -1,4 +1,4 @@
-"""Lead Rocket for the client: the business owner (or their front desk) sees their own leads, calls and follow-ups,
+"""Leads for the client: the business owner (or their front desk) sees their own leads, calls and follow-ups,
 and can work them. Locked to their own business by core.access; every lookup here is also filtered by their client."""
 from datetime import datetime, timedelta
 
@@ -18,7 +18,7 @@ from .models import Activity, Call, Lead, Task
 def _me(request):
     acc = areas.client_access(request.user)
     if not acc:
-        raise Http404  # staff use Lead Rocket itself
+        raise Http404  # staff use Leads itself
     return acc, acc.client
 
 
@@ -224,3 +224,13 @@ def bookings(request):
     past = Appointment.objects.filter(client=client, starts_at__lt=now).exclude(status=Appointment.BOOKED).select_related("person", "service").order_by("-starts_at")[:30]
     return _render(request, "portal/bookings.html", {"upcoming": upcoming, "past": past, "s": s, "label": booking.local_label,
                                                      "feed": request.build_absolute_uri(f"/w/feed/{s.feed_token}.ics")})
+
+
+@login_required
+def contacts_csv(request):
+    """The business takes its own contacts out, whenever it likes."""
+    from . import contacts
+    acc, client = _me(request)
+    people = contacts.rows(contacts.people([client]))
+    contacts.log_export(request, client, "spreadsheet", len(people))
+    return contacts.spreadsheet(people)

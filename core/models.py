@@ -30,6 +30,8 @@ class Client(models.Model):
     main_site = models.ForeignKey("Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     # Which areas of the platform the client's plan includes (see areas.py). SEO is always on.
     areas = models.JSONField(default=default_client_areas, blank=True)
+    # GearBoost itself: its leads are our own sales, kept apart from clients' leads.
+    is_us = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -277,6 +279,9 @@ class Page(models.Model):
     psi_error = models.CharField(max_length=400, blank=True)              # why the last speed test didn't finish
     psi_tried_at = models.DateTimeField(null=True, blank=True)
 
+    # This page beside the sites above it in Google: see core/compare.py
+    comparison = models.JSONField(default=dict, blank=True)
+
     class Meta:
         ordering = ["url"]
         constraints = [models.UniqueConstraint(fields=["site", "url"], name="unique_page_per_site")]
@@ -357,6 +362,9 @@ class UbersuggestLink(models.Model):
     next_update = models.DateField(null=True, blank=True)
     last_error = models.TextField(blank=True)
     ai = models.JSONField(default=dict, blank=True)
+    links = models.JSONField(default=dict, blank=True)  # sites linking here: see core/backlinks.py
+    links_at = models.DateTimeField(null=True, blank=True)
+    links_error = models.TextField(blank=True)
 
 
 class TrackedKeyword(models.Model):

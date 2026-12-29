@@ -270,7 +270,7 @@ def schedule_due_crawls():
         if site.last_crawled_at is None or site.last_crawled_at < cutoff:
             start_crawl(site)
 
-from . import tasks_apply, tasks_autopilot, tasks_google, tasks_local  # noqa: E402,F401  (register tasks with Celery)
+from . import tasks_apply, tasks_autopilot, tasks_google, tasks_keywords, tasks_local  # noqa: E402,F401  (register tasks with Celery)
 
 
 @shared_task(acks_late=True, time_limit=60 * 60)

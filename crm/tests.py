@@ -160,8 +160,11 @@ class LeadRocketTests(TestCase):
         areas.set_user_areas(tristan, ["seo"])
         self.client.force_login(tristan)
         self.assertEqual(self.client.get("/crm/today/").status_code, 403)
-        self.assertNotContains(self.client.get("/seo/"), "Lead Rocket")
-        self.assertRedirects(self.client.get("/"), "/seo/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/crm/board/").status_code, 403)
+        self.assertEqual(self.client.get("/crm/contacts/").status_code, 403)
+        self.assertEqual(self.client.post("/crm/contacts/take/").status_code, 403)
+        self.assertNotContains(self.client.get("/seo/"), 'href="/crm/')
+        self.assertNotContains(self.client.get("/"), "waiting for a reply")
 
     # ---------------------------------------------------------- calls
 

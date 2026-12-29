@@ -1,0 +1,2 @@
+{% for k in moves %}<div class="move"><span><b>{{ k.keyword }}</b><span class="muted small">{{ k.site.name }}</span></span><span class="{{ tone }} small nowrap">{% if k.entered %}New at {{ k.position }}{% elif k.dropped_out %}Was {{ k.previous }}, now gone{% else %}{{ k.previous }} to {{ k.position }}{% endif %}</span></div>
+{% empty %}<p class="muted" style="margin:0">Nothing since the check before.</p>{% endfor %}

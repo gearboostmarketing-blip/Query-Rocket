@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import ai, conf, metrics
+from . import ai, compare, conf, metrics, ubersuggest
 from .auth import staff_for_changes
 from .forms import ProfileForm, SiteForm
 from .models import Fix, Issue, Page, Site
@@ -121,13 +121,17 @@ def site_detail(request, site_id):
 
     from django.core.cache import cache
 
+    from . import overview
     from .index_speed import summary as index_speed_summary
     return render(request, "core/site_detail.html", {
         "site": site,
         "gview": index_speed_summary(site),
         "gview_notes": [n for n in (cache.get(f"qr-index-note:{site.id}"), cache.get(f"qr-speed-note:{site.id}")) if n],
         "page_obj": page_obj,
-        "groups": groups,
+        "next_steps": overview.next_steps(site, groups, request.user.is_staff),
+        "words": overview.keyword_counts(site),
+        "chart": overview.weekly_clicks(site),
+        "moved": overview.moved_pages(site),
         "totals": totals,
         "issue_total": sum(totals.values()),
         "page_total": site.pages.count(),
@@ -171,6 +175,14 @@ def _group_label(code, sample_title):
 def site_issues(request, site_id):
     site = get_object_or_404(Site, id=site_id)
     code = request.GET.get("code", "")
+    if not code:
+        from . import overview
+        show = request.GET.get("show", "") if request.GET.get("show") in ("fix", "person", "listing") else ""
+        rows = overview.audit(site)
+        return render(request, "core/site_audit.html", {
+            "site": site, "show": show, "crawl": site.latest_crawl, "page_total": site.pages.count(), "listing": overview.listing_gaps(site),
+            "rows": [r for r in rows if not show or (r["ours"] if show == "fix" else r["theirs"])],
+            "n_all": len(rows), "n_fix": sum(bool(r["ours"]) for r in rows), "n_person": sum(bool(r["theirs"]) for r in rows)})
     issues = site.issues.select_related("page")
     if code:
         issues = issues.filter(code=code)
@@ -252,11 +264,65 @@ def page_detail(request, page_id):
         "site": page.site,
         "issues": [{"obj": i, "rule_info": rule(i.rule)} for i in issues],
         "stats": metrics.page_stats(page),
+        "phrase": (page.comparison or {}).get("phrase") or compare.best_phrase(page), "cmp": page.comparison or {}, "gaps": compare.gaps(page),
+        "own_sections": sum(1 for h in page.headings or [] if h.get("level") == 2),
+        "own_topics": "; ".join(h.get("text", "") for h in page.headings or [] if h.get("level") == 2)[:220],
+        "can_compare": ubersuggest.account() is not None, "history": page.fixes.exclude(status__in=[Fix.PROPOSED, Fix.REJECTED, Fix.SUPERSEDED]).select_related("decided_user").order_by("-created_at")[:20],
+        "waiting": page.fixes.filter(status=Fix.PROPOSED), "can_edit": page.is_ok and not page.redirect_to,
         "title_px": title_width(page.title), "title_max": TITLE_MAX_PX,
         "desc_px": description_width(page.meta_description), "desc_max": DESCRIPTION_MAX_PX,
         "title_pct": min(100, round(title_width(page.title) / TITLE_MAX_PX * 100)) if page.title else 0,
         "desc_pct": min(100, round(description_width(page.meta_description) / DESCRIPTION_MAX_PX * 100)) if page.meta_description else 0,
     })
+
+
+@login_required
+@require_POST
+def page_words(request, page_id):
+    """Change the Google title or description by hand. The usual checks run, then it goes to the site and can be rolled back."""
+    from .fixer import build_context
+    from .validators import failures, validate
+    from .views_fixes import after_approval
+    page = get_object_or_404(Page.objects.select_related("site"), id=page_id)
+    site, saved, sent = page.site, [], True
+    if not page.is_ok or page.redirect_to:
+        messages.error(request, "This address isn't a live page, so its words can't be changed.")
+        return redirect("page_detail", page_id=page.id)
+    others = list(site.pages.filter(status_code=200).only("id", "title", "meta_description"))
+    for kind, field, label, old in ((Fix.TITLE, "title", "Title", page.title), (Fix.META, "description", "Description", page.meta_description)):
+        new = " ".join(request.POST.get(field, "").split())
+        if not new or new == " ".join((old or "").split()):
+            continue
+        checks = validate(kind, new, build_context(site, page, others))
+        bad = failures(checks)
+        if bad:
+            messages.error(request, f"{label} not saved: " + "; ".join(c["check"] + (f" ({c['note']})" if c["note"] else "") for c in bad))
+            continue
+        page.fixes.filter(kind=kind, status__in=[Fix.PROPOSED, Fix.APPROVED]).update(status=Fix.SUPERSEDED)
+        fix = Fix.objects.create(
+            site=site, page=page, kind=kind, old_value=old, new_value=new, confidence=1.0, validation=checks, source_issue="manual",
+            rationale=f"Written by {request.user.get_full_name() or request.user.get_username()}.", reviewer_notes="Written by a person, so no AI review.",
+            risk=Fix.APPROVAL, status=Fix.APPROVED, decided_by="manual", decided_user=request.user, decided_at=timezone.now())
+        sent = after_approval(fix) and sent
+        saved.append(label)
+    if saved:
+        messages.success(request, f"{' and '.join(saved)} saved and {'sent to the site' if sent else 'waiting for the WordPress plugin'}.")
+    return redirect("page_detail", page_id=page.id)
+
+
+@login_required
+@require_POST
+def page_compare(request, page_id):
+    from .tasks_keywords import compare_page
+    page = get_object_or_404(Page, id=page_id)
+    phrase = " ".join(request.POST.get("phrase", "").split())[:120]
+    if not phrase:
+        messages.error(request, "Type the search to compare for.")
+    else:
+        Page.objects.filter(id=page.id).update(comparison={**(page.comparison or {}), "phrase": phrase, "running": timezone.now().isoformat(), "error": ""})
+        compare_page.delay(page.id, phrase)
+        messages.success(request, "Reading the sites above this page. It takes about a minute, then reload.")
+    return redirect(f"/pages/{page.id}/#compare")
 
 
 @login_required

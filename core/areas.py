@@ -37,6 +37,18 @@ DEFAULT_LIVE = ["seo", "local"]
 # Areas that are about how we look after clients rather than what a client buys: every client has them
 # once they're live, so they aren't ticked on client plans.
 AGENCY_AREAS = {"success"}
+# Put away in January 2027: not in the menu, on clients or in checklists, and their scheduled jobs don't run. Nothing was
+# deleted, public links (unsubscribe, shared updates) still work, and SHOW_RETIRED_AREAS=true in .env brings them back.
+RETIRED = {"content", "social", "email", "success"}
+
+
+def in_use(key):
+    from django.conf import settings
+    return key not in RETIRED or settings.SHOW_RETIRED_AREAS
+
+
+def shown_areas():
+    return [a for a in AREAS if in_use(a.key)]
 
 
 def default_client_areas():
@@ -54,7 +66,7 @@ def live_keys():
         live = set(AppSettings.load().areas_live or [])
     except Exception:  # before migrate
         live = set(DEFAULT_LIVE)
-    return {a.key for a in AREAS if a.built and (a.key in live or a.key in ALWAYS_ON)}
+    return {a.key for a in shown_areas() if a.built and (a.key in live or a.key in ALWAYS_ON)}
 
 
 def client_keys(client, live=None):
@@ -81,11 +93,12 @@ SUBTABS = {
         ("site_detail", "Overview", False, ("profile_edit",)),
         ("site_fixes", "Fixes", False, ()),
         ("site_keywords", "Keywords", False, ()),
-        ("site_checklist", "Checklist", False, ()),
         ("site_report", "Report", False, ("site_rankings",)),
-        ("site_issues", "Issues & pages", False, ("page_detail",)),
+        ("site_issues", "Site audit", False, ("page_detail",)),
+        ("site_links", "Links", False, ()),
         ("site_speed", "Speed", False, ()),
-        ("site_ai", "AI visibility", False, ()),
+        ("site_ai", "AI answers", False, ()),
+        ("site_checklist", "Checklist", False, ()),
         ("aieo:page", "AIEO", False, ()),
         ("site_google", "Google", True, ()),
         ("site_autopilot", "Autopilot", True, ()),
@@ -133,8 +146,9 @@ SUBTABS = {
         ("site_checklist", "Checklist", False, ()),
     ],
     "crm": [
+        ("crm:pipeline", "Board", False, ("crm:lead",)),
         ("crm:today", "Today", False, ()),
-        ("crm:pipeline", "Pipeline", False, ("crm:lead",)),
+        ("crm:contacts", "Contacts", False, ()),
         ("crm:calls", "Calls", False, ()),
         ("crm:inbox", "Inbox", False, ()),
         ("crm:bookings", "Bookings", False, ()),
@@ -149,7 +163,7 @@ SUBTABS = {
 CHECKLIST_PAGE = "site_checklist"
 
 # Where an area's tab goes on a site.
-AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:today", "content": "content:calendar", "email": "email:home", "social": "social:calendar", "success": "success:client"}
+AREA_HOME = {"seo": "site_detail", "local": "site_local", "data": "data:dashboard", "crm": "crm:pipeline", "content": "content:calendar", "email": "email:home", "social": "social:calendar", "success": "success:client"}
 
 
 def area_of(url_name):
@@ -177,13 +191,13 @@ def user_keys(user):
     if not getattr(user, "is_authenticated", False):
         return set()
     if user.is_superuser:
-        return {a.key for a in AREAS if a.built}
+        return {a.key for a in shown_areas() if a.built}
     if is_client_user(user):
         return set()
     from .models import TeamAccess
     row = TeamAccess.objects.filter(user=user).only("areas").first()
     chosen = row.areas if row else DEFAULT_CLIENT_AREAS
-    return {a.key for a in AREAS if a.key in set(chosen or [])}
+    return {a.key for a in shown_areas() if a.key in set(chosen or [])}
 
 
 def is_client_user(user):

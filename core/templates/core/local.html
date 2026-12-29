@@ -43,6 +43,35 @@
 {% endif %}
 
 {% if site.place_id %}
+{% if current %}
+<section class="panel">
+  <div class="panel-head"><h2>“{{ current.keyword }}”</h2>
+    {% if history|length > 1 %}<form method="get" class="small"><input type="hidden" name="k" value="{{ current.id }}"><label class="sr-only" for="scanpick">Scan date</label><select id="scanpick" name="scan" onchange="this.form.submit()">{% for s in history %}<option value="{{ s.id }}" {% if scan and s.id == scan.id %}selected{% endif %}>{{ s.created_at|date:"M j, Y" }}</option>{% endfor %}</select></form>{% endif %}
+  </div>
+  {% if failed %}<div class="flash error">The last scan failed: {{ failed.error }}</div>{% endif %}
+  {% if scan %}
+  <div class="kpis" style="margin-bottom:14px">
+    <div><span class="k">Top 3 (the map pack)</span><span class="v">{{ scan.top3_pct|floatformat:0 }}%</span><span class="d {% if previous and scan.top3_pct > previous.top3_pct %}up{% elif previous and scan.top3_pct < previous.top3_pct %}down{% else %}muted{% endif %}">{% if previous %}{{ previous.top3_pct|floatformat:0 }}% last time{% else %}of the area{% endif %}</span></div>
+    <div><span class="k">Average rank</span><span class="v">{{ scan.avg_rank }}</span><span class="d {% if previous and scan.avg_rank < previous.avg_rank %}up{% elif previous and scan.avg_rank > previous.avg_rank %}down{% else %}muted{% endif %}">{% if previous %}{{ previous.avg_rank }} last time{% else %}lower is better{% endif %}</span></div>
+    <div><span class="k">Found at all</span><span class="v">{{ scan.found_pct|floatformat:0 }}%</span><span class="d muted">in the top 20</span></div>
+  </div>
+  {% if previous %}<div class="pill-row" role="group" aria-label="Which scan"><button type="button" class="pill" data-when="now" aria-pressed="true">{{ scan.created_at|date:"M j" }}</button><button type="button" class="pill" data-when="before" aria-pressed="false">{{ previous.created_at|date:"M j" }}</button></div>{% endif %}
+  <div class="map-side">
+    <div id="map" class="map" role="group" aria-label="Map of where {{ site.place_name }} shows up for {{ current.keyword }}"></div>
+    <aside aria-live="polite" id="spot"><h3 id="spot-title">Pick a dot</h3><p class="muted small" id="spot-sub">Each dot is one Google search from that spot. Pick one to see who comes up there.</p><ol id="spot-list"></ol></aside>
+  </div>
+  <p class="legend small"><span class="dotk top">1 to 3, in the map pack</span> <span class="dotk mid">4 to 10</span> <span class="dotk low">11 or lower</span> <span class="dotk none">Not in the top 20</span></p>
+  <p class="muted small" style="margin:6px 0 0">Scanned {{ scan.created_at|date:"M j, Y" }}. This is an estimate from Google Places. The Maps app also shows ads and learns from each person's history.</p>
+  {% if scan.competitors %}
+  <h3 style="margin:18px 0 8px">Who's in the map pack instead</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Business</th><th class="num">In top 3 at</th><th class="num">#1 at</th></tr></thead>
+    <tbody>{% for c in scan.competitors %}<tr><td>{{ c.name }}</td><td class="num">{{ c.top3 }} of {{ scan.points|length }} spots</td><td class="num">{{ c.first }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% elif not failed %}<p class="muted" style="margin:0">{% if current.running %}Scanning now. This page refreshes itself.{% else %}Not scanned yet.{% endif %}</p>{% endif %}
+</section>
+{% endif %}
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head"><h2>Keywords</h2><span class="muted small">{{ site.map_grid_size }}×{{ site.map_grid_size }} grid, {{ site.map_spacing_miles|floatformat:"-2" }} mi apart</span></div>
@@ -72,33 +101,6 @@
   </section>
 </div>
 
-{% if current %}
-<section class="panel">
-  <div class="panel-head"><h2>“{{ current.keyword }}”</h2>
-    {% if history|length > 1 %}<form method="get" class="small"><input type="hidden" name="k" value="{{ current.id }}"><label class="sr-only" for="scanpick">Scan date</label><select id="scanpick" name="scan" onchange="this.form.submit()">{% for s in history %}<option value="{{ s.id }}" {% if scan and s.id == scan.id %}selected{% endif %}>{{ s.created_at|date:"M j, Y" }}</option>{% endfor %}</select></form>{% endif %}
-  </div>
-  {% if failed %}<div class="flash error">The last scan failed: {{ failed.error }}</div>{% endif %}
-  {% if scan %}
-  <div class="kpis" style="margin-bottom:14px">
-    <div><span class="k">Top 3 (the map pack)</span><span class="v">{{ scan.top3_pct|floatformat:0 }}%</span><span class="d {% if previous and scan.top3_pct > previous.top3_pct %}up{% elif previous and scan.top3_pct < previous.top3_pct %}down{% else %}muted{% endif %}">{% if previous %}{{ previous.top3_pct|floatformat:0 }}% last time{% else %}of the area{% endif %}</span></div>
-    <div><span class="k">Average rank</span><span class="v">{{ scan.avg_rank }}</span><span class="d {% if previous and scan.avg_rank < previous.avg_rank %}up{% elif previous and scan.avg_rank > previous.avg_rank %}down{% else %}muted{% endif %}">{% if previous %}{{ previous.avg_rank }} last time{% else %}lower is better{% endif %}</span></div>
-    <div><span class="k">Found at all</span><span class="v">{{ scan.found_pct|floatformat:0 }}%</span><span class="d muted">in the top 20</span></div>
-  </div>
-  <div class="map-wrap">
-    <div id="map" class="map" role="img" aria-label="Map of rank by location for {{ current.keyword }}"></div>
-    {% if previous %}<div class="map-toggle"><button type="button" class="btn btn-ghost" id="show-prev" aria-pressed="false">Show {{ previous.created_at|date:"M j" }}</button></div>{% endif %}
-  </div>
-  <p class="legend small"><span class="dotk top">1–3</span><span class="dotk mid">4–10</span><span class="dotk low">11–20</span><span class="dotk none">–</span> not in top 20 · Scanned {{ scan.created_at|date:"M j, Y" }}. An estimate from Google Places: the Maps app also weighs each person's history and shows ads.</p>
-  {% if scan.competitors %}
-  <h3 style="margin:18px 0 8px">Who's in the map pack instead</h3>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Business</th><th class="num">In top 3 at</th><th class="num">#1 at</th></tr></thead>
-    <tbody>{% for c in scan.competitors %}<tr><td>{{ c.name }}</td><td class="num">{{ c.top3 }} of {{ scan.points|length }} spots</td><td class="num">{{ c.first }}</td></tr>{% endfor %}</tbody>
-  </table></div>
-  {% endif %}
-  {% elif not failed %}<p class="muted" style="margin:0">{% if current.running %}Scanning now. This page refreshes itself.{% else %}Not scanned yet.{% endif %}</p>{% endif %}
-</section>
-{% endif %}
 {% endif %}
 
 <section class="panel">
@@ -122,26 +124,39 @@
   if (!window.L) return;
   var pts = {{ points_json|safe }}, prev = {{ prev_json|safe }}, center = {{ center_json|safe }};
   var map = L.map("map", {scrollWheelZoom: false});
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 18, subdomains: "abcd",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
   }).addTo(map);
-  function layer(list) {
-    return L.layerGroup(list.map(function (p) {
-      return L.marker([p.lat, p.lng], {icon: L.divIcon({className: "rank-dot " + p.c, html: p.rank ? String(p.rank) : "–", iconSize: [30, 30]}),
-        keyboard: false, title: p.rank ? "Rank " + p.rank : "Not in top 20"});
+  var title = document.getElementById("spot-title"), sub = document.getElementById("spot-sub"), list = document.getElementById("spot-list"), picked = null;
+  function show(p, marker) {
+    if (picked && picked.getElement()) picked.getElement().classList.remove("picked");
+    picked = marker; if (marker.getElement()) marker.getElement().classList.add("picked");
+    title.textContent = p.rank ? "Number " + p.rank + " here" : "Not in the top 20 here";
+    sub.textContent = p.top.length ? "Who Google shows first from this spot:" : "Google showed nobody from this spot.";
+    list.textContent = "";
+    p.top.forEach(function (b, i) {
+      var li = document.createElement("li"), n = document.createElement("span"), r = document.createElement("span");
+      n.textContent = b.name; r.textContent = String(i + 1); if (b.me) li.className = "me";
+      li.appendChild(n); li.appendChild(r); list.appendChild(li);
+    });
+    if (p.rank > 3) { var me = document.createElement("li"); me.className = "me"; var a = document.createElement("span"), c = document.createElement("span"); a.textContent = {{ place_json|safe }}; c.textContent = String(p.rank); me.appendChild(a); me.appendChild(c); list.appendChild(me); }
+  }
+  function layer(all) {
+    return L.layerGroup(all.map(function (p) {
+      var m = L.marker([p.lat, p.lng], {icon: L.divIcon({className: "rank-dot " + p.c, html: p.rank ? String(p.rank) : "–", iconSize: [32, 32]}),
+        keyboard: true, title: p.rank ? "Number " + p.rank : "Not in the top 20", alt: p.rank ? "Number " + p.rank : "Not in the top 20"});
+      return m.on("click", function () { show(p, m); });
     }));
   }
-  var now = layer(pts).addTo(map), before = layer(prev);
-  if (center) L.marker(center, {icon: L.divIcon({className: "home-pin", html: "★", iconSize: [22, 22]}), title: "The business"}).addTo(map);
-  map.fitBounds(L.latLngBounds(pts.map(function (p) { return [p.lat, p.lng]; })).pad(0.12));
-  var btn = document.getElementById("show-prev");
-  if (btn) btn.addEventListener("click", function () {
-    var showing = btn.getAttribute("aria-pressed") === "true";
-    if (showing) { map.removeLayer(before); now.addTo(map); btn.textContent = btn.dataset.label; }
-    else { btn.dataset.label = btn.textContent; map.removeLayer(now); before.addTo(map); btn.textContent = "Show latest"; }
-    btn.setAttribute("aria-pressed", showing ? "false" : "true");
-  });
+  var layers = {now: layer(pts).addTo(map), before: layer(prev)};
+  if (center) L.marker(center, {icon: L.divIcon({className: "home-pin", html: "★", iconSize: [22, 22], iconAnchor: [11, 36]}), interactive: false, zIndexOffset: 500}).addTo(map);
+  map.fitBounds(L.latLngBounds(pts.map(function (p) { return [p.lat, p.lng]; })).pad(0.08));
+  var pills = [].slice.call(document.querySelectorAll("[data-when]"));
+  pills.forEach(function (b) { b.addEventListener("click", function () {
+    pills.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); map.removeLayer(layers[x.dataset.when]); });
+    layers[b.dataset.when].addTo(map); picked = null; list.textContent = ""; title.textContent = "Pick a dot"; sub.textContent = "Showing " + b.textContent + ".";
+  }); });
 })();
 </script>
 {% endif %}

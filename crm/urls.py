@@ -1,12 +1,17 @@
 from django.urls import path
 
-from . import inbound, views, views_growth as g, webhooks
+from . import contacts, inbound, views, views_growth as g, webhooks
 
 app_name = "crm"
 from core import app_homes
 
 urlpatterns = [
     path("", app_homes.crm_home, name="home"),
+    path("board/", views.board, name="board_all"),
+    path("contacts/", contacts.book, name="contacts_all"),
+    path("contacts/take/", contacts.take, name="contacts_take_all"),
+    path("sites/<int:site_id>/contacts/", contacts.book, name="contacts"),
+    path("sites/<int:site_id>/contacts/take/", contacts.take, name="contacts_take"),
     path("today/", views.today, name="today_all"),
     path("sites/<int:site_id>/today/", views.today, name="today"),
     path("sites/<int:site_id>/pipeline/", views.pipeline, name="pipeline"),

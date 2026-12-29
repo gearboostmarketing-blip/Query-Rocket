@@ -11,11 +11,12 @@
     </details>
     {% else %}<span class="muted">{{ site.domain }}</span>{% endif %}
     <a class="muted visit" href="{{ site.url }}" target="_blank" rel="noopener" title="Open the site">↗</a>
-    {% if other_apps %}<details class="open-in"><summary>Open in ▾</summary><div class="open-in-menu">{% for a in other_apps %}<a href="{{ a.href }}" style="--app:{{ a.light }}"><i></i>{{ a.name }}</a>{% endfor %}</div></details>{% endif %}
+    {% if other_apps %}<nav class="area-switch" aria-label="{{ client.name|default:site.name }} in other areas"><b aria-current="true">{{ area }}</b>{% for a in other_apps %}<a href="{{ a.href }}">{{ a.name }}</a>{% endfor %}</nav>{% endif %}
   </div>
   {% if subtabs|length > 1 %}
   <nav class="tabs" aria-label="{{ site.name }}">
     {% for t in subtabs %}<a href="{{ t.href }}" class="{% if t.on %}on{% endif %}">{{ t.label }}{% if t.name == 'site_fixes' and waiting %} <span class="hot">{{ waiting }}</span>{% endif %}</a>{% endfor %}
+    {% if more %}<details class="tab-more"><summary class="{% if more_on %}on{% endif %}">More</summary><div class="tab-more-menu">{% for t in more %}<a href="{{ t.href }}" class="{% if t.on %}on{% endif %}">{{ t.label }}</a>{% endfor %}</div></details>{% endif %}
   </nav>
   {% endif %}
 </div>

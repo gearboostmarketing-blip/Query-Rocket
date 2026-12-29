@@ -24,6 +24,28 @@ def sync_site_keywords(link_id):
         return str(exc)
 
 
+@shared_task(acks_late=True, time_limit=60 * 15)
+def sync_site_links(link_id):
+    from . import backlinks
+    from .models import UbersuggestLink
+    link = UbersuggestLink.objects.select_related("site").filter(id=link_id).first()
+    if not link:
+        return "not linked"
+    try:
+        return backlinks.sync(link)
+    except ubersuggest.UbersuggestError as exc:
+        UbersuggestLink.objects.filter(id=link_id, project_id=link.project_id).update(links_error=str(exc)[:1000])
+        return str(exc)
+
+
+@shared_task(acks_late=True, time_limit=60 * 5)
+def compare_page(page_id, phrase):
+    from . import compare
+    from .models import Page
+    page = Page.objects.select_related("site").filter(id=page_id).first()
+    return compare.run(page, phrase) if page else "page is gone"
+
+
 @shared_task(acks_late=True, time_limit=60 * 10)
 def match_projects():
     """After connecting: read the project list, link sites with the same address, then pull their rankings."""
@@ -39,6 +61,7 @@ def match_projects():
     links = list(UbersuggestLink.objects.values_list("id", flat=True))
     for link_id in links:
         sync_site_keywords.delay(link_id)
+        sync_site_links.delay(link_id)
     return len(links)
 
 
@@ -58,4 +81,7 @@ def sync_due():
     ids = list(due.values_list("id", flat=True))
     for link_id in ids:
         sync_site_keywords.delay(link_id)
+    week_old = UbersuggestLink.objects.filter(Q(links_at__isnull=True) | Q(links_at__lt=timezone.now() - timedelta(days=7)))
+    for link_id in week_old.values_list("id", flat=True):
+        sync_site_links.delay(link_id)
     return len(ids)

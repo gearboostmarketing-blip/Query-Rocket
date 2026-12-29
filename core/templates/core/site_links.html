@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% load humanize %}
+{% block title %}Links · {{ site.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Links</h1><p class="sub">Other sites that link here, and links missing between this site's own pages.{% if link.links_at %} Read from Ubersuggest {{ link.links_at|naturaltime }}, then every week.{% endif %}</p></div>
+  {% if link and not acct.signed_out %}<div class="actions"><form method="post">{% csrf_token %}<button class="btn" type="submit">Read again</button></form></div>{% endif %}</div>
+{% if link.links_error %}<div class="flash warning" role="status">{{ link.links_error }}</div>{% endif %}
+
+{% if not link %}
+<div class="panel empty"><h2>{% if acct %}No Ubersuggest project for this site{% else %}Ubersuggest isn't connected{% endif %}</h2><p class="muted">{% if acct %}Pick its project on the <a href="{% url 'site_keywords' site.id %}">Keywords tab</a>, and links from other sites show here.{% elif request.user.is_staff %}<a href="{% url 'ubersuggest_home' %}">Connect it once</a>, and links from other sites show here.{% else %}Ask an owner to connect it.{% endif %}</p></div>
+{% elif not link.links_at %}
+<div class="panel empty"><h2>Reading the links</h2><p class="muted">This can take a few minutes the first time. Reload to see them.</p></div>
+{% else %}
+<div class="stats">
+  <div class="stat"><span class="k">Authority</span><span class="v">{{ d.authority|default_if_none:"–" }}</span><span class="d muted">out of 100, Ubersuggest's guess</span></div>
+  <div class="stat"><span class="k">Sites linking here</span><span class="v">{% if d.sites is None %}–{% else %}{{ d.sites|intcomma }}{% endif %}</span></div>
+  <div class="stat"><span class="k">New lately</span><span class="v">{{ d.new|length }}</span><span class="d muted">real ones</span></div>
+  <div class="stat"><span class="k">Spam hidden</span><span class="v">{{ d.spam }}</span><span class="d muted">link farms, nothing to do</span></div>
+</div>
+<section class="panel"><div class="panel-head"><h2>New links</h2></div>
+  {% if d.new %}{% include "core/_links.html" with rows=d.new %}{% else %}<p class="muted" style="margin:0">No new real links.{% if d.spam %} The {{ d.spam }} new one{{ d.spam|pluralize }} we saw {{ d.spam|pluralize:"was,were" }} spam. Google ignores those, so there's no need to disavow them.{% endif %}</p>{% endif %}</section>
+<section class="panel"><div class="panel-head"><h2>Lost links</h2></div>
+  {% if d.lost %}<p class="muted small">If one of these came from a partner or a directory, it's worth asking for it back.</p>{% include "core/_links.html" with rows=d.lost %}{% else %}<p class="muted" style="margin:0">No lost links.</p>{% endif %}</section>
+<section class="panel"><div class="panel-head"><h2>Sites worth asking</h2><span class="muted small">They link to competitors, not to this site</span></div>
+  {% if d.worth %}<div class="table-wrap"><table><thead><tr><th>Site</th><th>Page</th><th class="num">Competitors linked</th><th class="num">Authority</th></tr></thead><tbody>{% for r in d.worth %}<tr><td><b>{{ r.site }}</b></td><td class="cell-url"><a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{{ r.url }}</a></td><td class="num">{{ r.rivals }}</td><td class="num">{{ r.authority|default_if_none:"–" }}</td></tr>{% endfor %}</tbody></table></div>
+  {% elif not rivals %}<p class="muted" style="margin:0">Add this client's competitors to its project in Ubersuggest, then read again.</p>
+  {% else %}<p class="muted" style="margin:0">Nothing worth asking once the spam is taken out. Local chambers, suppliers and clubs are a better start for a small business.</p>{% endif %}</section>
+{% endif %}
+
+<section class="panel"><div class="panel-head"><h2>Links between this site's own pages</h2>{% if waiting %}<a class="small" href="{% url 'site_fixes' site.id %}">Review {{ waiting|length }} waiting</a>{% endif %}</div>
+  {% if waiting %}<ul class="plain">{% for f in waiting|slice:":8" %}<li>From <b>{{ f.page.path }}</b>, on the words “{{ f.new_value|truncatechars:70 }}”</li>{% endfor %}</ul>{% endif %}
+  {% if lonely %}<p class="muted small">Google finds pages by following links. Few or none of the site's own pages link to these:</p>
+  <div class="table-wrap"><table><thead><tr><th>Page</th><th class="num">Pages linking to it</th><th></th></tr></thead><tbody>{% for p in lonely %}<tr><td class="cell-url"><a href="{% url 'page_detail' p.id %}">{{ p.path }}</a><span class="t">{{ p.title }}</span></td><td class="num">{{ p.inbound_link_count }}</td><td class="num"><a class="small" href="{% url 'site_fixes' site.id %}?manual=internal_link&amp;to={{ p.path|urlencode }}#add">Add a link</a></td></tr>{% endfor %}</tbody></table></div>
+  {% elif not waiting %}<p class="muted" style="margin:0">Every page has links from other pages on the site.</p>{% endif %}
+</section>
+{% endblock %}

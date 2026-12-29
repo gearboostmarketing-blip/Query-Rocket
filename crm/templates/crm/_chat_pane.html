@@ -1,4 +1,4 @@
-{# The conversation: shared by Lead Rocket's inbox and the business's own login. Needs t, post_url, can_text, can_email, readonly #}
+{# The conversation: shared by Leads's inbox and the business's own login. Needs t, post_url, can_text, can_email, readonly #}
 <section class="panel chat-pane" data-url="{{ post_url }}">
   <div class="panel-head"><div><h2>{% if t.person %}{{ t.person.name|default:t.person.phone|default:t.person.email }}{% else %}Visitor{% endif %}</h2>
     <p class="muted small">{% if all %}{{ t.client.name }} · {% endif %}started {{ t.started_at|date:"M j, g:i a" }}{% if t.page %} on <a href="{{ t.page }}" target="_blank" rel="noopener">{{ t.page|truncatechars:60 }}</a>{% endif %}</p></div>

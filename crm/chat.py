@@ -1,4 +1,4 @@
-"""Website chat: a bubble on the client's site, answered from Lead Rocket's inbox or the business's own login.
+"""Website chat: a bubble on the client's site, answered from Leads's inbox or the business's own login.
 
 The visitor's page checks in every few seconds while the chat is open. If nobody answers within a couple of
 minutes (or it's after hours), the chat asks how to reach them, so the conversation turns into a lead either way."""

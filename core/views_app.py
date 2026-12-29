@@ -15,7 +15,7 @@ def manifest(request):
         "display": "standalone",
         "orientation": "any",
         "background_color": "#ffffff",
-        "theme_color": "#6d3bd7",
+        "theme_color": "#b4471f",
         "icons": [
             {"src": static("core/icon-192.png"), "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": static("core/icon-512.png"), "sizes": "512x512", "type": "image/png", "purpose": "any"},

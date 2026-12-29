@@ -46,7 +46,7 @@ class PortalTests(TestCase):
         token = invites.new_token(inv)
         inv.save()
         page = self.client.get(f"/invite/{token}/")
-        self.assertContains(page, "Lead Rocket")
+        self.assertContains(page, "Your leads")
         self.client.post(f"/invite/{token}/", {"username": "desk", "first_name": "Front", "last_name": "Desk",
                                                "password": "a-long-password-1", "password2": "a-long-password-1"})
         u = User.objects.get(username="desk")

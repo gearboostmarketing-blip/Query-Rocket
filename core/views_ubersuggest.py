@@ -7,8 +7,8 @@ from django.views.decorators.http import require_POST
 
 from . import ubersuggest
 from .auth import staff_for_changes
-from .models import Site, TrackedKeyword, UbersuggestLink
-from .tasks_keywords import match_projects, sync_site_keywords
+from .models import Fix, Site, TrackedKeyword, UbersuggestLink
+from .tasks_keywords import match_projects, sync_site_keywords, sync_site_links
 
 staff_only = user_passes_test(lambda u: u.is_active and u.is_staff)
 PLACES = {2840: "the United States", 2826: "the United Kingdom", 2124: "Canada", 2036: "Australia"}
@@ -96,6 +96,7 @@ def pick_project(request, site_id):
         link = None
     link = link or UbersuggestLink.objects.create(site=site, project_id=pid)
     sync_site_keywords.delay(link.id)
+    sync_site_links.delay(link.id)
     messages.success(request, "Reading this site's keywords now. Give it a minute, then reload.")
     return redirect("site_keywords", site_id=site.id)
 
@@ -129,3 +130,43 @@ def site_keywords(request, site_id):
         "one_place": PLACES.get(next(iter(places)), "") if len(places) == 1 else "", "many_places": len(places) > 1,
         "projects": [p for p in (acct.projects if acct else []) if p["id"] not in used],
         "phrase": phrase, "found": found, "problem": problem})
+
+
+@login_required
+def keywords_home(request):
+    """Rankings for every site, and what moved since the check before."""
+    rows, moves = {}, []
+    for k in TrackedKeyword.objects.select_related("site__client"):
+        r = rows.setdefault(k.site_id, {"site": k.site, "total": 0, "top3": 0, "top10": 0, "was10": 0, "missing": 0, "up": 0, "down": 0})
+        r["total"] += 1
+        r["top3"] += bool(k.position and k.position <= 3)
+        r["top10"] += bool(k.position and k.position <= 10)
+        r["was10"] += bool(k.previous and k.previous <= 10)
+        r["missing"] += k.state == TrackedKeyword.NOT_RANKED
+        step = 101 - k.position if k.entered else k.previous - 101 if k.dropped_out else k.change or 0
+        r["up"] += step > 0
+        r["down"] += step < 0
+        if step:
+            moves.append((step, k))
+    for r in rows.values():
+        r["d10"] = r["top10"] - r["was10"]
+    near = lambda m: (min(m[1].position or 101, m[1].previous or 101) > 20, -abs(m[0]))  # noqa: E731  first-page moves matter most
+    return render(request, "core/keywords_home.html", {
+        "rows": sorted(rows.values(), key=lambda r: r["site"].name.lower()), "acct": ubersuggest.account(),
+        "won": [k for s, k in sorted((m for m in moves if m[0] > 0), key=near)[:10]],
+        "lost": [k for s, k in sorted((m for m in moves if m[0] < 0), key=near)[:10]]})
+
+
+@login_required
+def site_links(request, site_id):
+    from . import backlinks
+    site = get_object_or_404(Site, id=site_id)
+    link = UbersuggestLink.objects.filter(site=site).first()
+    if request.method == "POST" and link:
+        sync_site_links.delay(link.id)
+        messages.success(request, "Reading the links again. Give it a few minutes.")
+        return redirect("site_links", site_id=site.id)
+    p = ubersuggest.project(link) if link else None
+    return render(request, "core/site_links.html", {
+        "site": site, "acct": ubersuggest.account(), "link": link, "d": link.links if link else {}, "rivals": (p or {}).get("competitors") or [],
+        "waiting": site.fixes.filter(kind=Fix.INTERNAL_LINK, status=Fix.PROPOSED).select_related("page"), "lonely": backlinks.lonely_pages(site)})

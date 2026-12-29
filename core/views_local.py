@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from . import ai, aivis, localmap
-from .models import AIPrompt, AIScan, MapKeyword, MapScan, Site
+from .models import AIPrompt, AIScan, MapKeyword, MapScan, PlaceName, Site
 
 MAX_KEYWORDS = 5
 
@@ -87,13 +87,19 @@ def site_local(request, site_id):
     scan = next((s for s in scans if str(s.id) == request.GET.get("scan")), scans[0] if scans else None)
     previous = next((s for s in scans if scan and s.created_at < scan.created_at), None)
     failed = current.scans.filter(status=MapScan.FAILED).first() if current else None
-    points = [{"lat": p["lat"], "lng": p["lng"], "rank": p["rank"], "c": _rank_color(p["rank"])} for p in (scan.points if scan else [])]
-    prev_points = [{"lat": p["lat"], "lng": p["lng"], "rank": p["rank"], "c": _rank_color(p["rank"])} for p in (previous.points if previous else [])]
+    ids = {pid for s in (scan, previous) if s for p in s.points for pid in p.get("top") or []}
+    names = dict(PlaceName.objects.filter(place_id__in=ids).values_list("place_id", "name"))
+    who = lambda pid: ({"name": site.place_name or site.name, "me": True} if pid == site.place_id  # noqa: E731
+                       else {"name": names.get(pid, "A business we haven't looked up"), "me": False})
+    dots = lambda s: [{"lat": p["lat"], "lng": p["lng"], "rank": p["rank"], "c": _rank_color(p["rank"]),  # noqa: E731
+                       "top": [who(x) for x in p.get("top") or []]} for p in (s.points if s else [])]
+    points, prev_points = dots(scan), dots(previous)
     return render(request, "core/local.html", {
         "site": site, "configured": localmap.configured(), "candidates": candidates, "find_error": find_error,
         "keywords": keywords, "current": current, "scan": scan, "previous": previous, "history": scans,
         "failed": failed if failed and (not scan or failed.created_at > scan.created_at) else None,
         "points_json": _js(points), "prev_json": _js(prev_points),
+        "place_json": _js(site.place_name or site.name),
         "center_json": _js([site.place_lat, site.place_lng] if site.place_lat is not None else None),
         "strength": localmap.local_strength(site), "sizes": localmap.GRID_SIZES,
         "running": any(k.running for k in keywords),

@@ -141,6 +141,17 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 3. Sites with the same address as an Ubersuggest project are matched by themselves. For the rest, open the site's **Keywords** tab and pick one.
 4. Query Rocket only reads. Add or remove keywords, towns and competitors in Ubersuggest itself.
 5. It uses the plan's normal limits. Each new keyword idea search uses one daily search; the same search is free again for a day.
+6. Links from other sites are read once a week per site. **Links** hides link-farm spam and says how much it hid.
+7. On a page, **Compare** reads the three sites above it in Google. It opens each page once and skips sites whose robots.txt says no.
+
+## The new layout (one app, January 2027)
+
+1. One menu for everything: SEO, Local and reviews, Leads, Data and reports. The separate Rocket names are gone from the menu.
+2. **Content, Social, Email, Client success and Billing are put away.** Their pages are out of the menu and their scheduled jobs
+   (scheduled posts, scheduled emails, content reminders, the success email) don't run. Nothing is deleted. To bring them back, add
+   `SHOW_RETIRED_AREAS=true` to `.env` and run `docker compose up -d`. Billing stays reachable at its old address.
+3. **Clients and plans**: tick **This is us** on GearBoost, so its leads show under *Leads → Our own sales*, apart from clients' leads.
+4. **Leads → Contacts** is the contact book. Exports are written to the security log with who took them.
 
 ## If a stage misbehaves
 
@@ -149,9 +160,12 @@ anything worse, go back to the previous version:
 
 ```bash
 cd ~/query-rocket
+docker compose exec web python manage.py migrate core 0030   # undo the new database columns first
+docker compose exec web python manage.py migrate crm 0003
 git log --oneline -5           # find the commit before the merge
 git checkout <that-commit>     # go back to it
 docker compose up -d --build
 ```
 
-Database changes are additive (new tables and columns), so the older code runs fine against the newer database.
+Undo the database first, while the new code is still running: older code can't save pages while the new columns are there.
+This drops only what the update added (Ubersuggest numbers, contact tags, the export log).

@@ -1,6 +1,6 @@
 """Customer email replies, received by Amazon SES on the replies domain and passed to us through SNS.
 
-Emails Lead Rocket sends (by hand or from Automations) carry a Reply-To like reply+<signed person>@replies.example.com.
+Emails Leads sends (by hand or from Automations) carry a Reply-To like reply+<signed person>@replies.example.com.
 When the customer answers: the email lands on the lead's timeline, automatic follow-ups stop, Automations listening
 for "Someone emails the business" run (the email auto-reply), and the business gets the email forwarded, with Reply-To
 set to the customer so answering works as usual."""

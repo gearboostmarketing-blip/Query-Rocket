@@ -1,0 +1,3 @@
+<div class="table-wrap"><table><thead><tr><th>Site</th><th>Words used</th><th>Links to</th><th class="num">Authority</th><th>Date</th></tr></thead><tbody>{% for r in rows %}<tr>
+  <td>{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener noreferrer"><b>{{ r.site }}</b></a>{% else %}<b>{{ r.site }}</b>{% endif %}{% if not r.counts %}<div class="muted small">nofollow: brings visitors, not ranking</div>{% endif %}</td>
+  <td>{{ r.words|default:"–" }}</td><td class="cell-url">{{ r.to }}</td><td class="num">{{ r.authority|default_if_none:"–" }}</td><td class="small nowrap">{{ r.on }}</td></tr>{% endfor %}</tbody></table></div>

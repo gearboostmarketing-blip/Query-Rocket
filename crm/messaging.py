@@ -34,7 +34,7 @@ def email_ready(client):
 def send_text(lead, body, by=None):
     ok, tn = text_ready(lead.client)
     if not ok:
-        raise CantSend("Texting needs a tracking number and registered texting (Lead Rocket → Setup).")
+        raise CantSend("Texting needs a tracking number and registered texting (Leads → Setup).")
     to = twilio.e164(lead.person.phone or "")
     if not to:
         raise CantSend("There's no phone number for them.")

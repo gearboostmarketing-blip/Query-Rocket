@@ -8,17 +8,21 @@ from . import areas
 
 # key -> (home url name, [(label, url name, query string)])
 WORKSPACES = {
-    "seo": ("dashboard", [("All clients", "dashboard", ""), ("Fix queue", "all_fixes", ""), ("Results", "results", ""),
-                          ("Google data", "google_home", ""), ("Ubersuggest", "ubersuggest_home", ""), ("Reports", "reports_home", ""), ("Checklists", "checklists_home", "?area=seo")]),
-    "local": ("local:home", [("All clients", "local:home", ""), ("Checklists", "checklists_home", "?area=local")]),
-    "content": ("content:home", [("All clients", "content:home", ""), ("Calendar", "content:calendar_all", ""), ("Checklists", "checklists_home", "?area=content")]),
-    "social": ("social:home", [("All clients", "social:home", ""), ("Calendar", "social:calendar_all", ""), ("Post queue", "social:queue_all", ""), ("Checklists", "checklists_home", "?area=social")]),
-    "email": ("email:all", [("All clients", "email:all", ""), ("Checklists", "checklists_home", "?area=email")]),
-    "crm": ("crm:home", [("All clients", "crm:home", ""), ("Today", "crm:today_all", ""), ("Inbox", "crm:inbox_all", ""),
-                         ("Bookings", "crm:bookings_all", ""), ("Checklists", "checklists_home", "?area=crm")]),
-    "data": ("data:home", [("All clients", "data:home", ""), ("Checklists", "checklists_home", "?area=data")]),
-    "success": ("success:home", [("All clients", "success:home", ""), ("Calendar", "success:calendar", ""), ("Checklists", "checklists_home", "?area=success")]),
+    "seo": ("dashboard", [("All sites", "dashboard", ""), ("Fix queue", "all_fixes", ""), ("Rankings", "keywords_home", ""), ("Results", "results", ""),
+                          ("Google data", "google_home", ""), ("Ubersuggest", "ubersuggest_home", "")]),
+    "local": ("local:home", [("All clients", "local:home", "")]),
+    "content": ("content:home", [("All clients", "content:home", ""), ("Calendar", "content:calendar_all", "")]),
+    "social": ("social:home", [("All clients", "social:home", ""), ("Calendar", "social:calendar_all", ""), ("Post queue", "social:queue_all", "")]),
+    "email": ("email:all", [("All clients", "email:all", "")]),
+    "crm": ("crm:board_all", [("Board", "crm:board_all", ""), ("Today", "crm:today_all", ""), ("Contacts", "crm:contacts_all", ""), ("Inbox", "crm:inbox_all", ""),
+                              ("Bookings", "crm:bookings_all", ""), ("By client", "crm:home", "")]),
+    "data": ("data:home", [("All clients", "data:home", ""), ("SEO reports", "reports_home", "")]),
+    "success": ("success:home", [("All clients", "success:home", ""), ("Calendar", "success:calendar", "")]),
 }
+# The menu, top to bottom: (heading, areas under it)
+SECTIONS = [("Get found", ("seo", "local")), ("Win work", ("crm",)), ("See results", ("data",)), ("Put away", ("content", "social", "email", "success"))]
+MENU_LABELS = {"local": "Local and reviews", "crm": "Leads", "data": "Data and reports"}
+
 
 ICONS = {
     "seo": '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
@@ -32,23 +36,12 @@ ICONS = {
 }
 
 
-# Each workspace is presented as its own app. (key, name, what it's for, light colour, dark colour)
-APPS = {
-    "hq": ("Rocket HQ", "Scorecard, clients, billing", "#3f4a5a", "#a9b6c8"),
-    "seo": ("Query Rocket", "SEO", "#6d3bd7", "#a07cf0"),
-    "local": ("Local Rocket", "Google profile and reviews", "#1f8a5b", "#4cc38a"),
-    "content": ("Copy Rocket", "Content", "#c2571b", "#f08a4b"),
-    "social": ("Post Rocket", "Social", "#c2387a", "#ef6fa9"),
-    "email": ("Mail Rocket", "Email", "#1f6fd1", "#6aa6ff"),
-    "crm": ("Lead Rocket", "Leads and calls", "#0f8a8a", "#3cc4c4"),
-    "data": ("Data Rocket", "Data and reports", "#3b4fd6", "#8191ff"),
-    "success": ("Success Rocket", "Client success", "#b83a3a", "#ef7a7a"),
-}
+NAME, TAGLINE = "Query Rocket", "by GearBoost"
 
 
 def app(key):
-    name, about, light, dark = APPS.get(key or "hq", APPS["hq"])
-    return {"key": key or "hq", "name": name, "about": about, "light": light, "dark": dark}
+    """Everything is one app now. `key` still says which area a page is in, for its styles."""
+    return {"key": key or "hq", "name": NAME, "about": TAGLINE}
 
 
 def _url(name):
@@ -67,6 +60,8 @@ def current(request):
         return areas.checklist_area(request)
     if match.url_name in ("home",) and not match.namespace:
         return None
+    if match.url_name == "reports_home":
+        return "data"
     return areas.page_area(match)
 
 
@@ -86,17 +81,14 @@ def for_user(request, live, mine):
                 items.append({"label": label, "href": href, "on": here == a.key and (path == href or path.split("?")[0] == href.split("?")[0] and (not q or q in path))})
         if here == a.key and items and not any(i["on"] for i in items):
             items[0]["on"] = False
-        out.append({"key": a.key, "label": a.label, "href": _url(home) + "", "on": here == a.key, "items": items, "icon": ICONS[a.key]})
+        out.append({"key": a.key, "label": MENU_LABELS.get(a.key, a.label), "href": _url(home) + "", "on": here == a.key, "items": items, "icon": ICONS[a.key]})
     return out, here
 
 
-def apps_for(user, live, spaces):
-    out = [dict(app(w["key"]), href=w["href"]) for w in spaces]
-    if user.is_superuser:
-        out.insert(0, dict(app("hq"), href=_url("home")))
-    elif user.is_staff:  # teammates who manage clients and the team, without the owner's scorecard
-        out.insert(0, dict(app("hq"), name="Rocket HQ", about="Clients and team", href=_url("clients")))
-    return out
+def sections(spaces, counts):
+    """The areas a person has, arranged under the menu's headings. counts: {area: number waiting}"""
+    by_key = {w["key"]: dict(w, count=counts.get(w["key"], 0)) for w in spaces}
+    return [{"title": title, "areas": [by_key[k] for k in keys if k in by_key]} for title, keys in SECTIONS if any(k in by_key for k in keys)]
 
 
 def clients_in(key, user, live, nav_clients):

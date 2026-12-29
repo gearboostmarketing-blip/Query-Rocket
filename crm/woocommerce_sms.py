@@ -1,4 +1,4 @@
-"""Paid WooCommerce order messages through Lead Rocket's existing Twilio transport."""
+"""Paid WooCommerce order messages through Leads's existing Twilio transport."""
 import logging
 import re
 from decimal import Decimal, InvalidOperation

@@ -69,14 +69,13 @@ class SeoSweepTests(TestCase):
     def test_query_rocket_keeps_its_pages_and_tabs(self):
         self.client.force_login(self.tristan)
         page = self.client.get(f"/sites/{self.site.id}/").content.decode()
-        for label in ("Overview", "Fixes", "Checklist", "Report", "Issues &amp; pages", "AI visibility", "AIEO", "Google", "Autopilot", "WordPress", "Results"):
+        for label in ("Overview", "Fixes", "Checklist", "Report", "Site audit", "Links", "Keywords", "AI answers", "AIEO", "Google", "Autopilot", "WordPress", "Results"):
             self.assertIn(f">{label}", page, label)
         self.assertIn("shop.joesauto.test", page, "site picker for multi-site clients")
-        for label in ("All clients", "Fix queue", "Results", "Google data", "Reports", "Checklists"):
+        for label in ("All sites", "Fix queue", "Rankings", "Results", "Google data", "Checklists"):
             self.assertIn(f">{label}<", page, label)
         self.assertIn("Query Rocket", page)
         self.assertNotIn("Lead Rocket", page)
-        r = self.client.get("/")
-        self.assertRedirects(r, "/seo/", fetch_redirect_response=False)
+        self.assertContains(self.client.get("/"), "What needs you today")
         self.assertContains(self.client.get("/clients/"), "Joe&#x27;s Auto")
-        self.assertIn('href="/clients/"', self.client.get("/seo/").content.decode(), "teammates still reach Clients and Settings through Rocket HQ")
+        self.assertIn('href="/clients/"', self.client.get("/seo/").content.decode(), "teammates still reach Clients and Settings from the same menu")

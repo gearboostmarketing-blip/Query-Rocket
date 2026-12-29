@@ -1,17 +1,17 @@
 {% extends "core/base.html" %}
-{% load humanize %}
+{% load humanize l10n %}
 {% block title %}{{ site.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Overview</h1>
-    <p class="sub">{% if plugins %}Running {{ plugins|join:" and " }}. {% endif %}{% if site.last_crawled_at %}Crawled {{ site.last_crawled_at|naturaltime }}.{% else %}Not crawled yet.{% endif %}</p>
+    <p class="sub">{% if plugins %}Running {{ plugins|join:" and " }}. {% endif %}{% if site.last_crawled_at %}Checked {{ site.last_crawled_at|naturaltime }}.{% else %}Not checked yet.{% endif %}</p>
   </div>
   <div class="actions">
   {% if fixes_waiting %}<a class="btn" href="{% url 'site_fixes' site.id %}">Review fixes <span class="count">{{ fixes_waiting }}</span></a>{% endif %}
   {% if request.user.is_staff and not connector.is_connected %}<a class="btn" href="{% url 'site_connect' site.id %}">Connect WordPress</a>{% endif %}
   <form method="post" action="{% url 'site_crawl' site.id %}">{% csrf_token %}
-    <button class="btn btn-primary" type="submit" {% if active_crawl %}disabled{% endif %}>{% if active_crawl %}Crawling…{% else %}Crawl again{% endif %}</button>
+    <button class="btn btn-primary" type="submit" {% if active_crawl %}disabled{% endif %}>{% if active_crawl %}Checking…{% else %}Check again{% endif %}</button>
   </form>
   </div>
 </div>
@@ -27,24 +27,17 @@
 {% endif %}
 
 {% if page_total %}
-<section class="health" aria-label="Issue summary">
-  <p class="health-line">
-    {% if issue_total %}
-      <strong>{{ totals.critical }} critical</strong>, <strong>{{ totals.warning }} warning{{ totals.warning|pluralize }}</strong> and {{ totals.notice }} notice{{ totals.notice|pluralize }} across {{ page_total|intcomma }} URLs.
-    {% else %}
-      No issues found across {{ page_total|intcomma }} URLs.
-    {% endif %}
-  </p>
-  {% if issue_total %}
-  <div class="health-bar" role="img" aria-label="{{ totals.critical }} critical, {{ totals.warning }} warnings, {{ totals.notice }} notices">
-    <span class="critical" style="width:{% widthratio totals.critical issue_total 100 %}%"></span>
-    <span class="warning" style="width:{% widthratio totals.warning issue_total 100 %}%"></span>
-    <span class="notice" style="width:{% widthratio totals.notice issue_total 100 %}%"></span>
-  </div>
-  {% endif %}
-</section>
+<div class="stats">
+  <a class="stat" href="{% url 'site_issues' site.id %}"><span class="k">Problems</span><span class="v">{{ issue_total|intcomma }}</span><span class="d{% if totals.critical %} down{% else %} muted{% endif %}">{% if totals.critical %}{{ totals.critical }} critical{% else %}none critical{% endif %}</span></a>
+  <a class="stat" href="{% url 'site_fixes' site.id %}"><span class="k">Fixes to approve</span><span class="v">{{ fixes_waiting }}</span><span class="d muted">across {{ page_total|intcomma }} pages</span></a>
+  {% if words %}<a class="stat" href="{% url 'site_keywords' site.id %}"><span class="k">Keywords in top 10</span><span class="v">{{ words.top10 }}</span><span class="d {% if words.d > 0 %}up{% elif words.d < 0 %}down{% else %}muted{% endif %}">{% if words.d > 0 %}up {{ words.d }}{% elif words.d < 0 %}down {{ words.d|cut:"-" }}{% else %}no change{% endif %}, {{ words.total }} tracked</span></a>{% endif %}
+  {% if gview.gsc_linked and gview.inspected %}<a class="stat" href="{% url 'site_issues' site.id %}?code=not_indexed"><span class="k">In Google</span><span class="v">{{ gview.indexed }}</span><span class="d muted">of {{ gview.inspected }} pages asked about</span></a>{% endif %}
+</div>
 {% endif %}
-
+{% if next_steps %}
+<div class="section-head"><h2>Do these next</h2><a class="small" href="{% url 'site_issues' site.id %}">See the full audit</a></div>
+<div class="todo">{% for what, why, go, href in next_steps %}{% if href %}<a href="{{ href }}">{% else %}<div>{% endif %}<span class="what"><b>{{ what }}</b><span class="why">{{ why }}</span></span><span class="go">{{ go }}</span>{% if href %}</a>{% else %}</div>{% endif %}{% endfor %}</div>
+{% elif page_total %}<div class="flash">Nothing needs doing right now. It's clean on every check we run.</div>{% endif %}
 
 <section class="panel" style="margin-bottom:18px">
   <div class="panel-head">
@@ -64,6 +57,19 @@
     <div><span class="k">Key events</span><span class="v">{{ perf.ga.key_events|floatformat:"-1" }}</span></div>
     {% endif %}
   </div>
+  {% if chart %}
+  <h3 style="margin:22px 0 4px">Clicks from Google, by week</h3>
+  <svg class="chart" viewBox="0 0 720 196" role="img" aria-label="Clicks by week. First week {{ chart.first.n }}, last week {{ chart.last.n }}, best week {{ chart.top }}.">
+    <line x1="0" y1="170" x2="720" y2="170" stroke="var(--border-strong)"/>
+    {% for b in chart.bars %}<g><title>{{ b.day|date:"M j" }} to {{ b.end|date:"M j" }}: {{ b.n|intcomma }} clicks</title><rect x="{{ b.hit|unlocalize }}" y="0" width="{{ chart.step|unlocalize }}" height="170" fill="transparent"/><path d="{{ b.d }}" fill="{% if forloop.last %}var(--series){% else %}var(--series-soft){% endif %}"/>{% if b.label %}<text x="{{ b.mid|unlocalize }}" y="{{ b.top|unlocalize }}" text-anchor="middle" class="end">{{ b.n|intcomma }}</text>{% endif %}</g>{% endfor %}
+    <text x="0" y="190">{{ chart.first.day|date:"M j" }}</text><text x="720" y="190" text-anchor="end">Week to {{ chart.last.end|date:"M j" }}</text>
+  </svg>
+  {% endif %}
+  {% if moved %}
+  <h3 style="margin:22px 0 8px">Pages that moved</h3>
+  <div class="table-wrap"><table><thead><tr><th>Page</th><th class="num">Clicks, 28 days</th><th class="num">28 days before</th><th class="num">Change</th></tr></thead>
+  <tbody>{% for m in moved %}<tr><td class="cell-url">{% if m.page %}<a href="{% url 'page_detail' m.page.id %}">{{ m.page.path }}</a>{% else %}{{ m.url }}{% endif %}</td><td class="num">{{ m.now|intcomma }}</td><td class="num">{{ m.was|intcomma }}</td><td class="num">{% if m.d > 0 %}<span class="up">Up {{ m.abs|intcomma }}</span>{% else %}<span class="down">Down {{ m.abs|intcomma }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% endif %}
   {% if wins %}
   <h3 style="margin:22px 0 4px">Closest wins</h3>
   <p class="muted small" style="margin-bottom:10px">Searches this site already ranks 5 to 20 for. The fastest traffic gains are usually here.</p>
@@ -78,26 +84,6 @@
   <p class="muted" style="margin:0">Link Search Console and GA4 to see clicks, rankings, and organic conversions here. <a href="{% url 'site_google' site.id %}">Connect Google data</a></p>
   {% endif %}
 </section>
-<div class="grid-2">
-  <section class="panel">
-    <div class="panel-head"><h2>What needs attention</h2><a class="small" href="{% url 'site_issues' site.id %}">See every issue</a></div>
-    {% if groups %}
-    <ul class="groups">
-      {% for g in groups %}
-      <li><a href="{% url 'site_issues' site.id %}?code={{ g.code }}">
-        <i class="dot {{ g.severity }}"></i>
-        <span>{{ g.label }}<span class="src">{{ g.rule_info.name }}</span></span>
-        <span class="n">{{ g.n }}</span>
-      </a></li>
-      {% endfor %}
-    </ul>
-    {% elif page_total %}
-    <p class="muted">Clean on every check we run. Nice.</p>
-    {% else %}
-    <p class="muted">Issues show up here after the first crawl.</p>
-    {% endif %}
-  </section>
-
   <section class="understood" aria-label="Business profile">
     <div class="kicker">What Query Rocket understood</div>
     {% if profile.business_name or profile.business_type %}
@@ -127,7 +113,6 @@
       <div class="state"><span></span><a class="btn btn-ghost" href="{% url 'profile_edit' site.id %}">Fill in manually</a></div>
     {% endif %}
   </section>
-</div>
 
 <section class="panel" aria-label="In Google">
   <div class="panel-head"><h2>In Google</h2><span class="muted small">Checked weekly (index) and monthly (speed)</span></div>
