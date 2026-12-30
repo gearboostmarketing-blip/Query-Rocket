@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import ai
+from . import ai, technical
 from .fixer import build_context
 from .models import Fix, Site
 from .rules import rule
@@ -31,11 +31,18 @@ def after_approval(fix):
     return queue_apply(fix)
 
 
+def _labels(issues):
+    from .views import _group_label
+    return {i.code: _group_label(i.code, i.title) for i in issues}
+
+
 @login_required
 def site_fixes(request, site_id):
     site = get_object_or_404(Site, id=site_id)
     tab = request.GET.get("tab", "waiting")
-    statuses, label = TABS.get(tab, TABS["waiting"])
+    if tab not in TABS and tab != "byhand":
+        tab = "waiting"
+    statuses, label = TABS.get(tab, ([], "Need to fix"))
     fixes = site.fixes.filter(status__in=statuses).select_related("page", "decided_user").order_by("kind", "-confidence")
     kind = request.GET.get("kind", "")
     if kind:
@@ -45,7 +52,9 @@ def site_fixes(request, site_id):
     kind_labels = dict(Fix.KINDS)
     explained = coverage.explain(site)
     return render(request, "core/fixes.html", {
-        "coverage": coverage.summary(explained), "uncovered": coverage.groups(explained), "issue_total": len(explained),
+        "unwritten": sum(i.state in (coverage.NEXT, coverage.HELD) for i in explained),
+        "by_person": sum(i.state in coverage.BY_PERSON for i in explained),
+        "todo": coverage.to_do(explained) if tab == "byhand" else [], "labels": _labels(explained),
         "site": site, "tab": tab, "tab_label": label, "counts": counts, "kind": kind,
         "kinds": [{"key": k["kind"], "label": kind_labels[k["kind"]], "n": k["n"]} for k in kinds],
         "fixes": [{"obj": f, "rules": [rule(r) | {"id": r} for r in f.rules], "can_approve": can_approve(f),
@@ -150,12 +159,40 @@ def fix_manual(request, site_id):
 @require_POST
 def fixes_generate(request, site_id):
     site = get_object_or_404(Site, id=site_id)
+    generate_site_fixes.delay(site.id, asked=True)
     if not ai.ai_enabled():
-        messages.error(request, "Fixes need AI. Add ANTHROPIC_API_KEY to .env and restart.")
+        messages.success(request, "Making the technical fixes now. Titles, descriptions and wording need AI: add ANTHROPIC_API_KEY to .env and restart.")
     else:
-        generate_site_fixes.delay(site.id, asked=True)
         messages.success(request, "Writing fixes now. They'll appear here as each one passes checks and review.")
     return redirect("site_fixes", site_id=site.id)
+
+
+@login_required
+@require_POST
+def fix_choice(request, issue_id):
+    """An issue with more than one right answer: a person picks, and Query Rocket makes the change."""
+    from .models import Issue
+    issue = get_object_or_404(Issue.objects.select_related("site", "page"), id=issue_id)
+    site, page, kind = issue.site, issue.page, request.POST.get("kind", "")
+    back = redirect(f"/sites/{site.id}/fixes/?tab=byhand")
+    if not page or kind not in [k for k, _ in coverage.CHOICES.get(issue.code, [])]:
+        messages.error(request, "Pick one of the choices.")
+        return back
+    if not coverage.can_do(site, page, kind):
+        messages.error(request, "The plugin on this site can't make this change yet. Update it on the WordPress Plugins screen.")
+        return back
+    if page.fixes.filter(kind=kind, status__in=Fix.OPEN).exists():
+        messages.error(request, "That change is already on its way.")
+        return back
+    value, old = {Fix.INDEX: ("index", page.meta_robots or "noindex"), Fix.SITEMAP_OUT: (technical.OUT_OF_SITEMAP, "Listed in the sitemap, but hidden from Google"),
+                  Fix.CANONICAL: (page.url, page.canonical)}[kind]
+    fix = Fix.objects.create(
+        site=site, page=page, kind=kind, old_value=old, new_value=value, confidence=1.0, source_issue=issue.code, risk=Fix.APPROVAL,
+        rationale=f"Chosen by {request.user.get_full_name() or request.user.get_username()}.", reviewer_notes="Chosen by a person, so no AI review.",
+        validation=[{"check": "Chosen by a person", "ok": True, "hard": True, "note": ""}], status=Fix.APPROVED,
+        decided_by="manual", decided_user=request.user, decided_at=timezone.now())
+    messages.success(request, "Sent to the site." if after_approval(fix) else "Saved. It's sent once the WordPress plugin is connected.")
+    return back
 
 
 def override_blockers(fix):
@@ -212,7 +249,7 @@ def fix_action(request, fix_id):
     if not url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
         back = f"/sites/{fix.site_id}/fixes/"
 
-    if action == "edit" and fix.status in (Fix.PROPOSED, Fix.REJECTED):
+    if action == "edit" and fix.kind in Fix.EDITABLE and fix.status in (Fix.PROPOSED, Fix.REJECTED):
         value = request.POST.get("value", "").strip()
         others = list(fix.site.pages.filter(status_code=200).only("id", "title", "meta_description"))
         ctx = build_context(fix.site, fix.page, others)
@@ -299,13 +336,16 @@ def fixes_bulk_approve(request, site_id):
     qs = site.fixes.filter(status=Fix.PROPOSED)
     if kind:
         qs = qs.filter(kind=kind)
+    alone = qs.filter(kind__in=Fix.ONE_AT_A_TIME).count()
+    qs = qs.exclude(kind__in=Fix.ONE_AT_A_TIME)
     n = 0
     for fix in qs:
         if can_approve(fix):
             _decide(fix, Fix.APPROVED, user=request.user)
             after_approval(fix)
             n += 1
-    messages.success(request, f"Approved {n} fix{'es' if n != 1 else ''}.")
+    messages.success(request, f"Approved {n} fix{'es' if n != 1 else ''}." + (
+        f" {alone} more need{'s' if alone == 1 else ''} a look first, so approve {'it' if alone == 1 else 'each'} by itself." if alone else ""))
     return redirect(f"/sites/{site.id}/fixes/" + (f"?kind={kind}" if kind else ""))
 
 

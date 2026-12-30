@@ -1364,12 +1364,6 @@ body.portal { background: var(--bg); }
 [hidden] { display: none !important; }
 
 /* What's happening with every issue (Fixes page) */
-.cover > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
-.cover > summary h2 { margin: 0; }
-.cover[open] > summary { margin-bottom: 14px; }
-.cover-line { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
-.cover-n b { color: var(--text-strong); }
-.cover-n.c-waiting b { color: var(--good); } .cover-n.c-failed b { color: var(--bad); }
 
 /* ---------- the frame: Parable's dark menu beside Lavaflo's calm pages ---------- */
 h1 { font-size: 28px; letter-spacing: -0.03em; }
@@ -1474,3 +1468,7 @@ h1 { font-size: 28px; letter-spacing: -0.03em; }
 .move { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--border); }
 .move > span:first-child { min-width: 0; } .move b, .move > span:first-child .small { display: block; }
 .chart text { font-size: 11px; }
+.hand h2 { font-size: 16px; margin: 0; } .hand .steps { margin: 4px 0 14px; padding-left: 20px; max-width: 70ch; } .hand .steps li { margin: 4px 0; }
+.hand summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
+.hand-pages { list-style: none; margin: 6px 0 0; padding: 0; } .hand-pages li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 8px 0; border-top: 1px solid var(--border); }
+.hand-do { display: flex; flex-wrap: wrap; gap: 6px; }

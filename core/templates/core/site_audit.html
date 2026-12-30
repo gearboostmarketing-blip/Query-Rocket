@@ -8,7 +8,7 @@
 <nav class="pill-row" aria-label="Show">
   <a class="pill{% if not show %} on{% endif %}" href="?">Everything {{ n_all }}</a>
   <a class="pill{% if show == 'fix' %} on{% endif %}" href="?show=fix">We can fix {{ n_fix }}</a>
-  <a class="pill{% if show == 'person' %} on{% endif %}" href="?show=person">Needs a person {{ n_person }}</a>
+  <a class="pill{% if show == 'person' %} on{% endif %}" href="?show=person">Need to fix by hand {{ n_person }}</a>
   <a class="pill{% if show == 'listing' %} on{% endif %}" href="?show=listing">Google listing {{ listing|length }}</a>
 </nav>
 {% if show == "listing" %}
@@ -16,12 +16,13 @@
 <p class="muted small">More on the listing is under <a href="{% url 'site_local' site.id %}">Local</a>.</p>
 {% elif rows %}
 <div class="table-wrap"><table>
-  <thead><tr><th>Problem</th><th class="num">Pages</th><th>Where it stands</th><th>What to do</th></tr></thead>
+  <thead><tr><th>Problem</th><th class="num">Pages</th><th>Where it stands</th><th>What to do</th><th></th></tr></thead>
   <tbody>{% for r in rows %}<tr>
     <td><i class="dot {{ r.severity }}" title="{{ r.severity|capfirst }}"></i> <a href="?code={{ r.code }}" style="color:var(--text-strong);font-weight:600">{{ r.label }}</a>{% if r.severity == "critical" %} <span class="down small">Critical</span>{% endif %}<div class="muted small" style="max-width:380px">{{ r.why }}</div></td>
     <td class="num">{{ r.n }}</td>
     <td class="small">{% for label, n in r.states %}<div class="nowrap">{{ n }} {{ label|lower }}</div>{% endfor %}</td>
-    <td class="small" style="max-width:300px">{% if r.ready %}<a href="{% url 'site_fixes' site.id %}">Approve {{ r.ready }} fix{{ r.ready|pluralize:"es" }}</a>{% if r.theirs %}. {{ r.todo }}{% endif %}{% else %}{{ r.todo }}{% endif %}</td>
+    <td class="small" style="max-width:300px">{{ r.todo }}</td>
+    <td class="num">{% if r.action.write %}<form method="post" action="{% url 'fixes_generate' site.id %}">{% csrf_token %}<button class="btn btn-sm" type="submit">{{ r.action.label }}</button></form>{% elif r.action %}<a class="btn btn-sm" href="{{ r.action.href }}">{{ r.action.label }}</a>{% endif %}</td>
   </tr>{% endfor %}</tbody>
 </table></div>
 {% else %}<div class="panel empty"><h2>{% if not site.last_crawled_at %}Not checked yet{% elif show %}Nothing in this group{% else %}No problems found{% endif %}</h2><p class="muted">{% if not site.last_crawled_at %}Press Check again to start.{% else %}Clean on every check we run.{% endif %}</p></div>{% endif %}

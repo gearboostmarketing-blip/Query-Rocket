@@ -479,14 +479,25 @@ class Fix(models.Model):
     TITLE, META, ALT, FOCUS, SCHEMA, LINK, NOINDEX = (
         "title", "meta_description", "image_alt", "focus_keyword", "schema_local_business", "broken_link", "noindex")
     INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL = "internal_link", "redirected_link", "redirect_301", "canonical"
+    INDEX, HEADING, HTTPS, SCHEMA_CLEAN, SITEMAP_OUT, LLMS, AI_BOTS = (
+        "index", "heading", "https_files", "schema_clean", "sitemap_out", "llms_txt", "allow_ai_bots")
     KINDS = [
         (TITLE, "Title"), (META, "Meta description"), (ALT, "Image alt text"),
         (FOCUS, "Focus keyword"), (SCHEMA, "LocalBusiness schema"), (LINK, "Broken link"),
         (NOINDEX, "Noindex page"), (INTERNAL_LINK, "Internal link"), (REDIRECTED_LINK, "Link through a redirect"),
         (REDIRECT, "301 redirect"), (CANONICAL, "Canonical"),
+        (INDEX, "Show on Google"), (HEADING, "Main heading"), (HTTPS, "Files over https"), (SCHEMA_CLEAN, "Broken structured data"),
+        (SITEMAP_OUT, "Sitemap entry"), (LLMS, "llms.txt"), (AI_BOTS, "AI crawlers"),
     ]
+    # Made by the plugin as pages are sent out: see core/technical.py.
+    TECHNICAL = (HEADING, HTTPS, SCHEMA_CLEAN, SITEMAP_OUT, LLMS, AI_BOTS)
+    NEEDS_PLUGIN_19 = (INDEX, *TECHNICAL)
+    # Someone should look at each of these: they can change how a page looks, or undo something done on purpose.
+    ONE_AT_A_TIME = (HEADING, AI_BOTS, INDEX)
+    # A person can rewrite the new value before approving.
+    EDITABLE = (TITLE, META, ALT, FOCUS, LINK, INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, LLMS)
     # Never applied by autopilot, whatever the track record.
-    HUMAN_ONLY = (LINK, NOINDEX, INTERNAL_LINK, REDIRECT, CANONICAL)
+    HUMAN_ONLY = (LINK, NOINDEX, INTERNAL_LINK, REDIRECT, CANONICAL, *NEEDS_PLUGIN_19)
     # Need the 1.3 plugin to apply.
     NEEDS_PLUGIN_13 = (INTERNAL_LINK, REDIRECTED_LINK, REDIRECT, CANONICAL)
     PROPOSED, REJECTED, APPROVED, APPLYING, APPLIED, VERIFIED, FAILED, REVERTED, SUPERSEDED = (

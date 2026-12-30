@@ -1,15 +1,16 @@
 {% extends "core/base.html" %}
+{% load qr %}
 {% block title %}Fixes · {{ site.name }}{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="{% url 'dashboard' %}">All sites</a> / <a href="{% url 'site_detail' site.id %}">{{ site.name }}</a></div>
 <div class="page-head">
   <div>
     <h1>Fixes</h1>
-    <p class="sub">Every change is written by AI, checked by code, and reviewed by a second AI before it reaches you.{% if not connected %} Approved fixes wait here until the WordPress plugin is connected.{% endif %}</p>
+    <p class="sub">Changes Query Rocket can make for you. Approve one and it goes to the site. AI writes the wording and a second AI reviews it. Technical changes are worked out by code.{% if not connected %} Approved fixes wait here until the WordPress plugin is connected.{% endif %}</p>
   </div>
   <div class="actions">
     <a class="btn" href="#add" data-open-add>Fix it yourself</a>
-    <form method="post" action="{% url 'fixes_generate' site.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit" {% if not ai_enabled %}disabled title="Turn on AI to have fixes written for you"{% endif %}>Find new fixes</button></form>
+    <form method="post" action="{% url 'fixes_generate' site.id %}">{% csrf_token %}<button class="btn btn-primary" type="submit">Find new fixes</button></form>
   </div>
 </div>
 
@@ -44,29 +45,28 @@
 {% if site.ai_error %}<div class="flash error" style="margin-bottom:14px"><b>AI problem:</b> {{ site.ai_error }} <span class="small">({{ site.ai_error_at|timesince }} ago)</span></div>{% endif %}
 {% if site.fixes_run_at %}<p class="muted small" style="margin:-6px 0 14px">Last fix run {{ site.fixes_run_at|timesince }} ago: {{ site.fixes_run_summary }}</p>{% endif %}
 
-{% if issue_total %}
-<details class="panel cover"{% if tab == "waiting" and not fixes %} open{% endif %}>
-  <summary><h2>What's happening with all {{ issue_total }} issue{{ issue_total|pluralize }}</h2>
-    <span class="cover-line">{% for s in coverage %}<span class="cover-n c-{{ s.key }}"><b>{{ s.n }}</b> {{ s.label|lower }}</span>{% endfor %}</span></summary>
-  {% if uncovered %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Issue</th><th>What's happening</th><th>What to do</th><th class="num">Pages</th></tr></thead>
-    <tbody>{% for g in uncovered %}<tr>
-      <td><i class="dot {{ g.severity }}"></i> <a href="{% url 'site_issues' site.id %}?code={{ g.code }}">{{ g.title }}</a></td>
-      <td class="nowrap">{{ g.label }}</td>
-      <td class="small">{% if g.state == "failed" and g.pages|length > 1 %}<a href="?tab=rejected">Open the drafts</a> to see why, edit one, or approve it anyway.{% else %}{{ g.note }}{% if g.state == "failed" %} <a href="?tab={% if g.pages.0.fix.status == 'failed' %}history{% else %}rejected{% endif %}#fix-{{ g.pages.0.fix.id }}">Open the draft</a>{% endif %}{% endif %}</td>
-      <td class="num">{{ g.pages|length }}</td>
-    </tr>{% endfor %}</tbody>
-  </table></div>
-  {% else %}<p class="muted" style="margin:0">Every issue has a fix waiting or live.</p>{% endif %}
-</details>
-{% endif %}
-
 <nav class="tabs" aria-label="Fix status">
   {% for key, n in counts.items %}
-  <a href="?tab={{ key }}" class="{% if tab == key %}on{% endif %}">{% if key == "waiting" %}Waiting for you{% elif key == "live" %}Approved and live{% elif key == "rejected" %}Rejected{% else %}Rolled back or failed{% endif %} <span>{{ n }}</span></a>
+  <a href="?tab={{ key }}" class="{% if tab == key %}on{% endif %}">{% if key == "waiting" %}Waiting for you{% elif key == "live" %}Approved and live{% elif key == "rejected" %}Rejected{% else %}Rolled back or failed{% endif %} <span>{{ n }}</span></a>{% if key == "waiting" %}
+  <a href="?tab=byhand" class="{% if tab == 'byhand' %}on{% endif %}">Need to fix <span>{{ by_person }}</span></a>{% endif %}
   {% endfor %}
 </nav>
+
+{% if tab == "byhand" %}
+<p class="muted" style="max-width:70ch">These need a person. Press a button where there is one, or follow the steps, then press <b>Check again</b> on the Overview tab. What's fixed drops off the list.</p>
+{% for g in todo %}
+<article class="fix hand" id="todo-{{ g.code }}">
+  <header class="fix-head"><i class="dot {{ g.severity }}" title="{{ g.severity|capfirst }}"></i><h2>{% for code, title in g.titles %}{{ labels|lookup:code }}{% if not forloop.last %}, {% endif %}{% endfor %}</h2><span class="fix-meta">{{ g.issues|length }} {{ g.issues|length|pluralize:"page,pages" }}</span></header>
+  {% if g.steps|length > 1 %}<ol class="steps">{% for s in g.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% else %}<p>{{ g.steps.0 }}</p>{% endif %}
+  {% if g.setup == "profile" %}<a class="btn" href="{% url 'profile_edit' site.id %}">Confirm the profile</a>{% elif g.setup == "plugin" %}<a class="btn" href="{% url 'site_connect' site.id %}">Open WordPress connection</a>{% elif g.setup == "ai" and request.user.is_staff %}<a class="btn" href="{% url 'settings' %}">Open settings</a>
+  {% else %}
+  <details{% if g.issues|length < 6 %} open{% endif %}><summary>{{ g.issues|length }} {{ g.issues|length|pluralize:"page,pages" }}</summary>
+  <ul class="hand-pages">{% for i in g.issues|slice:":60" %}<li><span class="url">{% if i.page %}<a href="{% url 'page_detail' i.page.id %}">{{ i.page.path }}</a>{% else %}Whole site{% endif %}</span>
+    <span class="hand-do">{% for k, label in i.choices %}<form method="post" action="{% url 'fix_choice' i.id %}">{% csrf_token %}<button class="btn btn-sm" name="kind" value="{{ k }}">{{ label }}</button></form>{% endfor %}{% manual_fixes i as mf %}{% for label, href in mf|slice:":3" %}<a class="btn btn-sm" href="{{ href }}"{% if "wp-admin" in href %} target="_blank" rel="noopener"{% endif %}>{{ label|truncatechars:50 }}</a>{% endfor %}</span></li>{% endfor %}</ul>
+  {% if g.issues|length > 60 %}<p class="muted small">And {{ g.issues|length|add:"-60" }} more. <a href="{% url 'site_issues' site.id %}?code={{ g.code }}">See every page</a>.</p>{% endif %}</details>{% endif %}
+</article>
+{% empty %}<div class="panel empty"><h2>Nothing to fix by hand</h2></div>{% endfor %}
+{% endif %}
 
 {% if kinds|length > 1 or kind %}
 <div class="filters">
@@ -77,7 +77,7 @@
 {% if tab == "waiting" and fixes %}
 <form method="post" action="{% url 'fixes_bulk_approve' site.id %}" class="bulk">{% csrf_token %}
   <input type="hidden" name="kind" value="{{ kind }}">
-  <span class="muted small">Only fixes that passed every check and the reviewer are approved in bulk. Overrides are always one at a time.</span>
+  <span class="muted small">Only fixes that passed every check and the reviewer are approved in bulk. Ones that can change how a page looks wait for you. Overrides are always one at a time.</span>
   <button class="btn btn-ghost" type="submit">Approve all {% if kind %}shown{% else %}waiting{% endif %}</button>
 </form>
 {% endif %}
@@ -120,8 +120,8 @@
   </div>
   {% else %}
   <div class="diff">
-    <div class="was"><span class="lbl">Now</span>{% if fix.kind == "schema_local_business" %}<span class="muted">No LocalBusiness markup</span>{% else %}{{ fix.old_value|default:"(empty)" }}{% endif %}</div>
-    <div class="will"><span class="lbl">Change to</span>{% if fix.kind == "schema_local_business" %}<pre>{{ fix.new_value }}</pre>{% elif fix.new_value == "REMOVE" %}Remove the link, keep the text{% else %}{{ fix.new_value }}{% endif %}</div>
+    <div class="was"><span class="lbl">Now</span>{% if fix.kind == "schema_local_business" %}<span class="muted">No LocalBusiness markup</span>{% else %}{{ fix.old_value|default:"(empty)"|linebreaksbr }}{% endif %}</div>
+    <div class="will"><span class="lbl">Change to</span>{% if fix.kind == "schema_local_business" %}<pre>{{ fix.new_value }}</pre>{% elif fix.kind == "llms_txt" or fix.kind == "https_files" %}<pre>{{ fix.new_value }}</pre>{% elif fix.kind == "index" %}Let Google show this page{% elif fix.new_value == "REMOVE" %}Remove the link, keep the text{% else %}{{ fix.new_value }}{% endif %}</div>
   </div>
   {% endif %}
 
@@ -161,7 +161,7 @@
     {% if fix.status == "applied" or fix.status == "verified" %}
       <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="rollback"><button class="btn btn-danger" type="submit">Roll back</button></form>
     {% endif %}
-    {% if fix.status == "proposed" or fix.status == "rejected" %}{% if fix.kind != "schema_local_business" and fix.kind != "noindex" and fix.kind != "canonical" %}
+    {% if fix.status == "proposed" or fix.status == "rejected" %}{% if fix.kind in fix.EDITABLE %}
       <details class="edit"><summary class="btn btn-ghost">Edit</summary>
         <form method="post" action="{% url 'fix_action' fix.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="action" value="edit">
           {% if fix.kind == "broken_link" or fix.kind == "redirect_301" or fix.kind == "redirected_link" %}<input type="text" name="value" list="qr-pages" value="{{ fix.new_value }}" aria-label="New address">{% else %}<textarea name="value" rows="3">{{ fix.new_value }}</textarea>{% endif %}<button class="btn btn-primary" type="submit">Save edit</button></form>
@@ -169,12 +169,13 @@
     {% endif %}{% endif %}
   </footer>
 </article>
-{% endwith %}{% empty %}
+{% endwith %}{% empty %}{% if tab != "byhand" %}
 <div class="panel empty">
-  {% if tab == "waiting" %}<h2>Nothing waiting</h2><p class="muted">{% if ai_enabled %}Run "Find new fixes" after a crawl to have Query Rocket write proposals.{% else %}Turn on AI (ANTHROPIC_API_KEY) to generate fixes.{% endif %}</p>
+  {% if tab == "waiting" %}<h2>No fixes to approve</h2><p class="muted">{% if unwritten %}{{ unwritten }} issue{{ unwritten|pluralize }} can still get a fix. Press Find new fixes, give it a few minutes, then reload.{% else %}There's nothing left that Query Rocket can write a fix for right now.{% endif %}</p>
   {% else %}<h2>Nothing here yet</h2>{% endif %}
-</div>
+</div>{% endif %}
 {% endfor %}
+{% if by_person and tab == "waiting" %}<p class="muted small" style="margin-top:16px">{{ by_person }} other issue{{ by_person|pluralize }} need{{ by_person|pluralize:"s," }} a person. The steps are under <a href="?tab=byhand">Need to fix</a>.</p>{% endif %}
 {% endblock %}
 
 {% block scripts %}

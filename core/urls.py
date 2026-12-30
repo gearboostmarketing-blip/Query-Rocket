@@ -23,6 +23,7 @@ urlpatterns = [
     path("sites/<int:site_id>/speed/", views.site_speed, name="site_speed"),
     path("sites/<int:site_id>/google-check/<str:what>/", views.site_google_check, name="site_google_check"),
     path("sites/<int:site_id>/fixes/add/", views_fixes.fix_manual, name="fix_manual"),
+    path("issues/<int:issue_id>/choose/", views_fixes.fix_choice, name="fix_choice"),
     path("sites/<int:site_id>/checklist/", views_checklists.site_checklist, name="site_checklist"),
     path("sites/<int:site_id>/seo-tier/", views_checklists.site_set_tier, name="site_set_tier"),
     path("sites/<int:site_id>/checklist/close-out/", views_checklists.checklist_closeout, name="checklist_closeout"),

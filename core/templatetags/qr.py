@@ -27,4 +27,15 @@ def manual_fixes(issue):
         return [("Redirect it yourself", base + urlencode({"manual": "redirect_301", "from": issue.page.url}) + "#add")]
     if issue.code in ("orphan", "not_indexed") and issue.page and issue.page.path != "/":
         return [("Link to it yourself", base + urlencode({"manual": "internal_link", "to": issue.page.url}) + "#add")]
+    if issue.code.startswith(("title_", "meta_")) and issue.page:
+        return [("Write it yourself", f"/pages/{issue.page_id}/")]
+    if getattr(issue, "state", "") == "person" and issue.page and issue.page.wp_object.startswith("post:"):
+        number = issue.page.wp_object[5:]
+        if number.isdigit():
+            return [("Edit in WordPress", f"{issue.site.url.rstrip('/')}/wp-admin/post.php?post={number}&action=edit")]
     return []
+
+
+@register.filter
+def lookup(d, key):
+    return d.get(key, key)
