@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from . import ai, ai_fix, conf, metrics
+from . import ai, ai_fix, conf, metrics, technical
 from .models import Fix, PageDaily, QueryStat
 from .validators import failures, validate
 
@@ -17,7 +17,7 @@ CONTENT_TYPES = {"home", "service", "location", "service_location", "product", "
 # Fix kinds that may ever run without a human (Phase 5 still requires the trust gate).
 AUTO_ELIGIBLE = {Fix.ALT, Fix.FOCUS, Fix.SCHEMA, Fix.REDIRECTED_LINK}
 # Worked out by code alone: no AI writes or reviews these, so they're made even with AI off.
-NO_AI = {Fix.REDIRECTED_LINK, Fix.CANONICAL}
+NO_AI = {Fix.REDIRECTED_LINK, Fix.CANONICAL, *Fix.TECHNICAL}
 KEY_PAGE_TYPES = {"service", "location", "service_location", "product_category"}
 LINK_SOURCE_SKIP = {"legal", "utility", "contact"}
 STOP = set("a an and are as at be by for from has have how in into is it its of on or our the their this to was we what when where which who why will with you your near me best top cheap".split())
@@ -163,6 +163,9 @@ def candidates(site, asked=False):
         issues[i["page_id"]].add(i["code"])
     low_ctr = {r["url"] for r in metrics.low_ctr_pages(site)}
 
+    from .connector import PLUGIN_19, _plugin_at_least
+    if _plugin_at_least(site, PLUGIN_19):
+        yield from technical.candidates(site, pages, issues)
     seen_images = set()
     for pid, page in pages.items():
         if not _editable(page):
@@ -187,7 +190,7 @@ def candidates(site, asked=False):
             yield page, Fix.FOCUS, "", "", "focus_missing"
         if "local_schema_missing" in codes and site.profile_confirmed:
             yield page, Fix.SCHEMA, "", "", "local_schema_missing"
-        canon = codes & {"canonical_broken", "canonical_to_noindex"}
+        canon = codes & {"canonical_broken", "canonical_to_noindex", "canonical_missing"}
         if canon and page.wp_object.startswith(("post:", "term:")):
             yield page, Fix.CANONICAL, "", page.canonical, sorted(canon)[0]
         # Pages that need links pointing at them: orphans, pages Google hasn't found or crawled, thinly linked key pages.
@@ -240,8 +243,14 @@ def propose_one(site, page, kind, target, old, source, others, live_pages):
         out = {"value": dest, "rationale": f"This link goes through a redirect before reaching {dest}. Pointing it straight there saves visitors and Google a hop.",
                "rules_cited": ["google.links"], "confidence": 0.97}
     elif kind == Fix.CANONICAL:
-        out = {"value": page.url, "rationale": f"The canonical points to {old or 'a page'} that's broken, redirecting or noindex, which can drop this page from Google. Pointing it at the page itself is the safe default.",
+        out = {"value": page.url, "rationale": (f"The canonical points to {old}, which is broken, redirecting or noindex. That can drop this page from Google." if old else
+                                                     "The page doesn't say which address is its main one.") + " Pointing it at the page itself is the safe default.",
                "rules_cited": ["google.canonical"], "confidence": 0.9}
+    elif kind in Fix.TECHNICAL:
+        found = technical.value(site, page, kind, source)
+        if not found:
+            return None
+        out = {"value": found[0], "rationale": found[2], "rules_cited": [], "confidence": 0.95}
     elif kind == Fix.FOCUS:
         out = _focus_keyword(ctx)
         if not out:
@@ -339,7 +348,7 @@ def _nothing_fits(site, page, kind, target, old, source):
     note = {Fix.LINK: "No page on this site is a clear replacement. Pick one, or type REMOVE to take the link off.",
             Fix.REDIRECT: "No live page is a clear match. Pick one yourself.",
             Fix.INTERNAL_LINK: "No page mentions this topic in words that could become a link. Add a sentence about it somewhere first.",
-            }.get(kind, "Nothing suitable was found.")
+            **technical.NOTHING}.get(kind, "Nothing suitable was found.")
     fix = Fix(site=site, page=page, kind=kind, target=target, old_value=old or "", new_value="", source_issue=source,
               status=Fix.REJECTED, decided_by="checks", decided_at=timezone.now(), reviewer_notes=note,
               validation=[{"check": "A suitable fix was found", "ok": False, "hard": True, "note": note}])
@@ -367,7 +376,7 @@ def generate_fixes(site, limit=None, asked=False):
             continue
         try:
             fix = propose_one(site, page, kind, target, old, source, others, live_pages)
-            if fix is None and kind in (Fix.LINK, Fix.REDIRECT, Fix.INTERNAL_LINK):
+            if fix is None and kind in (Fix.LINK, Fix.REDIRECT, Fix.INTERNAL_LINK, *Fix.TECHNICAL):
                 _nothing_fits(site, page, kind, page.url[:1000] if kind == Fix.INTERNAL_LINK else target, old, source)
             if fix and fix.status == Fix.PROPOSED:
                 created += 1
@@ -382,7 +391,7 @@ def generate_fixes(site, limit=None, asked=False):
     summary = (f"Wrote {created} new fix{'es' if created != 1 else ''}" + (f", {turned_down} didn't pass" if turned_down else "")
                + (f", {errors} hit an error" if errors else "") + ".")
     if not ai_on:
-        _finish(site, summary + " AI is off, so only link and canonical fixes were made.", ai.AIUnavailable("off"))
+        _finish(site, summary + " AI is off, so only technical fixes were made.", ai.AIUnavailable("off"))
         return {"created": created, "errors": errors, "skipped": "AI is off", "more": more}
     _finish(site, summary, last_error if errors else None)
     return {"created": created, "errors": errors, "more": more}

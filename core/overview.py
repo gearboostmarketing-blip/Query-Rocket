@@ -74,8 +74,22 @@ def moved_pages(site, limit=6):
     return [{**r, "d": r["now"] - r["was"], "abs": abs(r["now"] - r["was"]), "page": pages.get(r["url"])} for r in big]
 
 
-OURS = (coverage.WAITING, coverage.NEXT, coverage.LIVE)
-THEIRS = (coverage.PERSON, coverage.SETUP, coverage.DRAFT_FAILED, coverage.HELD, coverage.YOU_SAID_NO)
+def _action(site, code, states):
+    """The one button for a kind of problem: {"label", "href"}, or {"label", "write": True} to have fixes written."""
+    fixes, sid = reverse("site_fixes", args=[site.id]), [site.id]
+    if states[coverage.WAITING]:
+        n = states[coverage.WAITING]
+        return coverage.WAITING, {"label": f"Approve {n} {'fix' if n == 1 else 'fixes'}", "href": fixes}
+    for s in (coverage.NEXT, coverage.HELD):
+        if states[s]:
+            return s, {"label": "Write fixes", "write": True}
+    for s in (coverage.DRAFT_FAILED, coverage.YOU_SAID_NO):
+        if states[s]:
+            return s, {"label": "See pages and drafts", "href": f"?code={code}"}
+    for s in (coverage.SETUP, coverage.PERSON):
+        if states[s]:
+            return s, {"label": "See the steps", "href": f"{fixes}?tab=byhand#todo-{code}"}
+    return (coverage.LIVE if states[coverage.LIVE] else coverage.LEFT), None
 
 
 def audit(site):
@@ -90,11 +104,11 @@ def audit(site):
         states = defaultdict(int)
         for i in items:
             states[i.state] += 1
-        first = min(items, key=lambda i: coverage.ORDER.index(i.state))
-        person = next((i for i in items if i.state in THEIRS), None)
+        state, action = _action(site, code, states)
+        todo = next(i for i in items if i.state == state).state_note
         rows.append({"code": code, "label": _group_label(code, items[0].title), "severity": items[0].severity, "n": len(items), "why": rule(items[0].rule)["summary"],
-                     "states": [(coverage.LABELS[s], states[s]) for s in coverage.ORDER if states[s]], "todo": (person or first).state_note,
-                     "ours": sum(states[s] for s in OURS), "theirs": sum(states[s] for s in THEIRS), "ready": states[coverage.WAITING]})
+                     "states": [(coverage.LABELS[s], states[s]) for s in coverage.ORDER if states[s]], "todo": todo, "action": action,
+                     "ours": sum(states[s] for s in coverage.BY_US), "theirs": sum(states[s] for s in coverage.BY_PERSON)})
     return sorted(rows, key=lambda r: (Issue.SEVERITY_ORDER[r["severity"]], -r["n"]))
 
 

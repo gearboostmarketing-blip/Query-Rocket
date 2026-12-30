@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Query Rocket Connector
  * Description: Lets the GearBoost Query Rocket hub crawl this site from inside the server, apply approved SEO fixes through Rank Math or Yoast, verify them, and roll them back. Optionally measures visits and leads first-party (Data Rocket).
- * Version: 1.8.0
+ * Version: 1.9.0
  * Author: GearBoost Marketing
  * Requires PHP: 7.4
  * Requires at least: 6.0
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('QR_VERSION', '1.8.0');
+define('QR_VERSION', '1.9.0');
 define('QR_NS', 'query-rocket/v1');
 
 register_activation_hook(__FILE__, 'qr_activate');
@@ -626,6 +626,344 @@ add_filter('get_canonical_url', function ($url, $post) {
 }, 99, 2);
 
 
+/* ------------------------------------------------------------------ technical fixes */
+/*
+ * Fixes that aren't stored in a post: they're kept in one setting and used as the page, sitemap or robots.txt is sent out.
+ * The page itself is never edited, so rolling one back simply stops doing it. Works the same with any theme or builder.
+ *   h1       page => array('how' => 'first' | 'promote', 'text' => heading)   one main heading per page
+ *   https    page => array of http:// addresses to load over https
+ *   schema   page => 1   repair structured data that isn't valid JSON, or leave it out
+ *   sitemap  page => post or term it belongs to ('' if none)   leave it out of the sitemap
+ *   ai_bots  list of AI crawlers robots.txt should stop blocking
+ *   llms     the text of /llms.txt
+ */
+
+function qr_tech($part = '') {
+    $t = get_option('qr_tech', array());
+    $t = is_array($t) ? $t : array();
+    if ($part === '') {
+        return $t;
+    }
+    return isset($t[$part]) && is_array($t[$part]) ? $t[$part] : array();
+}
+
+/** Save one entry (null removes it) and return what was there before, or null. */
+function qr_tech_set($part, $key, $value) {
+    $t = qr_tech();
+    if (!isset($t[$part]) || !is_array($t[$part])) {
+        $t[$part] = array();
+    }
+    $old = isset($t[$part][$key]) ? $t[$part][$key] : null;
+    if ($value === null) {
+        unset($t[$part][$key]);
+    } else {
+        $t[$part][$key] = $value;
+    }
+    update_option('qr_tech', $t, true);
+    if ($part === 'sitemap') {
+        qr_refresh_sitemap();
+    }
+    return $old;
+}
+
+/** SEO plugins keep a saved copy of the sitemap. */
+function qr_refresh_sitemap() {
+    try {
+        if (class_exists('\RankMath\Sitemap\Cache') && method_exists('\RankMath\Sitemap\Cache', 'invalidate_storage')) {
+            \RankMath\Sitemap\Cache::invalidate_storage();
+        }
+        if (class_exists('WPSEO_Sitemaps_Cache') && method_exists('WPSEO_Sitemaps_Cache', 'clear')) {
+            WPSEO_Sitemaps_Cache::clear();
+        }
+    } catch (Throwable $e) {
+        // The copy runs out by itself.
+        return;
+    }
+}
+
+function qr_plain($html) {
+    return trim(preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+}
+
+/** Everything a heading could be mistaken for inside: comments, scripts, styles and templates are stepped over whole. */
+define('QR_SKIP', '<!--.*?-->|<script\b.*?<\/script>|<style\b.*?<\/style>|<template\b.*?<\/template>|<noscript\b.*?<\/noscript>');
+
+function qr_fix_h1($html, $how, $text) {
+    if ($how === 'first') {
+        $seen = 0;
+        return preg_replace_callback('/' . QR_SKIP . '|<(\/?)h1\b/is', function ($m) use (&$seen) {
+            if (!isset($m[1])) {
+                return $m[0];
+            }
+            if ($m[1] === '') {
+                $seen++;
+            }
+            return $seen > 1 ? '<' . $m[1] . 'h2' : $m[0];
+        }, $html);
+    }
+    $has = false;
+    preg_replace_callback('/' . QR_SKIP . '|(<h1\b)/is', function ($m) use (&$has) {
+        $has = $has || isset($m[1]);
+        return '';
+    }, $html);
+    if ($has) {
+        return $html;  // someone added a main heading since
+    }
+    $done = false;
+    return preg_replace_callback('/' . QR_SKIP . '|<h([2-6])\b([^>]*)>(.*?)<\/h\1>/is', function ($m) use (&$done, $text) {
+        if ($done || !isset($m[1]) || qr_plain($m[3]) !== $text) {
+            return $m[0];
+        }
+        $done = true;
+        return '<h1' . $m[2] . '>' . $m[3] . '</h1>';
+    }, $html);
+}
+
+function qr_fix_schema($html) {
+    return preg_replace_callback('/(<script\b[^>]*application\/ld\+json[^>]*>)(.*?)<\/script>/is', function ($m) {
+        if (json_decode($m[2]) !== null) {
+            return $m[0];
+        }
+        $try = preg_replace('/^\s*(?:<!--|\/\*\s*<!\[CDATA\[\s*\*\/|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)|(?:-->|\/\*\s*\]\]>\s*\*\/|\/\/\s*\]\]>|\]\]>)\s*$/', '', trim($m[2]));
+        $try = preg_replace('/[\x00-\x1F]+/', ' ', $try);           // line breaks inside text
+        $try = preg_replace('/,(\s*[}\]])/', '$1', $try);           // a comma after the last item
+        $data = json_decode($try);
+        // Google already ignores a broken block completely, so leaving it out loses nothing.
+        return is_object($data) || is_array($data) ? $m[1] . wp_json_encode($data, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) . '</script>' : '';
+    }, $html);
+}
+
+function qr_fix_page($html) {
+    if (stripos($html, '</html>') === false) {
+        return $html;  // a download, a feed, or part of a page
+    }
+    $key = qr_redirect_key(isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '');
+    $https = qr_tech('https');
+    $h1 = qr_tech('h1');
+    $schema = qr_tech('schema');
+    $out = $html;
+    if (isset($https[$key])) {
+        foreach ((array) $https[$key] as $u) {
+            $s = 'https' . substr($u, 4);
+            $out = str_replace(array($u, esc_attr($u), str_replace('&', '&#038;', $u)), array($s, esc_attr($s), str_replace('&', '&#038;', $s)), $out);
+        }
+    }
+    if (isset($h1[$key])) {
+        $try = qr_fix_h1($out, $h1[$key]['how'], $h1[$key]['text']);
+        $out = is_string($try) ? $try : $out;  // null when the page is too big for the pattern: send it unchanged
+    }
+    if (isset($schema[$key])) {
+        $try = qr_fix_schema($out);
+        $out = is_string($try) ? $try : $out;
+    }
+    return $out;
+}
+
+add_action('template_redirect', function () {
+    foreach (array('ct_builder', 'oxygen_iframe', 'breakdance', 'breakdance_iframe', 'oxygen', 'preview', 'elementor-preview', 'fl_builder', 'et_fb') as $q) {
+        if (isset($_GET[$q])) {
+            return;  // someone is editing: show the page exactly as it's stored
+        }
+    }
+    if (is_feed() || is_robots() || is_trackback()) {
+        return;
+    }
+    $key = qr_redirect_key(isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '');
+    $t = qr_tech();
+    if (isset($t['h1'][$key]) || isset($t['https'][$key]) || isset($t['schema'][$key])) {
+        ob_start('qr_fix_page');
+    }
+}, 2);
+
+function qr_sitemap_hidden($url) {
+    $out = qr_tech('sitemap');
+    return $out && $url && array_key_exists(qr_redirect_key($url), $out);
+}
+
+add_filter('rank_math/sitemap/entry', function ($entry) {
+    return is_array($entry) && !empty($entry['loc']) && qr_sitemap_hidden($entry['loc']) ? false : $entry;
+}, 99);
+add_filter('wpseo_sitemap_entry', function ($entry) {
+    return is_array($entry) && !empty($entry['loc']) && qr_sitemap_hidden($entry['loc']) ? false : $entry;
+}, 99);
+
+/** WordPress's own sitemap chooses by post or term, not by address. */
+function qr_sitemap_ids($type) {
+    $ids = array();
+    foreach (qr_tech('sitemap') as $ref) {
+        if (strpos((string) $ref, $type . ':') === 0) {
+            $ids[] = intval(substr($ref, strlen($type) + 1));
+        }
+    }
+    return $ids;
+}
+add_filter('wp_sitemaps_posts_query_args', function ($args) {
+    $ids = qr_sitemap_ids('post');
+    if ($ids) {
+        $args['post__not_in'] = array_merge(isset($args['post__not_in']) ? (array) $args['post__not_in'] : array(), $ids);
+    }
+    return $args;
+}, 99);
+add_filter('wp_sitemaps_taxonomies_query_args', function ($args) {
+    $ids = qr_sitemap_ids('term');
+    if ($ids) {
+        $args['exclude'] = array_merge(isset($args['exclude']) ? wp_parse_id_list($args['exclude']) : array(), $ids);
+    }
+    return $args;
+}, 99);
+
+/** Take the listed crawlers out of every robots.txt group. A group left with nobody goes; Sitemap lines always stay. */
+function qr_allow_bots($robots, $bots) {
+    $bots = array_map('strtolower', $bots);
+    $out = array();
+    $agents = array();
+    $rules = array();
+    $flush = function () use (&$out, &$agents, &$rules, $bots) {
+        $keep = array();
+        foreach ($agents as $a) {
+            if (!in_array(strtolower(trim(preg_replace('/#.*/', '', substr($a, strpos($a, ':') + 1)))), $bots, true)) {
+                $keep[] = $a;
+            }
+        }
+        foreach ($rules as $line) {
+            if (!$agents || $keep || stripos(ltrim($line), 'sitemap:') === 0) {
+                $keep[] = $line;
+            }
+        }
+        $out = array_merge($out, $keep);
+        $agents = array();
+        $rules = array();
+    };
+    foreach (preg_split('/\r\n|\r|\n/', (string) $robots) as $line) {
+        if (stripos(ltrim($line), 'user-agent:') === 0) {
+            if (array_filter($rules, 'trim')) {
+                $flush();
+            }
+            $agents[] = $line;
+        } else {
+            $rules[] = $line;
+        }
+    }
+    $flush();
+    return implode("\n", $out);
+}
+add_filter('robots_txt', function ($robots) {
+    $bots = qr_tech('ai_bots');
+    return $bots ? qr_allow_bots($robots, array_keys($bots)) : $robots;
+}, 9999);
+
+// A real llms.txt file, or one from an SEO plugin that answers earlier, always wins.
+add_action('init', function () {
+    $t = qr_tech('llms');
+    if (empty($t['text']) || !isset($_SERVER['REQUEST_URI'])) {
+        return;
+    }
+    $home = '/' . trim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/');
+    if (qr_redirect_key(wp_unslash($_SERVER['REQUEST_URI'])) !== qr_redirect_key(rtrim($home, '/') . '/llms.txt')) {
+        return;
+    }
+    status_header(200);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('X-Robots-Tag: noindex');
+    echo $t['text'];  // plain text, cleaned when it was saved
+    exit;
+}, 99);
+
+/** Apply a technical fix. Returns array(part, key, new value, object) or an error. */
+function qr_tech_plan($kind, $url, $value, $target) {
+    if (!qr_fetch_url_allowed($url)) {
+        return new WP_Error('qr_host', 'That address isn\'t on this site.', array('status' => 422));
+    }
+    $key = qr_redirect_key($url);
+    if (in_array($kind, array('heading', 'https_files', 'schema_clean'), true) && wp_parse_url($url, PHP_URL_QUERY)) {
+        return new WP_Error('qr_unsupported', 'This fix only works on addresses without a question mark.', array('status' => 422));
+    }
+    if ($kind === 'heading') {
+        $text = qr_plain($value);
+        if (!in_array($target, array('first', 'promote'), true) || $text === '') {
+            return new WP_Error('qr_heading', 'No heading was chosen.', array('status' => 422));
+        }
+        return array('h1', $key, array('how' => $target, 'text' => $text));
+    }
+    if ($kind === 'https_files') {
+        $urls = array();
+        foreach (preg_split('/\s+/', $value) as $u) {
+            if (strpos($u, 'http://') === 0 && strlen($u) < 2000 && !preg_match('/["\'<>]/', $u)) {
+                $urls[] = $u;
+            }
+        }
+        $all = qr_tech('https');
+        $urls = array_values(array_unique(array_merge(isset($all[$key]) ? (array) $all[$key] : array(), array_slice($urls, 0, 50))));
+        return $urls ? array('https', $key, $urls) : new WP_Error('qr_https', 'No http addresses were given.', array('status' => 422));
+    }
+    if ($kind === 'schema_clean') {
+        return array('schema', $key, 1);
+    }
+    if ($kind === 'sitemap_out') {
+        if ($key === '/') {
+            return new WP_Error('qr_home', 'The homepage always stays in the sitemap.', array('status' => 422));
+        }
+        return array('sitemap', $key, (string) qr_resolve($url));
+    }
+    if ($kind === 'llms_txt') {
+        if (file_exists(ABSPATH . 'llms.txt')) {
+            return new WP_Error('qr_file', 'This site already has a real llms.txt file. Change that file instead.', array('status' => 422));
+        }
+        $text = trim(wp_strip_all_tags($value));
+        return $text === '' ? new WP_Error('qr_llms', 'The text is empty.', array('status' => 422)) : array('llms', 'text', substr($text, 0, 60000) . "\n");
+    }
+    if (file_exists(ABSPATH . 'robots.txt')) {
+        return new WP_Error('qr_file', 'This site has a real robots.txt file, which WordPress can\'t change. Edit it on the server and remove the blocks for the AI crawlers.', array('status' => 422));
+    }
+    return null;
+}
+
+define('QR_TECH_KINDS', array('heading', 'https_files', 'schema_clean', 'sitemap_out', 'llms_txt', 'allow_ai_bots'));
+
+function qr_tech_apply($fix_id, $kind, $url, $value, $target) {
+    $plan = qr_tech_plan($kind, $url, $value, $target);
+    if (is_wp_error($plan)) {
+        return $plan;
+    }
+    if ($kind === 'allow_ai_bots') {
+        $old = qr_tech('ai_bots');
+        $new = $old;
+        foreach (explode(',', $value) as $b) {
+            $b = trim($b);
+            if (preg_match('/^[A-Za-z0-9._-]{2,40}$/', $b)) {
+                $new[$b] = 1;
+            }
+        }
+        if (!$new) {
+            return new WP_Error('qr_bots', 'No crawlers were given.', array('status' => 422));
+        }
+        $t = qr_tech();
+        $t['ai_bots'] = $new;
+        update_option('qr_tech', $t, true);
+        $id = qr_log($fix_id, 'site', $kind, 'ai_bots', $old, $new);
+    } else {
+        list($part, $key, $new) = $plan;
+        $old = qr_tech_set($part, $key, $new);
+        $id = qr_log($fix_id, 'site', $kind, $part . '|' . $key, $old === null ? array('none' => 1) : array('was' => $old), $new);
+    }
+    $ref = qr_resolve($url);
+    qr_purge($ref ? $ref : 'site:0');
+    return array('ok' => true, 'change_id' => $id, 'object' => $ref ? $ref : 'site');
+}
+
+function qr_tech_undo($row) {
+    if ($row->kind === 'allow_ai_bots') {
+        $t = qr_tech();
+        $t['ai_bots'] = (array) $row->old_value;
+        update_option('qr_tech', $t, true);
+        return true;
+    }
+    list($part, $key) = array_pad(explode('|', $row->target, 2), 2, '');
+    qr_tech_set($part, $key, is_array($row->old_value) && array_key_exists('was', $row->old_value) ? $row->old_value['was'] : null);
+    return true;
+}
+
+
 /* ------------------------------------------------------------------ page builder data (Oxygen 6 / Breakdance) */
 /*
  * Off unless BOTH switches are on: "Allow page builder edits" in Settings > Query Rocket here, and the matching
@@ -865,6 +1203,26 @@ function qr_set_noindex($ref) {
     return array('slot' => $type . ':' . $id . ':' . $key, 'old' => $old);
 }
 
+/** Let Google show a page again: takes off a noindex, including one that comes from the SEO plugin's general settings. */
+function qr_set_index($ref) {
+    $slot = qr_robots_slot($ref);
+    if (is_wp_error($slot)) {
+        return $slot;
+    }
+    list($type, $id, $key) = $slot;
+    $old = get_metadata($type, $id, $key, true);
+    if ($key === 'rank_math_robots') {
+        $robots = array_values(array_diff((array) ($old ? $old : array()), array('noindex', 'index', '')));
+        array_unshift($robots, 'index');
+        update_metadata($type, $id, $key, $robots);
+    } elseif ($key === '_qr_noindex') {
+        delete_metadata($type, $id, $key);
+    } else {
+        update_metadata($type, $id, $key, '2');  // Yoast: 2 means "yes, show it"
+    }
+    return array('slot' => $type . ':' . $id . ':' . $key, 'old' => $old);
+}
+
 /** Put back exactly what was there before (including "nothing"). */
 function qr_restore_meta($slot, $old) {
     list($type, $id, $key) = array_pad(explode(':', $slot, 3), 3, '');
@@ -924,7 +1282,8 @@ function qr_rest_status() {
         'builder_allowed' => qr_builder_allowed(), 'can_fetch' => true, 'can_noindex' => true,
         'collect' => qr_collect_settings(), 'update_hub' => qr_update_hub(),
         'kinds' => array('title', 'meta_description', 'focus_keyword', 'image_alt', 'schema_local_business', 'noindex',
-                         'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical'),
+                         'broken_link', 'redirected_link', 'internal_link', 'redirect_301', 'canonical', 'index',
+                         'heading', 'https_files', 'schema_clean', 'sitemap_out', 'llms_txt', 'allow_ai_bots'),
         'builder' => defined('OXYGEN_VERSION') || defined('__BREAKDANCE_VERSION') || defined('__JENGA_VERSION__') || function_exists('oxygen_vsb_register_condition') ? 'oxygen' : '',
     );
 }
@@ -1331,6 +1690,9 @@ function qr_rest_apply(WP_REST_Request $request) {
         }
         return array('ok' => true, 'change_id' => $id, 'object' => 'redirect');
     }
+    if (in_array($kind, QR_TECH_KINDS, true)) {
+        return qr_tech_apply($fix_id, $kind, $url, $value, $target);
+    }
     $ref = qr_resolve($url);
     if (!$ref) {
         return new WP_Error('qr_unresolved', 'Couldn\'t match this URL to a post, page, or term.', array('status' => 404));
@@ -1382,6 +1744,12 @@ function qr_rest_apply(WP_REST_Request $request) {
             return $r;
         }
         $id = qr_log($fix_id, $ref, 'noindex', $r['slot'], $r['old'], 'noindex');
+    } elseif ($kind === 'index') {
+        $r = qr_set_index($ref);
+        if (is_wp_error($r)) {
+            return $r;
+        }
+        $id = qr_log($fix_id, $ref, 'index', $r['slot'], $r['old'], 'index');
     } elseif ($kind === 'internal_link') {
         if (strpos($ref, 'post:') !== 0) {
             return new WP_Error('qr_unsupported', 'Links can only be added inside posts and pages.', array('status' => 422));
@@ -1472,7 +1840,9 @@ function qr_rest_rollback(WP_REST_Request $request) {
     } elseif ($row->kind === 'builder') {
         update_post_meta(intval(substr($row->object_ref, 5)), $row->target, wp_slash(maybe_unserialize($row->old_value)));
         $r = true;
-    } elseif ($row->kind === 'noindex') {
+    } elseif (in_array($row->kind, QR_TECH_KINDS, true)) {
+        $r = qr_tech_undo($row);
+    } elseif ($row->kind === 'noindex' || $row->kind === 'index') {
         $r = qr_restore_meta($row->target, $row->old_value);
     } elseif ($row->kind === 'broken_link' || $row->kind === 'redirected_link' || $row->kind === 'internal_link') {
         $r = qr_undo_link(intval(substr($row->object_ref, 5)), $row);

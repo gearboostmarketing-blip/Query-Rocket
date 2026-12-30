@@ -94,7 +94,7 @@ class Coverage(Base):
             fixer.generate_fixes(self.site)
         self.assertEqual(asked.call_count, 1)
         i = coverage.explain(self.site)[0]
-        self.assertEqual(i.state, "failed")
+        self.assertEqual(i.state, "person")
         self.assertIn("Pick one", i.state_note)
         self.assertFalse(Fix.objects.get().passed_validation)
 
@@ -118,9 +118,12 @@ class Coverage(Base):
         self.page(code="thin_content")
         self.page("/cart/", page_type="utility")
         page = self.client.get(f"/sites/{self.site.id}/fixes/")
-        self.assertContains(page, "all 2 issues")
-        self.assertContains(page, "Needs a person")
-        self.assertContains(page, "aren&#x27;t meant to rank")
+        self.assertContains(page, "No fixes to approve")
+        self.assertNotContains(page, "code=thin_content")  # issues aren't mixed in with fixes
+        self.assertContains(page, "1 other issue needs a person.")
+        todo = self.client.get(f"/sites/{self.site.id}/fixes/?tab=byhand")
+        self.assertContains(todo, "Add what a customer would ask")
+        self.assertNotContains(todo, "No fixes to approve")
         self.assertContains(self.client.get(f"/sites/{self.site.id}/issues/"), "left alone")
         self.assertContains(self.client.get(f"/sites/{self.site.id}/issues/?code=meta_missing"), "Left alone")
         person = self.client.get(f"/sites/{self.site.id}/issues/?show=person")

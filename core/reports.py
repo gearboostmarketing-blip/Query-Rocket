@@ -22,6 +22,9 @@ PLAIN_KIND = {
     Fix.NOINDEX: "Kept a page out of Google", Fix.INTERNAL_LINK: "Added a link from a related page",
     Fix.REDIRECTED_LINK: "Pointed a link straight at its page", Fix.REDIRECT: "Redirected a missing page",
     Fix.CANONICAL: "Fixed which address Google treats as the main one",
+    Fix.INDEX: "Let Google show a page again", Fix.HEADING: "Gave a page one clear main heading", Fix.HTTPS: "Made a page load everything securely",
+    Fix.SCHEMA_CLEAN: "Repaired the details Google reads", Fix.SITEMAP_OUT: "Tidied the list of pages Google gets",
+    Fix.LLMS: "Added a summary for AI assistants", Fix.AI_BOTS: "Let AI assistants read the site",
 }
 
 

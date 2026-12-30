@@ -14,6 +14,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import technical
 from .analyzer import normalize_url
 from .crypto import decrypt
 from .models import Fix, Page
@@ -221,6 +222,7 @@ def queue_apply(fix):
 
 
 PLUGIN_13 = "1.3.0"
+PLUGIN_19 = technical.PLUGIN
 
 
 def _plugin_at_least(site, version):
@@ -240,9 +242,14 @@ def apply(fix):
     if fix.kind in Fix.NEEDS_PLUGIN_13 and not _plugin_at_least(fix.site, PLUGIN_13):
         raise ConnectorError(f"{fix.get_kind_display()} fixes need the Query Rocket plugin {PLUGIN_13} or newer on this site. "
                              f"It has {fix.site.connector.plugin_version or 'an older version'}. Update the plugin, then approve again.")
+    if fix.kind in Fix.NEEDS_PLUGIN_19 and not _plugin_at_least(fix.site, PLUGIN_19):
+        raise ConnectorError(f"This fix needs the Query Rocket plugin {PLUGIN_19} or newer on this site. "
+                             f"It has {fix.site.connector.plugin_version or 'an older version'}. Update it on the WordPress Plugins screen, then try again.")
     payload = {"fix_id": str(fix.id), "kind": fix.kind, "url": page.url, "value": fix.new_value, "target": fix.target}
-    if fix.kind == Fix.REDIRECT:
-        # The old address is a missing page, so there's nothing in WordPress to read first.
+    if fix.kind in Fix.TECHNICAL:
+        payload.update(technical.payload(fix))
+    if fix.kind == Fix.REDIRECT or fix.kind in Fix.TECHNICAL:
+        # The page itself isn't edited (or is missing), so there's nothing in WordPress to read first.
         data = call(fix.site, "POST", "/apply", payload)
         fix.change_id = str(data.get("change_id", ""))
         fix.status, fix.applied_at, fix.error = Fix.APPLIED, timezone.now(), ""
@@ -297,6 +304,13 @@ def verify(fix):
         loc = r.headers.get("location", "")
         return r.status_code in (301, 308) and bool(loc) and normalize_url(loc, fix.page.url) == normalize_url(fix.new_value)
     url = fix.page.url + ("&" if "?" in fix.page.url else "?") + f"qr_verify={int(time.time())}"
+    if fix.kind in Fix.TECHNICAL:
+        with httpx.Client(timeout=60, transport=live_transport(fix.site) or TRANSPORT or SafeTransport(), follow_redirects=True,
+                          headers={"User-Agent": settings.CRAWL_USER_AGENT, "Cache-Control": "no-cache"}) as h:
+            def page_html():
+                r = h.get(url)
+                return r.text if r.status_code == 200 else None
+            return technical.verify(fix, h, page_html)
     # Load the page the same way crawls do, so a firewall that blocks the hub doesn't make every fix look failed.
     with httpx.Client(timeout=60, transport=live_transport(fix.site) or TRANSPORT or SafeTransport(), follow_redirects=True,
                       headers={"User-Agent": settings.CRAWL_USER_AGENT, "Cache-Control": "no-cache"}) as h:
@@ -331,9 +345,10 @@ def verify(fix):
             if isinstance(data, dict) and data.get("name") == want.get("name") and data.get("@type") == want.get("@type"):
                 return True
         return False
-    if fix.kind == Fix.NOINDEX:
+    if fix.kind in (Fix.NOINDEX, Fix.INDEX):
         tag = soup.find("meta", attrs={"name": re.compile("^(robots|googlebot)$", re.I)})
-        return "noindex" in (r.headers.get("x-robots-tag", "") + " " + ((tag.get("content") if tag else "") or "")).lower()
+        hidden = "noindex" in (r.headers.get("x-robots-tag", "") + " " + ((tag.get("content") if tag else "") or "")).lower()
+        return hidden == (fix.kind == Fix.NOINDEX)
     if fix.kind in (Fix.LINK, Fix.REDIRECTED_LINK):
         hrefs = {normalize_url(a["href"], fix.page.url) for a in soup.find_all("a", href=True)}
         gone = normalize_url(fix.target) not in hrefs

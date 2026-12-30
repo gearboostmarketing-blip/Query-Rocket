@@ -153,6 +153,16 @@ After that it runs every morning at 6:20 for the last three days (late Google an
 3. **Clients and plans**: tick **This is us** on GearBoost, so its leads show under *Leads → Our own sales*, apart from clients' leads.
 4. **Leads → Contacts** is the contact book. Exports are written to the security log with who took them.
 
+## Technical fixes (plugin 1.9.0)
+
+1. Deploy as usual and run migrations (`core` 0035).
+2. Update **Query Rocket Connector** to 1.9.0 on each client site. Sites on 1.8.0 see it on the WordPress Plugins screen
+   (press *Check again* under Dashboard → Updates if it isn't there yet). Older ones need the zip uploaded once.
+3. **Fixes** lists only changes that can be approved. **Fixes → Need to fix** has steps for everything else.
+4. New fixes: main headings, files over http, broken structured data, sitemap entries, llms.txt, blocked AI crawlers, missing
+   canonicals, and showing a hidden page again. The page itself is never edited, so *Roll back* undoes each one cleanly.
+5. Main heading, AI crawler and "Show on Google" changes are never approved in bulk or by autopilot.
+
 ## If a stage misbehaves
 
 Switch its area off under **Clients → Areas on this server**. That hides it everywhere without losing data. For

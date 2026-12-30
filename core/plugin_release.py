@@ -11,6 +11,9 @@ ZIP = settings.BASE_DIR / "wordpress-plugin" / "query-rocket-connector.zip"
 MAIN = "query-rocket-connector/query-rocket-connector.php"
 # Shown in WordPress under "View details". Newest version first; keep it short and plain.
 NOTES = {
+    "1.9.0": ["Fixes main headings, http files and broken structured data without editing the page.",
+              "Takes pages that shouldn't be there out of the sitemap.",
+              "Can add llms.txt, unblock AI crawlers and let Google show a hidden page again."],
     "1.8.0": ["Updates now arrive on the WordPress Plugins screen.",
               "Fixes no longer strip embeds, forms or scripts from a page.",
               "Undoing a fix keeps edits made on the page since.",

@@ -233,7 +233,17 @@ def validate_canonical(value, ctx):
     ]
 
 
+def validate_technical(value, ctx):
+    return [_c("Worked out by code from the last check of the site", bool(value.strip()))]
+
+
+def validate_llms(value, ctx):
+    return [_c("Starts with the business name", value.lstrip().startswith("# ")), _c("Under 60,000 characters", len(value) < 60000)]
+
+
 VALIDATORS = {
+    **{k: validate_technical for k in ("index", "heading", "https_files", "schema_clean", "sitemap_out", "allow_ai_bots")},
+    "llms_txt": validate_llms,
     "internal_link": validate_internal_link, "redirected_link": validate_redirected_link,
     "redirect_301": validate_redirect, "canonical": validate_canonical,
     "title": validate_title, "meta_description": validate_meta, "image_alt": validate_alt,
